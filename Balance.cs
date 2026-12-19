@@ -12,11 +12,28 @@ static class Balance {
     public static readonly int[] MobSpeed = {82,131,55,110,66,93,65,161,53};
     public static readonly int[] Contact = {11,11,22,11,11,18,11,6,28};
     public static readonly int[] Reward = {2,2,5,2,2,5,2,1,20};
-    public static readonly int[] Caps = {8,4,6,3,7,3,3,3,4,4,5,4,4,3,4,3,4,3,4,4};
-    public const int SpeedRank=18, HealthRank=35, MagnetRank=42;
-    public const double RateRank=.21, DamageRank=.24, ArmorRank=.08, BallisticsRank=.16;
-    public const double CritRank=.12, RageRank=.24, DashRank=.60, AssaultRank=.45;
-    public const double ArenaAttack=.205, DashCooldown=3.2;
+    public static readonly int[] Caps = {5,5,5,3,5,3,3,4,4,4,4,4,3,3,4,3,3,3,3,3};
+    // Relative weights 5:4 retain access to every general skill.
+    public static readonly int[][] Favored = {
+        new[]{2,6,8,12}, new[]{0,3,9,16}, new[]{4,6,10,18},
+        new[]{1,7,8,14}, new[]{3,9,10,13}, new[]{2,9,15,16}
+    };
+    public const int BaseWeight=4, FavoredWeight=5;
+    public const int SpeedRank=12, HealthRank=20, MagnetRank=35;
+    public const double RateRank=.15, DamageRank=.15, ArmorRank=.06, BallisticsRank=.20;
+    public const double CritRank=.08, RageRank=.18, DashRank=.35, AssaultRank=.45;
+    public const double DashCooldown=3.2, DashMinimum=1.5, IceTrailRank=.35;
+    public const double VolleyScale=.72, PierceScale=.78, CritChance=.05, CritDamage=1.85;
+    public const double BladeDps=165, ArenaBladeDps=35, FlashBase=9, FlashRank=10, FlashInterval=2.8;
+    public const double FreezeRank=.44, PoisonRank=2.5, ArenaPoisonRank=.65, PoisonTime=2;
+    public const double ChainRange=185, ChainFirst=.54, ChainRank=.09, ChainDecay=.65;
+    public const double HaloRank=.20, HaloInterval=3.5, HaloPower=16, ArenaHaloPower=3;
+    public const double SeekRank=2, TurnLimit=8, RageThreshold=.45;
+    public const double ArenaAttack=.205, ArenaFlash=.26, ArenaTurn=.44, ArenaFrostTime=.55;
+    public const int QuickCast=20, StrongCast=21, LongCast=22;
+    public const double CastReduction=.10, CastPower=.20, ExtraDefense=.05, ExtraSpeed=.15;
+    public const double ExtraTime=.5, ExtraRadius=.2;
+    public const int Preparation=7;
     public static readonly int[] Cooldown = {14,18,20,16,20,18};
     public const double DashTime=.165, DashSpeed=735, DashGuard=.32;
     public const double RunTime=2, RunRate=.15, FanDamage=23, FanArena=4;

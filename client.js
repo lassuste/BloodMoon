@@ -32,10 +32,32 @@ $('join').insertAdjacentHTML('afterbegin',icon('swords'));$('invite').insertAdja
 const names=['Следопыт','Чародейка','Рыцарь','Ассасин','Вьюга','Громовержец'],descs=['Быстрые стрелы · Высокая скорость','Сферы огня · Урон по области','Метательные топоры · 155 HP','Ядовитые кинжалы · Высокая скорость','Ледяные осколки · Замедление','Разряды · Молния бьёт вторую цель'];
 const colors=['#68f3de','#db94ff','#ffbf6a','#bdf867','#7ecaff','#ff815d'];
 const perks=[
- ['Мощь','+24% к урону','swords'],['Ветер','+18 к скорости','dash'],['Азарт','+21% к темпу атак','bolt'],['Залп','Ещё один снаряд','multi'],['Стойкость','+35 макс. HP без лечения','heart'],['Клинки','Клинок на орбите','orbit'],['Пробой','Сквозной выстрел','multi'],['Молния','Рывок на 0,6 с чаще','dash'],['Меткость','+12% к шансу крита','cross'],['Вспышка','Удар вокруг героя','nova'],
-['Доспех','−8% урона от атак','shield'],['Магнит','+42 к радиусу сбора','magnet'],['Баллистика','+16% к скорости снарядов','dash'],['Иней','Замедляет цель','ice'],['Отрава','Урон в течение 2 с','venom'],['Гроза','Разряд по соседней цели','bolt'],['Сверхновая','Залп во все стороны','halo'],['Ищейка','Снаряды наводятся на цель','cross'],['Ярость','+24% урона при HP ≤ 45%','flame'],['Натиск','Усиливает особый рывок','swords']
-
+ ['Мощь','+15% базового урона','swords'],
+ ['Ветер','+12 к скорости','dash'],
+ ['Азарт','+15% к темпу атак','bolt'],
+ ['Залп','+1 снаряд с 72% урона','multi'],
+ ['Стойкость','+20 макс. HP без лечения','heart'],
+ ['Клинки','+1 клинок на орбите','orbit'],
+ ['Пробой','+1 цель, −22% урона за проход','multi'],
+ ['Молния','−0,35 с до рывка','dash'],
+ ['Меткость','+8 п. п. к шансу крита','cross'],
+ ['Вспышка','Удар вокруг героя каждые 2,8 с','nova'],
+ ['Доспех','−6% урона от атак','shield'],
+ ['Магнит','+35 к радиусу сбора опыта','magnet'],
+ ['Баллистика','+20% к скорости снарядов','dash'],
+ ['Иней','+0,44 с замедления · на арене +0,24 с','ice'],
+ ['Отрава','Урон ядом в течение 2 с','venom'],
+ ['Гроза','+1 переход, сильнее разряд','bolt'],
+ ['Сверхновая','Больше снарядов в круговом залпе','halo'],
+ ['Ищейка','Сильнее самонаведение','cross'],
+ ['Ярость','+18% урона при HP ≤ 45%','flame'],
+ ['Натиск','Сильнее особый рывок','swords']
 ];
+const castStrength=['+20% урона','+20% урона','Защита 45%','Скорость +60%','+20% к радиусу','+20% урона'];
+const castLength=['+0,5 с обстрела','+20% к радиусу','+0,5 с защиты','+0,5 с скрытности','+0,5 с замедления','+0,5 с шторма'];
+function upgradeText(index,i){
+ return ['−10% к перезарядке',castStrength[i],castLength[i]][index]
+}
 let ws,state,prev,me,hero=/^[0-5]$/.test(localStorage.hero)?Number(localStorage.hero):0,audio,enabled=localStorage.sound!='off',toastID,connected=false,lastPhase=0,lastUI='',lastCards='',arrived=0;
 let W=0,H=0,dpr=1,mobile=false;
 function tone(freq,to,len=.1,type='sine',vol=.035){
@@ -143,6 +165,10 @@ function choose(i){
 }
 choose(hero);
 function modal(share=false){
+ if(me){
+  const bonuses=[0,1,2].filter(i=>me[27]&(1<<i)).map(i=>upgradeText(i,me[2]));
+  $('abilityHelp').textContent=[kits[me[2]].ability,...bonuses].join(' · ')
+ }
  resetKeys();listening=null;$('settings').hidden=true;$('veil').hidden=false;$('share').hidden=!share;$('rules').hidden=share;
  $('quit').hidden=!me||!state.phase||!state.p.some(f=>f[13]==1);
  if(share){$('url').value=state.url;drawQR($('qr'),state.url)}
@@ -157,6 +183,8 @@ function send(op,body={}){if(ws?.readyState===1)ws.send(JSON.stringify({op,...bo
 $('join').onclick=()=>{let name=$('nick').value.trim()||randomName();localStorage.nick=name;send('join',{hero,name});$('nick').blur()};
 $('nick').onkeydown=e=>{if(e.key=='Enter')$('join').click()};
 $('leave').onclick=()=>send('leave');$('start').onclick=()=>send('start');
+$('reroll').innerHTML=icon('dice')+'Сменить · 1';
+$('tieRule').onchange=e=>send('rule',{rule:+e.target.value});
 $('huntTime').onchange=e=>send('time',{time:+e.target.value});$('duelTime').onchange=e=>send('arena',{time:+e.target.value});
 function connect(){
  ws=new WebSocket('ws://'+location.host+'/play');
@@ -174,9 +202,13 @@ function connect(){
  if(s.phase==5&&me)tone(s.win==s.me?395:210,s.win==s.me?960:63,1,'triangle',.16);
  }
  if(prev&&s.phase>0)events(s,prev);
- let id=[s.me,s.phase,s.host,s.duration,s.arenaTime,s.win,s.p.map(p=>[p[0],p[13]]).join('.')].join('|');
+ let id=[s.me,s.phase,s.host,s.duration,s.arenaTime,s.relativeHP,s.win,s.p.map(p=>[p[0],p[13]]).join('.')].join('|');
  if(lastUI!=id){lastUI=id;interfaceUpdate(s)}
- let list=me&&me[5]>0&&(s.phase==2||s.phase==3)?me[15]:[],key=list.length?me[16]+'-'+list.join(','):'';
+ let list=me&&me[5]>0&&(s.phase==2||s.phase==3)?me[15]:[],key=list.length?me[24]:'';
+ if(list.length){
+  const count='Ур. '+(me[16]+2)+' · Осталось '+me[25];
+  if($('pending').textContent!==count)$('pending').textContent=count
+ }
  if(lastCards!=key){lastCards=key;showPicks(list)}
  };
 }
@@ -190,8 +222,12 @@ function interfaceUpdate(s){
  document.body.classList.toggle('play',play);$('match').hidden=!play;$('setup').hidden=!!me;$('lobby').hidden=!me;
  $('join').disabled=!connected||s.phase!=0||s.p.length>=8;
  $('join').innerHTML=icon('swords')+(s.phase?'Идёт бой · ждите лобби':s.p.length>=8?'Лобби заполнено':'Войти в лобби');
+ $('tieHelp').textContent=s.relativeHP
+  ?'По таймеру решает процент оставшегося HP, затем число побед над героями и порядок входа.'
+  :'По таймеру решает запас HP, затем число побед над героями, монстрами и порядок входа.';
  if(!me)return;
  if(!play){
+ $('tieRule').disabled=!host;$('tieRule').value=s.relativeHP;
  $('roster').replaceChildren(...s.p.map(f=>row(f,f[0]==s.host?'Ведущий':names[f[2]])));$('count').textContent=s.p.length+' / 8';
  $('note').textContent=host?(s.p.length==1?'Пригласите друзей или сыграйте с ботом. ':'')+'Выберите длительность боя': 'Ведущий выбирает длительность боя';
  $('huntTime').disabled=$('duelTime').disabled=!host;$('huntTime').value=s.duration;$('duelTime').value=s.arenaTime;
@@ -202,14 +238,47 @@ function interfaceUpdate(s){
  let win=s.p.find(p=>p[0]==s.win);
  $('result').innerHTML='<div class="divider">Итоги боя</div><h2></h2>';
  $('result').querySelector('h2').textContent=s.win==s.me?'Победа!':'Победил '+(win?.[1]||'—');
- for(let p of s.p.slice().sort((a,b)=>(b[0]==s.win)-(a[0]==s.win)||b[5]-a[5]||b[10]-a[10]))$('result').append(row(p,'Ур. '+p[7]+' · ☠ '+p[9]+' · PvP '+p[10]));
+ if(s.timedOut){
+  const verdict=document.createElement('p');
+  verdict.textContent='Время вышло. '+$('tieHelp').textContent;
+  $('result').append(verdict)
+ }
+ for(const id of s.places){
+  const p=s.p.find(f=>f[0]===id);
+  const score=s.relativeHP?(p[28]/100).toLocaleString('ru-RU')+'% HP':p[5]+' HP';
+  $('result').append(row(p,'Ур. '+p[7]+' · '+score+' · ☠ '+p[9]+' · PvP '+p[10]))
+ }
+ for(const p of s.p.filter(f=>!s.places.includes(f[0])))$('result').append(row(p,'Вышел из матча'));
  let b=document.createElement('button');b.className='action';b.textContent=host?'Вернуться в лобби':'Выйти из матча';b.onclick=()=>send(host?'back':'leave');$('result').append(b)
  }
 }
-function pick(i){if(me?.[15]?.[i]!==undefined)send('pick',{level:me[16],choice:me[15][i]})}
+// Appended player fields 24–28: offer ID, pending choices, reroll, active upgrades, HP in basis points.
+function pick(i,offer=me?.[24]){
+ if(me?.[15]?.[i]!==undefined&&offer===me[24])send('pick',{level:me[16],choice:me[15][i],offer})
+}
 function showPicks(list){
- $('cards').replaceChildren();if(!list.length)return;tone(520,1150,.45,'triangle',.1);
- list.forEach((k,i)=>{let b=document.createElement('button'),v=perks[k];b.className='pick';b.innerHTML='<small>'+keyFor(pickIds[i])+'</small>'+icon(v[2])+'<b>'+v[0]+' '+(me[14][k]+1)+'</b><span>'+v[1]+'</span>';b.onclick=()=>pick(i);$('cards').append(b)})
+ $('cards').hidden=!list.length;
+ $('choices').replaceChildren();
+ if(!list.length)return;
+ const offer=me[24];
+ $('reroll').hidden=!me[26];
+ $('reroll').onclick=()=>send('reroll',{level:me[16],offer});
+ tone(520,1150,.45,'triangle',.1);
+ list.forEach((k,i)=>{
+  const button=document.createElement('button');
+  const special=k>=perks.length;
+  const kit=kits[me[2]];
+  let [name,detail,graphic]=special?[kit.name,upgradeText(k-perks.length,me[2]),kit.icon]:perks[k];
+  let rank=special?keyFor('ability'):(me[14][k]+1)+'/'+state.caps[k];
+  if(k===14&&me[14][k])detail='Урон ядом выше каждые 0,5 с';
+  if(k===19)detail=me[2]===4?'+0,35 с ледяного следа':'+45% к урону рывка';
+  if(k===9&&me[14][k])detail='+10 к урону импульса на охоте';
+  button.className=special?'pick special':'pick';
+  button.innerHTML='<small>'+keyFor(pickIds[i])+'</small>'+icon(graphic)+
+   '<b>'+name+' <em>'+rank+'</em></b><span>'+detail+'</span>';
+  button.onclick=()=>pick(i,offer);
+  $('choices').append(button)
+ })
 }
 let keys={},joy=null,oldMove='',lastMove=0;
 function resetKeys(){keys={};joy=null;oldMove=''}
@@ -492,8 +561,8 @@ function world(s,dt,now){
  let x=mix(f,3),y=mix(f,4),mine=f==me,k=mine?'#6ef5c2':duel?'#ff5362':'#84c4ff',a=old.get(f[0]);
  if(mine||f[12]==2)shine(x,y,48,k+'35');
  if(f[12]==3||f[12]==2)disk(x,y-8,30,k+'bb',2);
- if(f[14][5])for(let i=0;i<=f[14][5];i++){
- let ang=t*3.7+i*TAU/(1+f[14][5]);g.save();g.translate(x+Math.cos(ang)*71,y+Math.sin(ang)*71);g.rotate(ang+.5);rect(-4,-10,8,20,'#724558');rect(-2,-10,5,17,'#fff0c1');rect(-5,5,11,3,'#ffa447');g.restore()}
+ for(let i=0;i<f[14][5];i++){
+ let ang=t*3.7+i*TAU/f[14][5];g.save();g.translate(x+Math.cos(ang)*71,y+Math.sin(ang)*71);g.rotate(ang+.5);rect(-4,-10,8,20,'#724558');rect(-2,-10,5,17,'#fff0c1');rect(-5,5,11,3,'#ffa447');g.restore()}
  if(f[14][9]&&f[17]>2350)disk(x,y,148*(2800-f[17])/450,'#ffd36399',3);
  statusMarks(f[19],x,y-8,t);
  if(f[2]===2&&f[21]>0){
@@ -623,8 +692,9 @@ function hud(s,now){
  if(s.phase==1||s.phase==3||me[5]<=0&&s.phase!=5){
  let title=s.phase==1?'Охота начнётся через '+Math.ceil(s.t/1000):s.phase==3?'Арена через '+Math.ceil(s.t/1000):duel?'Вы выбыли':'Возрождение через '+me[18];
  let by=s.phase==1||s.phase==3?H*.44:H*.34;
+ if(s.phase===3&&me[25]>0)by=Math.min(by,$('cards').getBoundingClientRect().top-54);
  rect(0,by-45,W,95,'#0c0715d9');label(title,W/2,by,'#ffd692',compact?22:34,'center',true);
- label(s.phase==1?'Собирайте кристаллы и выбирайте усиления':s.phase==3?'В бой с текущим запасом HP · оставайтесь в круге':duel?'Наблюдаем за боем':'Улучшения сохранятся',W/2,by+26,'#f1d8ce',compact?13:16);
+ label(s.phase==1?'Собирайте кристаллы и выбирайте усиления':s.phase==3?(me[25]?'Успейте выбрать улучшения':'Сохраните HP · оставайтесь в круге'):duel?'Наблюдаем за боем':'Улучшения сохранятся',W/2,by+26,'#f1d8ce',compact?13:16);
  }else if(duel&&s.phase==4&&Math.hypot(me[3],me[4])>s.zone)label('Вернитесь в круг!',W/2,110,'#ff7864',20);
  if(!duel&&s.phase==2&&s.t<15500&&s.t>9500)label('Соберите сердца до арены!',W/2,compact?109:131,'#ffa481',compact?13:18);
  if(!connected)label('Связь прервана…',W/2,H/2,'#ff866e',20)

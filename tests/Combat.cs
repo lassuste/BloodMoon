@@ -92,7 +92,7 @@ partial class Game {
         knight.guard=0;
         Cast(assassin);
         Check(Nearest(knight,1000)==null,"no targeting");
-        Attack(knight);
+        Attack(knight,.025);
         Check(shots.Count==0,"no auto attack against hidden target");
         Fire(knight,assassin);
         Close(assassin.hp,85,"projectile in flight");
@@ -155,7 +155,111 @@ partial class Game {
         Leave(peers[0]);
         Check(target.burn==0&&effects.Count==0,"leave cleanup");
     }
+    void Choices(){
+        rng=new Random(21);
+        var f=Add(0);
+        Add(1);
+        phase=2;time=60;spawn=60;
+        gems.Add(new Gem{value=24});
+        Loot(.025);
+        Check(f.Pending==3&&f.level==4&&f.cards.Distinct().Count()==3,"stacked XP");
+        var old=f.cards;
+        var roll=new Command{op="reroll",offer=f.offer,level=0};
+        Input(peers[0],roll);
+        Check(f.Pending==3&&f.rerolled&&!f.canReroll&&!f.cards.Intersect(old).Any(),"free reroll");
+        int fresh=f.offer;
+        Input(peers[0],new Command{op="reroll",offer=fresh});
+        Input(peers[0],new Command{op="pick",offer=roll.offer,choice=f.cards[0]});
+        Input(peers[0],new Command{op="pick",offer=fresh,choice=99});
+        Check(f.offer==fresh&&f.Pending==3,"stale offer, exhausted reroll or invalid card");
+        var cmd=new Command{op="pick",offer=fresh,choice=f.cards[0]};
+        Input(peers[0],cmd);
+        Input(peers[0],cmd);
+        Check(f.picks==1&&f.Pending==2&&f.rank.Sum()==1,"replayed choice");
+        f.level=110;
+        while(f.cards.Length>0){
+            int level=f.picks+2;
+            var options=f.cards;
+            int available=f.rank.Where((n,i)=>n<Balance.Caps[i]).Count();
+            bool milestone=level==10||level==20||level==30;
+            Check(options.Distinct().Count()==Math.Min(3,available+(milestone?1:0)),"distinct cards");
+            Check(options.All(k=>k>=20||f.rank[k]<Balance.Caps[k]),"capped offers");
+            Check(options.Count(k=>k>=20)==(milestone?1:0),"milestone in sequence");
+            Pick(f,options[0]);
+            Check(f.picks<111,"finite queue");
+        }
+        Check(f.quickCast&&f.strongCast&&f.longCast&&f.rank.SequenceEqual(Balance.Caps),"full build");
+        Check(f.Pending==0&&f.hp==110&&f.max==210,"pool exhaustion, no healing");
+        Close(f.CastCooldown,12.6,"active cooldown");
+        Close(f.Delay,.41/1.75,"attack speed");
+        Close(f.Speed,267,"movement speed");
+        Close(f.Cool,1.8,"dash ranks");
+        f.Reset();
+        Check(!f.rerolled&&!f.quickCast&&!f.strongCast&&!f.longCast&&f.Pending==0,"reset choices");
+        f.level=4;Cards(f);time=.01;Tick(1);
+        Check(phase==3&&f.Pending==3&&f.canReroll,"preparation preserves choices");
+        Input(peers[0],new Command{op="pick",offer=f.offer,choice=f.cards[1]});
+        Check(f.Pending==2,"preparation choice");
+        time=.01;Tick(1);
+        Check(phase==4&&f.rank.Sum()==3&&f.Pending==0&&f.cards.Length==0,"finish queue");
+    }
+    void Limits(){
+        var f=Add(0);
+        var other=Add(1);
+        phase=2;
+        f.rank[5]=1;f.shoot=9;
+        var target=NewMob(8,71,0);
+        mobs.Add(target);
+        Attack(f,.01);Attack(f,.03);
+        Close(target.max-target.hp,.04*Balance.BladeDps,"time-based blades");
+        f.rank[15]=3;
+        for(int i=1;i<=4;i++)mobs.Add(NewMob(8,71+i*120,0));
+        Fire(f,target);
+        Check(arcs.Count==3&&mobs[4].hp==mobs[4].max,"bounded jumps");
+        Check(mobs[1].hp<mobs[2].hp&&mobs[2].hp<mobs[3].hp,"chain decay");
+        f.rank[14]=other.rank[14]=1;
+        Poison(f,target,1);Burn(f,target);
+        Status(target,.3);
+        Poison(other,target,1);Burn(other,target);
+        target.hp=2;
+        Status(target,.05);
+        Check(f.kills==1&&other.kills==0,"damage source");
+        phase=4;
+        f.rank[10]=4;f.hero=2;f.hp=30;
+        Cast(f);Hit(other,f,20);
+        Close(f.hp,20,"combined defense cap");
+        Dash(f);Hit(null,f,5,true);
+        Close(f.hp,15,"zone ignores defense and dash");
+        f.guard=0;f.boost=0;f.active=0;
+        Slow(other,f,10);f.dx=1;
+        time=60;mobs.Clear();shots.Clear();Tick(1);
+        Close(f.vx,f.Speed*.7,"arena slow cap");
+    }
+    void TimeoutRule(){
+        var tank=Add(2);
+        var ranger=Add(0);
+        tank.hp=100;ranger.hp=90;
+        Input(peers[1],new Command{op="rule",rule=0});
+        Check(relativeHP,"host only");
+        Input(peers[0],new Command{op="rule",rule=0});
+        Check(Standings().First()==tank,"absolute HP");
+        Input(peers[0],new Command{op="rule",rule=1});
+        phase=4;time=.01;
+        Input(peers[0],new Command{op="rule",rule=0});
+        Tick(1);
+        Check(timedOut&&winner==ranger.id,"relative HP at timeout");
+        tank.hp=tank.max/2;ranger.hp=ranger.max/2;
+        ranger.frags=1;tank.kills=20;
+        Check(Standings().First()==ranger,"equal fraction, frags decide");
+        tank.frags=1;
+        Check(Standings().First()==tank,"stable join order");
+        tank.away=true;
+        Check(Standings().First()==ranger,"exclude disconnected");
+    }
     public static void Main(){
+        new Game().Choices();
+        new Game().Limits();
+        new Game().TimeoutRule();
         for(int hero=0;hero<6;hero++)new Game().Hunt(hero);
         new Game().Duel();
         new Game().Mechanics();

@@ -77,7 +77,7 @@ body.play{touch-action:none}
 .play nav{top:12px;right:14px}.play nav .icon{width:35px;height:35px}
 #match{pointer-events:auto;touch-action:none}
 #arena{width:100%;height:100%;display:block}
-#cards{position:absolute;left:50%;transform:translateX(-50%);bottom:4%;display:flex;gap:8px;width:min(600px,85vw);justify-content:center}
+#cards{position:absolute;left:50%;transform:translateX(-50%);bottom:32px;display:flex;flex-direction:column;gap:6px;width:min(600px,calc(100vw - 380px));justify-content:center}
 .pick{flex:1;min-width:0;padding:13px 10px;background:linear-gradient(#311a26f5,#100b17f5);border:1px solid #d6a461;border-radius:5px;display:flex;flex-direction:column;gap:5px;box-shadow:0 3px 18px #000c;position:relative}
 .pick small{position:absolute;top:6px;left:9px}
 .pick svg{color:#ffc669;width:28px;height:28px}
@@ -106,7 +106,6 @@ body.play{touch-action:none}
  #lobby{padding:12px}#lobby h2{font-size:20px;margin:0}#lobby p{font-size:13px;margin:5px 0}#roster{max-height:24vh}
 }
 @media(pointer:coarse),(max-width:680px){
- #cards{bottom:auto;top:16%;width:min(96vw,520px);gap:4px}
  .pick{padding:8px 3px;gap:3px}.pick small{display:none}.pick svg{width:21px;height:21px}.pick b{font:700 14px var(--serif)}.pick span{font-size:11px}
 }
 .heroes{gap:11px 9px;margin-top:16px}.hero{height:clamp(82px,13.4vh,115px);gap:4px;font-size:15px}.hero canvas{height:clamp(48px,8.6vh,76px)}
@@ -114,8 +113,6 @@ body.play{touch-action:none}
 @media(max-height:690px){.hero{height:82px;font-size:14px}.hero canvas{height:48px}.logo{margin-bottom:13px;font-size:min(7vh,10vw)}#desc{margin:9px 0 11px}.invite{margin-top:8px}}
 @media(max-width:410px){.hero{font-size:13px}.heroes{gap:10px 6px}.hero canvas{height:56px}.hero{height:88px}#desc{font-size:12px}}
 @media(max-height:510px) and (orientation:landscape){.hero{height:61px;font-size:13px;gap:1px}.hero canvas{height:37px}.heroes{margin-top:8px;gap:7px}.logo{margin-bottom:7px;font-size:25px}.logo strong{font-size:25px}.timing{margin:5px 0 8px}.timing select{padding:5px}.timing label{font-size:12px}#roster{max-height:18vh}.invite{padding:4px}}
-@media(pointer:coarse),(max-width:680px){#cards{top:auto;bottom:min(24vh,158px);width:min(97vw,530px)}}
-@media(pointer:coarse) and (orientation:landscape){#cards{bottom:4%;width:57vw}.pick b{font-size:13px}.pick span{font-size:10px}}
 #kit{display:grid;grid-template-columns:24px 1fr;gap:6px 7px;text-align:left;background:#100b17e8;border:1px solid #54363b;padding:10px 12px;border-radius:4px;margin:0 0 15px;align-items:center;font-size:13px;color:#ead6cb;line-height:1.35}
 #kit svg{color:var(--accent);width:18px;height:18px;justify-self:center}
 #kit b{color:var(--gold);font-weight:600}
@@ -136,7 +133,7 @@ body.play{touch-action:none}
 .skill.active{box-shadow:0 0 15px var(--tint),inset 0 0 12px var(--tint)}
 #dash{--tint:#ffb36b}
 #veil{touch-action:pan-y}
-@media(min-width:681px) and (pointer:fine){#cards{width:min(600px,calc(100vw - 380px))}.hero{height:clamp(83px,12vh,112px)}.hero canvas{height:clamp(48px,7.6vh,74px)}}
+@media(min-width:681px) and (pointer:fine){.hero{height:clamp(83px,12vh,112px)}.hero canvas{height:clamp(48px,7.6vh,74px)}}
 @media(max-height:820px){#kit{padding:7px 10px;gap:3px 5px;font-size:12px;margin-bottom:12px}.logo{margin-bottom:14px}.invite{margin-top:9px}}
 @media(max-width:410px){#kit{font-size:12px}nav{gap:5px;right:9px}#status{left:10px;font-size:11px}}
 @media(pointer:coarse),(max-width:680px){
@@ -144,7 +141,6 @@ body.play{touch-action:none}
  .skill{border-radius:50%;width:68px;height:68px;border-width:2px}
  .skill kbd{display:none}
  #ability{margin-bottom:50px}
- #cards{bottom:158px}
  .play nav{gap:5px;right:9px}
 }
 @media(orientation:landscape) and (max-height:510px){
@@ -152,7 +148,45 @@ body.play{touch-action:none}
  #setup #kit{position:absolute;left:105%;top:20%;width:min(43vw,345px);padding:12px;gap:7px}
  #matchActions{flex-direction:column;right:3%;bottom:5%;gap:9px}
  #ability{margin:0}.skill{width:56px;height:56px}
- #cards{bottom:3%;width:55vw}
+}
+.timing .rule{grid-column:1/-1}
+#choices{display:flex;gap:7px;align-items:stretch}
+#choiceBar{display:flex;align-items:center;justify-content:space-between;gap:6px;align-self:center;border:1px solid #79544b;border-radius:4px;background:#140e19f5;padding:0 0 0 12px;color:#ffdfae;font-size:13px;font-weight:600;white-space:nowrap;min-height:32px;max-width:100%}
+#pending{padding-right:6px}
+#reroll{font-size:13px;color:#87efd6;padding:8px 11px;border-left:1px solid #79544b;gap:6px}
+#reroll svg{width:17px;height:17px}
+.pick{max-width:210px;justify-content:flex-start;line-height:1.2}
+.pick b{display:flex;align-items:center;gap:6px;justify-content:center;flex-wrap:wrap}
+.pick em{font:600 12px Arial;color:#f6bf7d}
+.pick.special{background:linear-gradient(#1b3941f7,#0e1321f7);border-color:#72e3cc}
+.pick.special svg,.pick.special em{color:#86f5dd}
+#result .row small{text-align:right}
+@media(max-width:480px){
+ #result .row{display:grid;grid-template-columns:38px 1fr;gap:2px 6px}
+ #result .row canvas{grid-row:span 2}
+ #result .row small{text-align:left}
+}
+#result p{font-size:13px}
+@media(pointer:coarse),(max-width:810px){
+ #cards{bottom:158px;width:min(97vw,530px)}
+ #choices{gap:4px}
+ .pick{padding:7px 3px;gap:4px}
+ .pick b{font-size:14px;gap:3px}
+ .pick span,.pick em{font-size:11px}
+ .pick svg{width:20px;height:20px}
+ .pick small{display:none}
+ #choiceBar,#reroll{font-size:12px}
+ #reroll{padding:9px}
+}
+@media(orientation:landscape) and (max-height:510px), (pointer:coarse) and (orientation:landscape){
+ #cards{bottom:3%;width:57vw;gap:4px}
+ .pick{padding:5px 3px;gap:2px}
+ .pick b{font-size:13px}
+}
+@media(max-height:400px) and (orientation:landscape){
+ #choiceBar{min-height:26px}
+ #reroll{padding:5px 8px}
+ .pick svg{display:none}
 }
 </style></head>
 <body>
@@ -169,14 +203,17 @@ body.play{touch-action:none}
 </div>
 <div id="lobby" hidden><h2>Лобби <small id="count"></small></h2>
 <div id="roster"></div><p id="note"></p>
-<div class="timing"><label>Охота<select id="huntTime"><option value="60">1:00</option><option value="90">1:30</option><option value="180">3:00</option><option value="300">5:00</option><option value="480">8:00</option><option value="600">10:00</option></select></label><label>Арена<select id="duelTime"><option value="60">1:00</option><option value="120">2:00</option><option value="180">3:00</option><option value="300">5:00</option></select></label></div>
+<div class="timing"><label>Охота<select id="huntTime"><option value="60">1:00</option><option value="90">1:30</option><option value="180">3:00</option><option value="300">5:00</option><option value="480">8:00</option><option value="600">10:00</option></select></label><label>Арена<select id="duelTime"><option value="60">1:00</option><option value="120">2:00</option><option value="180">3:00</option><option value="300">5:00</option></select></label>
+<label class="rule">Если время арены истекло<select id="tieRule"><option value="1">Больше HP в процентах</option><option value="0">Больше HP в единицах</option></select></label></div>
 <button class="action" id="start"></button><button id="leave">Сменить героя</button></div>
 <button class="invite" id="invite">Пригласить друзей</button>
 </main></section>
 <div id="match" class="full" hidden><canvas id="arena"></canvas>
 <div id="matchActions" hidden>
 <button id="ability" class="skill" aria-label="Способность"></button>
-<button id="dash" class="skill" aria-label="Рывок"></button></div><div id="cards"></div>
+<button id="dash" class="skill" aria-label="Рывок"></button></div><div id="cards" hidden>
+<div id="choiceBar"><span id="pending" aria-live="polite"></span><button id="reroll" title="Один раз за матч"></button></div>
+<div id="choices"></div></div>
 <div id="result" class="frame" hidden></div></div>
 <div id="veil" class="full" hidden><div id="modal" class="frame">
 <button id="close" aria-label="Закрыть"></button>
@@ -191,10 +228,10 @@ body.play{touch-action:none}
 <div id="rules" hidden><h2>Как играть</h2>
 <div class="help">
 <p><b>1. Соберите отряд.</b> Войдите в лобби и пригласите до 7 друзей. Первый игрок выбирает длительность охоты и арены и начинает матч. Если вы один, выйдет бот.</p>
-<p><b>2. Охотьтесь.</b> Оружие стреляет само. Собирайте кристаллы с монстров и выбирайте усиления нажатием или клавишами <b id="pickKeys"></b>. Сердце с монстра даёт 25 HP. После гибели вы вернётесь через 2 секунды с 35% здоровья. На миникарте золотом отмечены четыре стража. С каждого падают три сердца и 20 опыта. Нажмите <b id="mapKey"></b> или коснитесь карты, чтобы увеличить её.</p>
-<p><b>3. Выживите на арене.</b> Вы сохраните текущее здоровье и усиления. Лечения на арене нет. Уклоняйтесь от атак и держитесь внутри круга. Победит последний выживший. Когда время истечёт, победит герой с наибольшим запасом здоровья.</p>
+<p><b>2. Охотьтесь.</b> Оружие стреляет само. Собирайте кристаллы с монстров и выбирайте усиления нажатием или клавишами <b id="pickKeys"></b>. Повышения копятся. Раз за матч можно сменить набор карточек. На уровнях 10, 20 и 30 можно усилить способность. После охоты у вас ещё 7 секунд на выбор. Затем игра выберет первую карточку в каждом оставшемся наборе. Сердце с монстра даёт до 25 HP. После гибели вы вернётесь через 2 секунды с 35% здоровья. На миникарте золотом отмечены четыре стража. С каждого падают три сердца и 20 опыта. Нажмите <b id="mapKey"></b> или коснитесь карты, чтобы увеличить её.</p>
+<p><b>3. Выживите на арене.</b> Вы сохраните текущее здоровье и усиления. Лечения на арене нет. Уклоняйтесь от атак и держитесь внутри круга. Победит последний выживший. <span id="tieHelp"></span></p>
 <p><b>Движение</b> — <span id="walkKeys"></span> или джойстик слева. <b>Рывок</b> — <span id="dashKey"></span> или кнопка со стрелками. Рывок на миг защищает от атак. Зона всегда наносит урон.</p>
-<p><b id="abilityKey"></b> <span id="abilityHelp"></span> На телефоне нажмите кнопку со знаком способности. В бою с героями урон и замедление слабее. Заморозка длится до 0,5 с, затем 3 с действует иммунитет.</p>
+<p><b id="abilityKey"></b> <span id="abilityHelp"></span> На телефоне нажмите кнопку со знаком способности. На арене урон снижен, особенно после уровня 7. Защита от атак ограничена 50%, замедление — 30%. Заморозка длится до 0,5 с, затем 3 с действует иммунитет.</p>
 </div>
 <button id="ok" class="action">Понятно</button><button id="quit" hidden>Вернуться в лобби</button></div></div></div>
 <div id="toast" hidden></div>

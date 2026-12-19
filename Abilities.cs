@@ -49,22 +49,24 @@ partial class Game {
             case 0:
                 Body mark=Nearest(f,phase==4?1180:490);
                 if(mark==null)return;
-                Area(f,EffectKind.Rain,mark,Balance.RainRadius,Balance.RainTime+Balance.Warning,
-                     Balance.RainDamage).next=Balance.Warning;
+                Area(f,EffectKind.Rain,mark,Balance.RainRadius,Balance.RainTime+f.ExtraTime+Balance.Warning,
+                     Balance.RainDamage*f.CastPower).next=Balance.Warning;
                 break;
             case 1:
-                Area(f,EffectKind.FireRing,f,Balance.FireRadius,Balance.FireTime,Balance.FireDamage);
+                Area(f,EffectKind.FireRing,f,Balance.FireRadius*(f.longCast?1+Balance.ExtraRadius:1),
+                     Balance.FireTime,Balance.FireDamage*f.CastPower);
                 break;
-            case 2: f.active=Balance.BastionTime;break;
-            case 3: f.active=Balance.StealthTime;break;
+            case 2: f.active=Balance.BastionTime+f.ExtraTime;break;
+            case 3: f.active=Balance.StealthTime+f.ExtraTime;break;
             case 4:
-                Area(f,EffectKind.IceRing,f,Balance.IceRadius,.45);
+                Area(f,EffectKind.IceRing,f,Balance.IceRadius*f.CastPower,.45);
                 break;
             case 5:
-                Area(f,EffectKind.Storm,f,Balance.StormRange,Balance.StormTime,Balance.StormDamage);
+                Area(f,EffectKind.Storm,f,Balance.StormRange,Balance.StormTime+f.ExtraTime,
+                     Balance.StormDamage*f.CastPower);
                 break;
         }
-        f.cooldown=Balance.Cooldown[f.hero];
+        f.cooldown=f.CastCooldown;
     }
     void Dash(Fighter f){
         if(f.dash>0||f.frozen>0||f.hp<=0||f.away)return;
@@ -97,7 +99,7 @@ partial class Game {
                 Area(f,EffectKind.Poison,f,Balance.CloudRadius,Balance.CloudTime,scale);
                 break;
             case 4:
-                Area(f,EffectKind.IceTrail,f,Balance.TrailWidth,Balance.TrailTime+.35*f.rank[19]);
+                Area(f,EffectKind.IceTrail,f,Balance.TrailWidth,Balance.TrailTime+Balance.IceTrailRank*f.rank[19]);
                 break;
             // The thunder wave is emitted when movement ends.
         }
@@ -108,10 +110,16 @@ partial class Game {
             if(t!=f&&t.hp>0&&e.Contains(t))Hit(f,t,e.power);
     }
     void Poison(Fighter f,Body t,double scale){
-        if(t.venom<=0)t.tick=.35;
-        t.venom=2;t.source=f;t.poisonScale=scale;
+        // Only the strongest active poison ticks. Other attackers cannot take credit for a pending tick.
+        if(t.venom>0){
+            double current=t.source.PoisonRank*t.poisonScale;
+            if(f.PoisonRank*scale<current||(f!=t.source&&f.PoisonRank*scale==current))return;
+        }
+        if(t.venom<=0||t.source!=f)t.tick=.35;
+        t.venom=Balance.PoisonTime;t.source=f;t.poisonScale=scale;
     }
     void Burn(Fighter f,Body t){
+        if(t.burn>0&&t.burner!=f)return;
         if(t.burn<=0)t.burnTick=Balance.EffectTick;
         t.burn=Balance.BurnTime;t.burner=f;
     }
@@ -157,7 +165,7 @@ partial class Game {
             case EffectKind.Poison: Poison(f,t,e.power);break;
             case EffectKind.IceRing:
                 if(t is Mob&&((Mob)t).type!=8)Freeze(f,t);
-                else Slow(f,t,Balance.IceSlow);
+                else Slow(f,t,Balance.IceSlow+f.ExtraTime);
                 break;
             case EffectKind.IceTrail: Slow(f,t,Balance.IceTrailSlow);break;
         }
