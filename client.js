@@ -147,7 +147,7 @@ const actions={
  down:['Вниз','KeyS','ArrowDown'],right:['Вправо','KeyD','ArrowRight'],
  dash:['Рывок','Space'],ability:['Способность','KeyQ'],map:['Карта','KeyM'],
  first:['Карточка 1','Digit3'],second:['Карточка 2','Digit4'],third:['Карточка 3','Digit5'],
- item1:['Предмет 1','Digit1'],item2:['Предмет 2','Digit2']
+ item1:['Предмет 1','Digit1'],item2:['Предмет 2','Digit2'],interact:['Взаимодействие','KeyE']
 };
 const defaults=Object.fromEntries(Object.entries(actions).map(([id,row])=>[id,row.slice(1)]));
 const pickIds=['first','second','third'];
@@ -167,6 +167,10 @@ function storedBindings(){
     const code=[defaults[id][0],...free].find(v=>!taken.has(v));
     saved[id]=[code];taken.add(code)
    }
+  }
+  if(saved&&!saved.interact){
+   const taken=Object.values(saved).flat();
+   saved.interact=[Array.from('EFRZXCGBVTHYUIOPKL',v=>'Key'+v).find(v=>!taken.includes(v))]
   }
   const all=Object.values(saved).flat();
   if(Object.keys(saved).length===Object.keys(defaults).length&&Object.keys(defaults).every(id=>Array.isArray(saved[id])&&saved[id].length===defaults[id].length)
@@ -347,6 +351,7 @@ function choose(i){
   icon('dash')+'<div><b>'+kit.dash+'</b> · '+kit.move+'</div>';
  $('kit').firstElementChild.nextElementSibling.title=kit.ability;
  $('mapKey').textContent=keyFor('map');$('walkKeys').textContent=walkKeys();
+ $('interactKey').textContent=keyFor('interact');
  $('itemKeys').textContent=itemIds.map(keyFor).join(' и ');
  $('pickKeys').textContent=pickIds.map(keyFor).join(', ');
  $('dashKey').textContent=keyFor('dash');$('abilityKey').textContent=kit.name+' ('+keyFor('ability')+')';
@@ -381,7 +386,7 @@ function connect(){
  ws.onopen=()=>{connected=true;$('network').textContent='Локальная сеть';$('status').classList.remove('off')};
  ws.onclose=()=>{connected=false;$('network').textContent='Переподключение…';$('status').classList.add('off');$('join').disabled=true;lastUI='';setTimeout(connect,1100)};
  ws.onmessage=e=>{
- let s=JSON.parse(e.data);arrived=performance.now();
+ let s=JSON.parse(e.data);readTerrain(s,state);arrived=performance.now();
  prev=state&&s.phase==state.phase&&s.round==state.round?state:null;state=s;
  me=s.p.find(f=>f[0]==s.me);
  if(me&&s.pos)[me[3],me[4]]=s.pos;
@@ -513,12 +518,14 @@ addEventListener('keydown',e=>{
  keys[e.code]=true;
  if(id==='map')bigMap=!bigMap;
  else if(id==='ability')send('ability');
+ else if(id==='interact')interact();
  else if(itemIds.includes(id))useSlot(itemIds.indexOf(id));
  else if(pickIds.includes(id))pick(pickIds.indexOf(id));
  else move(id==='dash')
 });
 addEventListener('keyup',e=>{if(keys[e.code]){delete keys[e.code];move()}});
 addEventListener('blur',resetKeys);
+$('interact').onclick=interact;
 $('dash').onpointerdown=e=>{e.preventDefault();move(true)};
 $('ability').onpointerdown=e=>{e.preventDefault();send('ability')};
 let arena=$('arena'),g=arena.getContext('2d');
@@ -534,8 +541,8 @@ addEventListener('resize',resize);
 
 
 let maps={},particles=[],floats=[],flashes=[],lastFrame=0;
-function makeMap(duel){
- let size=duel?900:2110,tex=surface(size,size),c=tex.getContext('2d'),rand=seeded(9128),int=n=>Math.floor(rand()*n);
+function makeMap(duel,s){
+ let size=duel?900:2110,tex=surface(size,size),c=tex.getContext('2d'),rand=seeded(duel?9128:s.seed),int=n=>Math.floor(rand()*n);
  c.translate(size/2,size/2);
  function box(x,y,w,h,k){c.fillStyle=k;c.fillRect(x|0,y|0,w,h)}
  function circle(r,k,l=1){c.beginPath();c.arc(0,0,r,0,TAU);c.strokeStyle=k;c.lineWidth=l;c.stroke()}
@@ -570,24 +577,17 @@ function makeMap(duel){
  fog.addColorStop(0,'#100b1700');fog.addColorStop(1,'#100b17');
  box(-size/2,-size/2,size,size,fog)
  }else{
- for(let i=0;i<515;i++){
- let x=int(1980)-990,y=int(1980)-990;if(Math.hypot(x,y)<105)continue;
- box(x-8,y-2,17,5,'#100d1c');box(x-5,y-11,11,11,'#161321');
- if(i%2==0){
- box(x-4,y-12,9,10,'#373448');box(x-3,y-14,7,3,'#484055');box(x-2,y-14,4,1,'#655065');box(x-1,y-11,2,6,'#1c1b29');box(x-2,y-10,4,1,'#1c1b29');box(x-6,y-2,12,2,'#42364d')
- }else{box(x-1,y-16,3,16,'#4e4253');box(x-5,y-12,11,3,'#49394a');box(x-5,y-12,11,1,'#675466')}
- }
  for(let j=0;j<4;j++){
  c.rotate(Math.PI/2);box(-1010,1001,2020,54,'#0e0b15');
  for(let i=-1008;i<1009;i+=12){box(i,1001,11,6,'#452e42');box(i,1002,11,1,'#92605c');box(i,1008,11,6,'#271b30');if(i%48==0){box(i-1,995,12,16,'#141020');box(i-1,994,12,10,'#4a3448');box(i,994,10,1,'#936860')}}
  }
  }
  if(!duel){
- const tones=['#4ce6bf','#e371fc','#63beff','#ff7047'];
+ const tones=s.regions.map(i=>regionColors[i]);
  for(let i=0;i<4;i++){
  let h=tones[i];c.save();c.translate((i%2?1:-1)*595,(i<2?-1:1)*595);
  let fall=c.createRadialGradient(0,0,85,0,0,650);
- fall.addColorStop(0,h+'27');fall.addColorStop(1,h+'00');box(-650,-650,1300,1300,fall);
+ fall.addColorStop(0,h+'48');fall.addColorStop(1,h+'00');box(-650,-650,1300,1300,fall);
  for(let j=0;j<570;j++){
  let a=rand()*TAU,r=140+rand()*380,x=Math.cos(a)*r,y=Math.sin(a)*r;
  if(Math.abs(x)>385||Math.abs(y)>385)continue;
@@ -712,10 +712,10 @@ function skillButtons(s){
  update('dash','dash',kit.dash,me[11],me[12]===2)
 }
 function world(s,dt,now){
- let duel=s.phase>=3,tex=maps[duel]??=makeMap(duel),t=s.elapsed/1000,ratio=Math.min(1,(now-arrived)/50),blink=Math.floor(now/170)%2;
+ let duel=s.phase>=3,tex=maps[duel]??=makeMap(duel,s),t=s.elapsed/1000,ratio=Math.min(1,(now-arrived)/50),blink=Math.floor(now/170)%2;
  g.fillStyle='#100b17';g.fillRect(0,0,W,H);
  let old=new Map();if(prev)for(let a of [prev.p,prev.m,prev.b,prev.g])for(let f of a)old.set(f[0],f);
- function mix(f,i){let a=old.get(f[0]);return a&&a[i]!==null?(f[i]-a[i])*ratio+a[i]:f[i]}
+ function mix(f,i){let a=old.get(f[0]);return a&&a[i]!==null&&Math.abs(f[i]-a[i])<300?(f[i]-a[i])*ratio+a[i]:f[i]}
  let camera=duel&&me[5]==0?s.p.find(p=>p[5]>0&&p[3]!==null)||me:me;
  let scale=Math.min(1.35,Math.max(.63,Math.min(W,H)/665));
  let cx=mix(camera,3),cy=mix(camera,4);
@@ -736,6 +736,7 @@ function world(s,dt,now){
  rect(x-6,y-14,12,21,'#100d19');rect(x-4,y-13,8,17,'#513346');rect(x-9,y-14,18,6,'#a76d4b');
  shine(x,y-20,55+Math.sin(i+now/150)*7,'#ff5b297a');rect(x-5,y-24,10,10,'#f64025');rect(x-3,y-30+blink*4,5,15-blink*4,'#ff9136');rect(x-2,y-20,4,6,'#ffed86')
  }
+ if(!duel)drawTerrain(s,cx,cy,scale,t);
  for(const effect of s.fx)groundEffect(effect,t,duel);
  drawSupplies(s,t);
  for(let m of s.g){
@@ -777,6 +778,7 @@ function world(s,dt,now){
  let x=mix(f,3),y=mix(f,4),mine=f==me,k=mine?'#6ef5c2':duel?'#ff5362':'#84c4ff',a=old.get(f[0]);
  if(mine||f[12]==2)shine(x,y,48,k+'35');
  if(f[12]==3||f[12]==2)disk(x,y-8,30,k+'bb',2);
+ if(mine&&f[40])label(f[40]===1?'В укрытии':'Топь · −32%',x,y+51,f[40]===1?'#8cffb6':'#c3da7e',12);
  if(f[37]>0)for(let j=0;j<4;j++)rect(x-25+(j*13+now*.06)%44,y+6-j*4,8,3,'#77f9df');
  if(f[30]>0){
   disk(x,y-17,33,'#67d9ff1a');disk(x,y-17,33,'#82eaffaa',2);
@@ -834,7 +836,7 @@ function heart(x,y,size){
  for(let i=0;i<lines.length;i++){let [a,b]=lines[i];if(i==0){rect(-3,-3,3,1,'#ff7388');rect(1,-3,3,1,'#ff7388')}else rect(a,i-3,b-a+1,1,i<3?'#ff5368':'#ed183a')}
  rect(-3,-2,2,1,'#fff6d8');g.restore()
 }
-const regions=['Лунная роща','Пустошь теней','Ледяной склеп','Пепельный храм'];
+
 function roster(s,x,y,width){
  const row=23,headings=['Герой','Ур.','HP','Смерти','Убито','Метки'];
  const columns=[8,width-194,width-156,width-112,width-67,width-23];
@@ -881,10 +883,15 @@ function drawMap(s,duel,now){
  if(!duel){
  for(let i=0;i<4;i++){
  let xx=i%2?mid:0,yy=i<2?0:mid;
- rect(xx,yy,mid,mid,['#29b69821','#be52e621','#3788dc21','#dc5b3021'][i]);
- if(bigMap)label(regions[i],xx+mid/2,yy+mid*.49,'#ffe9c6',sz>400?14:11)
+ rect(xx,yy,mid,mid,regionColors[s.regions[i]]+'34');
+
  }
  for(let i=1;i<4;i++){rect(i*sz/4,0,1,sz,'#ffeaaa24');rect(0,i*sz/4,sz,1,'#ffeaaa24')}
+ mapFeatures(s,mid,k,bigMap);
+ if(bigMap){
+  for(let i=0;i<4;i++)label(regions[s.regions[i]],(i%2+.5)*mid,(i<2?.45:1.55)*mid,'#ffe9c6',sz>400?14:11);
+  disk(mid,mid,sz*.04,'#f3d99680',1.5)
+ }
  for(let a of s.g)if(a[3]>0)rect(mid+a[1]*k,mid+a[2]*k,bigMap?2:1,bigMap?2:1,'#75f5e592');
  for(const [,dx,dy,type] of s.drops){
   const u=mid+dx*k,v=mid+dy*k;
@@ -917,12 +924,12 @@ function drawMap(s,duel,now){
  const tableX=side?x+sz+18:(W-tableWidth)/2;
  const tableY=side?Math.max(55,(H-tableHeight)/2):y+sz+12;
  roster(s,tableX,tableY,tableWidth);
- label(duel?'АРЕНА':'ЗЕМЛИ ЛУНЫ',x+mid,y-14,'#ffe9bf',20,'center',true);
+ label(duel?'АРЕНА':'Карта · '+s.seed,x+mid,y-14,'#ffe9bf',18,'center',true);
  const bottom=side?Math.max(y+sz,tableY+tableHeight):tableY+tableHeight;
  label(duel?'Зелёный — вы    ·    Красные — соперники':'◆ Стражи   ·   ♥ Здоровье   ·   ● Монстры',W/2,bottom+20,'#ffd9a8',13);
  label('Коснитесь карты или нажмите '+keyFor('map'),W/2,bottom+39,'#e1cdd3',12)
  }else if(!short){
- let loc=duel?'Арена':Math.hypot(me[3],me[4])<680?'Перекрёсток':regions[(me[3]>0?1:0)+(me[4]>0?2:0)];
+ let loc=duel?'Арена':Math.hypot(me[3],me[4])<380?'Святилище':regions[s.regions[(me[3]>0?1:0)+(me[4]>0?2:0)]];
  label(loc,x+mid,y+sz+19,'#eacd9e',13,'center',true);
  }
 }
@@ -954,7 +961,7 @@ function hud(s,now){
  label(timeFmt(s.t),W/2,y+(compact?27:33),s.t<10000?'#ff6859':'#ffedd2',compact?23:31,'center',true);
  if(W>810)label('Убито  '+me[9]+'     '+(duel?'В живых  '+s.p.filter(f=>f[5]>0).length:'Опыт  '+me[8]+' / '+need),W-200,33,'#f9dfbe',14,'right');
  if(!mobile&&W>830)label(walkKeys()+'   Движение       '+keyFor('dash')+'   Рывок       '+keyFor('ability')+'   '+kits[me[2]].name+'       '+keyFor('map')+'   Карта',W/2,H-10,'#d3bfbb',12);
- skillButtons(s);
+ skillButtons(s);interactionButton(s);
  if(mobile){
   let x=joy?.x??83,y=joy?.y??H-97;
   disk(x,y,49,'#130d1c66');disk(x,y,49,'#f9d1ab66',2);disk(x+(joy?.dx||0),y+(joy?.dy||0),19,'#ffdfb47d')

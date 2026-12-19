@@ -63,7 +63,8 @@ partial class Game {
         bool elite=m.type==2||m.type==5;
         if(m.type!=8&&(!elite||rng.NextDouble()>=Balance.ItemChance))return;
         if(drops.Count>=Balance.DropLimit)drops.RemoveAt(0);
-        drops.Add(new Drop{id=++serial,x=m.x,y=m.y,item=(Item)rng.Next((int)Item.Health,(int)Item.Scroll+1)});
+        var d=new Drop{id=++serial,x=m.x,y=m.y,item=(Item)rng.Next((int)Item.Health,(int)Item.Scroll+1)};
+        Dry(d,4);drops.Add(d);
     }
     static void Collect(Fighter f,int slot,Drop d){
         if(f.slots[slot]!=d.item)f.charges[slot]=0;
@@ -79,7 +80,7 @@ partial class Game {
             foreach(var p in party){
                 if(p.away||p.hp<=0||!p.CanCarry(d.item))continue;
                 double dist=p.Dist(d);
-                if(dist<range){nearest=p;range=dist;}
+                if(dist<range&&Sight(p,d)){nearest=p;range=dist;}
             }
             if(nearest==null)continue;
             Collect(nearest,nearest.SlotFor(d.item),d);
@@ -92,7 +93,7 @@ partial class Game {
         if(cmd.op=="use"){UseItem(f,slot);return;}
         if(phase!=2||f.slots.Contains(Item.Empty))return;
         Drop d=drops.Find(x=>x.id==cmd.drop);
-        if(d==null||f.Dist(d)>Balance.SwapRange||f.slots.Contains(d.item))return;
+        if(d==null||f.Dist(d)>Balance.SwapRange||!Sight(f,d)||f.slots.Contains(d.item))return;
         Collect(f,slot,d);
         drops.Remove(d);
     }

@@ -21,8 +21,9 @@ class Peer {
     public volatile bool closed;
     public int busy;
     public string notice="";
-    public void Send(string msg){
-        if(closed || Interlocked.Exchange(ref busy,1)!=0)return;
+    public string sentLayout;
+    public bool Send(string msg){
+        if(closed || Interlocked.Exchange(ref busy,1)!=0)return false;
         try{
             byte[] raw=Encoding.UTF8.GetBytes(msg);
             int n=raw.Length,offset=n<126?2:n<65536?4:10;
@@ -32,7 +33,8 @@ class Peer {
             if(offset==4){buf[2]=(byte)(n>>8);buf[3]=(byte)n;}
             Buffer.BlockCopy(raw,0,buf,offset,n);
             stream.BeginWrite(buf,0,buf.Length,ar=>{try{stream.EndWrite(ar);}catch{Close();}finally{Interlocked.Exchange(ref busy,0);}},null);
-        }catch{Close();}
+            return true;
+        }catch{Close();return false;}
     }
     public void Close(){closed=true;try{socket.Close();}catch{}}
     int Read(){int b=stream.ReadByte();if(b<0)throw new EndOfStreamException();return b;}
@@ -59,6 +61,7 @@ class Command {
     public string op{get;set;} public string name{get;set;} public int hero{get;set;}
     public double x{get;set;} public double y{get;set;} public int choice{get;set;}
     public int level{get;set;} public int time{get;set;}
+    public int round{get;set;}
     public int slot{get;set;} public int version{get;set;} public int drop{get;set;}
     public int offer{get;set;} public int rule{get;set;}
 }
@@ -159,6 +162,8 @@ class Server {
         bool test=Array.IndexOf(args,"--test")>=0;
         bool headless=Array.IndexOf(args,"--headless")>=0||test;
         Game.test=test;
+        int at=Array.IndexOf(args,"--seed"),value;
+        if(at>=0&&at+1<args.Length&&int.TryParse(args[at+1],out value))Game.fixedSeed=value;
         if(Array.IndexOf(args,"--stats")>=0)
             Game.statsPath=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"BloodMoon-II.jsonl");
         var asm=Assembly.GetExecutingAssembly();

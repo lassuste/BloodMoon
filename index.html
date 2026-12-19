@@ -275,6 +275,18 @@ body.play{touch-action:none}
  #replace b{font-size:14px}
  #replace canvas{width:20px;height:20px}
 }
+#interact{position:absolute;left:22px;bottom:104px;min-height:39px;background:#1a1523f2;box-shadow:0 3px 12px #07020ca6;border:1px solid #e6b668;color:#ffdf98;font-size:14px;font-weight:bold;padding:6px 12px;border-radius:5px;max-width:175px}
+#interact kbd{font:bold 12px Arial;color:#2c1822;background:#f7c677;padding:3px 5px;border-radius:3px}
+@media(pointer:coarse),(max-width:810px){
+ #interact{font-size:12px;min-height:37px;max-width:115px;padding:4px 8px;left:12px;bottom:165px}
+ #interact kbd{display:none}
+}
+@media(orientation:portrait) and (max-width:810px),(orientation:portrait) and (pointer:coarse){
+ #interact{bottom:max(8px,env(safe-area-inset-bottom));left:8px;max-width:calc(50vw - 72px)}
+}
+@media(orientation:landscape) and (max-height:510px){
+ #interact{bottom:8px;left:9px;min-height:35px;font-size:12px;max-width:115px}
+}
 </style></head>
 <body>
 <canvas class="full" id="scene"></canvas><canvas class="full" id="sparks"></canvas>
@@ -296,6 +308,7 @@ body.play{touch-action:none}
 <button class="invite" id="invite">Пригласить друзей</button>
 </main></section>
 <div id="match" class="full" hidden><canvas id="arena"></canvas>
+<button id="interact" hidden></button>
 <div id="inventory" hidden><button class="slot" id="item1"></button><button class="slot" id="item2"></button></div>
 <div id="replace" hidden></div>
 <div id="matchActions" hidden>
@@ -323,6 +336,8 @@ body.play{touch-action:none}
 <div class="help">
 <p><b>1. Соберите отряд.</b> Войдите в лобби и пригласите до 7 друзей. Первый игрок выбирает длительность охоты и арены и начинает матч. Если вы один, выйдет бот.</p>
 <p><b>2. Охотьтесь.</b> Оружие стреляет само. Собирайте кристаллы с монстров и выбирайте усиления нажатием или клавишами <b id="pickKeys"></b>. Повышения копятся. Раз за матч можно сменить набор карточек. На уровнях 10, 20 и 30 можно усилить способность. Нажмите на книгу, чтобы увидеть рецепты эволюций. За матч можно выбрать две. Игра продолжится, пока вы читаете. После охоты у вас ещё 7 секунд на выбор. Затем игра выберет первую карточку в каждом оставшемся наборе. Сердце с монстра даёт до 25 HP. После гибели вы вернётесь через 2 секунды с 35% здоровья. На миникарте золотом отмечены четыре стража. С каждого падают три сердца и 20 опыта. Нажмите <b id="mapKey"></b> или коснитесь карты, чтобы увеличить её.</p>
+<p><b>Окружение.</b> Подойдите к объекту и нажмите <b id="interactKey"></b> или кнопку с его названием. Следопыт действует издалека. Кристаллы дают опыт, порталы ведут в противоположную область. Красный круг предупреждает об опасности для всех. Выйдите за его границу до конца отсчёта.</p>
+<p>Кусты прячут от монстров, особенно Ассасина. Чародейка поджигает кусты и бочки, Рыцарь пробивает треснувшие стены рывком. Вьюга замораживает воду и тушит огонь. Молния Громовержца электризует воду. Лёд тает через 6 секунд.</p>
 <p><b>Расходники.</b> Подойдите к добыче. У каждого предмета до двух зарядов. Нажмите <b id="itemKeys"></b> или коснитесь слота. Зелье здоровья даёт до 25 HP, зелье скорости ускоряет на 30% на 5 с, приманка отвлекает монстров на 5 с. На арену можно взять только зелье скорости. При замене старые заряды пропадают.</p>
 <p><b>Метки смерти.</b> Каждая гибель на охоте даёт одну метку. Третья вытесняет старейшую. Свиток очищения снимает одну старейшую метку. Остальные сохраняются на арене до конца матча.</p>
 <p><b>3. Выживите на арене.</b> Вы сохраните текущее здоровье и усиления. Лечения на арене нет. Уклоняйтесь от атак и держитесь внутри круга. Победит последний выживший. <span id="tieHelp"></span></p>
@@ -331,5 +346,5 @@ body.play{touch-action:none}
 </div>
 <button id="ok" class="action">Понятно</button><button id="quit" hidden>Вернуться в лобби</button></div></div></div>
 <div id="toast" hidden></div>
-<script src="art.js"></script><script src="qr.js"></script><script src="client.js"></script>
+<script src="art.js"></script><script src="qr.js"></script><script src="terrain.js"></script><script src="client.js"></script>
 </body></html>

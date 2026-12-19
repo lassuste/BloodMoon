@@ -31,7 +31,7 @@ partial class Game {
         foreach(var t in Targets){
             if(t==f||!Visible(t))continue;
             double d=t.Dist(f);
-            if(d<=range){range=d;best=t;}
+            if(d<=range&&Sight(f,t)){range=d;best=t;}
         }
         return best;
     }
@@ -114,6 +114,7 @@ partial class Game {
             double offset=count==1?0:(i==0?-28:28);
             clone.x=Clamp(f.x-offset*Math.Sin(direction),-Edge,Edge);
             clone.y=Clamp(f.y+offset*Math.Cos(direction),-Edge,Edge);
+            Dry(clone,12);
         }
     }
     void PhantomShot(Effect clone){
@@ -124,7 +125,7 @@ partial class Game {
         foreach(var t in Targets){
             if(t==clone.owner||!Visible(t))continue;
             double distance=clone.Dist(t);
-            if(distance<range){range=distance;target=t;}
+            if(distance<range&&Sight(clone,t)){range=distance;target=t;}
         }
         if(target==null)return;
         double angle=clone.Angle(target);
@@ -135,6 +136,7 @@ partial class Game {
     }
     void Pulse(Fighter f,Body at,EffectKind kind,double radius,double power){
         var e=Area(f,kind,at,radius,.32,power);
+        AreaReaction(e);
         foreach(var t in Targets)
             if(t!=f&&t.hp>0&&e.Contains(t))Hit(f,t,e.power);
     }
@@ -186,8 +188,7 @@ partial class Game {
                 var player=t as Fighter;
                 if((player==null||!player.Protected)&&!(t is Mob&&((Mob)t).type==8)){
                     double a=Math.Atan2(f.vy,f.vx);
-                    t.x=Clamp(t.x+Math.Cos(a)*Balance.Push,-Edge,Edge);
-                    t.y=Clamp(t.y+Math.Sin(a)*Balance.Push,-Edge,Edge);
+                    Push(t,a);
                 }
                 if(player==null)Hit(f,t,e.power);
                 else Contact(f,player,e.power);
@@ -214,6 +215,7 @@ partial class Game {
                 PhantomShot(e);
                 continue;
             }
+            if(first&&(e.kind==EffectKind.Storm||e.kind==EffectKind.IceRing||e.kind==EffectKind.FireRing))AreaReaction(e);
             if(e.kind==EffectKind.Storm){
                 e.x=e.endX=f.x;e.y=e.endY=f.y;
                 if(e.next<e.duration&&e.age+1e-8>=e.next){
@@ -224,7 +226,7 @@ partial class Game {
                 continue;
             }
             if(e.kind==EffectKind.Flames||e.kind==EffectKind.IceTrail||e.kind==EffectKind.Ram){
-                if(e.age<Balance.DashTime+dt){e.endX=f.x;e.endY=f.y;}
+                if(e.age<Balance.DashTime+dt){e.endX=f.x;e.endY=f.y;AreaReaction(e);}
             }
             bool ring=e.kind==EffectKind.FireRing;
             bool once=ring||e.kind==EffectKind.Ram;

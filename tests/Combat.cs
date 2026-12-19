@@ -530,7 +530,199 @@ partial class Game {
         for(int i=0;i<Balance.DropLimit+5;i++)DropItem(NewMob(8,0,0));
         Check(drops.Count==Balance.DropLimit,"ground loot cap");
     }
+    void MapGeneration(){
+        for(int i=0;i<100;i++){
+            var a=new Terrain(i);var b=new Terrain(i);
+            Check(a.layout==b.layout&&a.regions.SequenceEqual(b.regions),"repeatable seed");
+            Check(a.regions.Distinct().Count()==4&&a.Connected(),"every region reachable");
+            Check(a.layout.Count(Tile.Solid)>50&&a.layout.Contains("~"),"generated terrain");
+            Check(a.portals.Distinct().Count()==4&&a.portals.All(c=>a.cells[c]==Tile.Portal),"portals");
+            foreach(int x in new[]{-1,1})foreach(int y in new[]{-1,1}){
+                Check(a.Fits(x*1190,y*1190,140),"guardian clearance");
+                Check(a.cells[Terrain.Cell(x*200,y*200)]==Tile.Crystal,"equal starting caches");
+            }
+            Check(a.Fits(0,0,180),"safe start and respawn");
+        }
+        Check(new Terrain(42).layout!=new Terrain(43).layout,"layout variation");
+        var rng2=new Random(4332);
+        // Includes a former corner oscillation on seed 11, with the largest enemy radius.
+        for(int s=0;s<16;s++){
+            var map=new Terrain(s);
+            for(int i=0;i<20;i++){
+                var a=new Body{x=rng2.Next(-1950,1950),y=rng2.Next(-1950,1950)};
+                var b=new Body{x=rng2.Next(-1950,1950),y=rng2.Next(-1950,1950)};
+                int radius=i%2==0?12:28;
+                map.Place(a,radius);map.Place(b,radius);
+                for(int k=0;k<2000&&a.Dist(b)>10;k++){
+                    double dir=map.Route(a,b,radius,a.Angle(b));
+                    map.Slide(a,Math.Cos(dir)*5,Math.Sin(dir)*5,radius);
+                }
+                Check(a.Dist(b)<=10,"monster detour");
+            }
+        }
+    }
+    void Collisions(){
+        var f=Add(0);Add(1);
+        phase=2;time=60;spawn=60;seed=66;StartMap();
+        int at=Terrain.Cell(120,40);
+        foreach(char k in new[]{Tile.Tree,Tile.Rock,Tile.Wall,Tile.Fragile}){
+            land.cells[at]=k;
+            f.x=35;f.y=40;f.vx=1000;
+            Travel(f,.2);
+            Check(f.x<66&&land.Fits(f.x,f.y,15),"hero cannot tunnel");
+            var m=NewMob(0,40,40);m.vx=800;
+            Travel(m,.25);
+            Check(m.x<69&&land.Fits(m.x,m.y,12),"mob cannot tunnel");
+            Push(m,0);Check(m.x<69,"ram cannot push through a wall");
+            var shot=new Bolt{x=40,y=40,owner=f,attack=true,vx=1000};
+            Check(!Projectile(shot,.25),"blocked hero projectile");
+            shot.x=40;shot.enemy=true;shot.owner=null;
+            Check(!Projectile(shot,.25),"blocked monster projectile");
+            var loot=new Gem{x=120,y=40};Dry(loot,3);
+            Check(land.Fits(loot.x,loot.y,3,true),"loot placed outside solids");
+        }
+        f.x=35;f.dx=1;f.shoot=10;
+        Dash(f);Tick(8);
+        Check(f.x<66&&land.cells[at]==Tile.Fragile,"dash stops");
+        f.hero=2;f.dash=0;f.dx=1;Dash(f);Tick(8);
+        Check(f.x>130&&land.cells[at]==Tile.Floor,"knight breaks brittle wall");
+        f.dash=0;f.dx=1;land.cells[at+2]=Tile.Wall;
+        Dash(f);Tick(8);
+        Check(f.x<226&&land.cells[at+2]==Tile.Wall,"solid wall survives ram");
+        for(int i=0;i<150;i++)Spawn();
+        Check(mobs.All(m=>land.Fits(m.x,m.y,RadiusOf(m),true)),"safe spawn");
+    }
+    void Reactions(){
+        var f=Add(1);var other=Add(4);
+        phase=2;time=60;spawn=60;StartMap();
+        int c=Terrain.Cell(40,40);
+        f.x=other.x=40;f.y=other.y=40;
+        land.cells[c]=Tile.Bush;
+        Cast(f);UpdateEffects(.025);
+        Check(byCell[c].kind==Reaction.Fire&&other.hp==other.max,"fire telegraph only");
+        Cast(other);UpdateEffects(.025);
+        Check(byCell[c].kind==Reaction.Steam,"ice extinguishes burning bush");
+        EnvironmentTick(3);
+        Check(other.hp==other.max&&hazards.Count==0,"steam harmless");
+        land.cells[c]=Tile.Water;
+        Check(land.Blocked(c),"water blocks travel");
+        React(c,Element.Ice);Check(!land.Blocked(c),"ice bridge");
+        gems.Add(new Gem{x=40,y=40,value=2});
+        mobs.Add(NewMob(0,0,0));mobs[0].x=mobs[0].y=40;
+        EnvironmentTick(Balance.IceTime);
+        Check(land.Blocked(c)&&land.Fits(f.x,f.y,15)&&land.Fits(mobs[0].x,mobs[0].y,12)
+            &&land.Fits(gems[0].x,gems[0].y,3),"thaw rescues bodies and loot");
+        React(c,Element.Ice);React(c,Element.Fire);
+        Check(land.Blocked(c)&&byCell[c].kind==Reaction.Steam,"melt and steam");
+        EnvironmentTick(3);
+        React(c,Element.Lightning);
+        Check(byCell[c].kind==Reaction.Shock,"water conducts lightning");
+        EnvironmentTick(Balance.WarningTime);
+        Check(other.hp==other.max&&f.hp==f.max,"warning window");
+        EnvironmentTick(.025);EnvironmentTick(.025);
+        Close(other.max-other.hp,Balance.HazardHero,"one neutral hit");
+        Check(f.damageDone==0&&f.frags==0,"no player credit for terrain");
+        EnvironmentTick(3);
+        land.cells[c]=Tile.Mushroom;React(c,Element.Impact);React(c,Element.Fire);
+        Check(byCell[c].kind==Reaction.Blast&&byCell[c].warning>0,"ignited gas warns again");
+        EnvironmentTick(2);EnvironmentTick(1);
+        land.cells[c]=Tile.Crystal;
+        int n=gems.Count;
+        React(c,Element.Ice);React(c,Element.Impact);React(c,Element.Impact);
+        Check(byCell[c].kind==Reaction.Shards&&gems.Count==n+1,"single frozen cache");
+        time=.01;Tick(1);
+        Check(phase==3&&land==null&&hazards.Count==0&&byCell.Count==0,"clean arena");
+    }
+    void Objects(){
+        var f=Add(0);Add(3);
+        phase=2;time=60;spawn=60;seed=42;StartMap();
+        f.x=f.y=40;
+        int c=Terrain.Cell(200,40);
+        land.cells[c]=Tile.Grave;
+        Check(Nearby(f)==c,"remote ranger");
+        f.hero=1;Interact(f,c);Check(land.cells[c]==Tile.Grave,"reject out of range");
+        f.hero=0;Interact(f,c);Interact(f,c);
+        Check(hazards.Count==1&&mobs.Count==0,"grave warning");
+        EnvironmentTick(2);EnvironmentTick(.1);
+        Check(mobs.Count==1&&land.Fits(mobs[0].x,mobs[0].y,12),"one revenant");
+        c=land.portals[0];f.x=Terrain.X(c);f.y=Terrain.Y(c);f.interactWait=0;
+        Interact(f,c);
+        Check(Cell(f)==land.portals[3]&&land.Fits(f.x,f.y,15,true),"safe portal");
+        Interact(f,Cell(f));Check(Cell(f)==land.portals[3],"portal cooldown");
+        f.x=f.y=40;c=Cell(f);
+        land.cells[c]=Tile.Bog;Check(Mud(f),"marsh slow");
+        land.cells[c]=Tile.Trap;Tick(1);
+        Check(byCell[c].kind==Reaction.Trap&&byCell[c].warning>0,"trap warning");
+        Reset();
+        Check(land==null&&hazards.Count==0&&f.interactWait==0,"terrain reset");
+    }
+    void CoverAndPortals(){
+        var f=Add(3);var ally=Add(1);
+        phase=2;time=60;spawn=60;StartMap();
+        ally.x=800;f.x=f.y=40;f.shoot=9;
+        var mob=NewMob(0,155,40);
+        land.cells[Cell(f)]=Tile.Bush;
+        Tick(1);MobAI(mob,.025);
+        Check(f.covered&&mob.vx>0,"assassin loses a pursuer in cover");
+        f.hero=0;MobAI(mob,.025);
+        Check(mob.vx<0,"ordinary hero spotted sooner");
+        int cell=land.portals[1],exit=land.portals[2];
+        f.x=Terrain.X(cell);f.y=Terrain.Y(cell);
+        mobs.Add(NewMob(0,Terrain.X(exit),Terrain.Y(exit)));
+        var cmd=new Command{op="interact",choice=cell,round=round};
+        Input(peers[0],cmd);
+        Check(Cell(f)==cell,"no portal into a monster");
+        mobs.Clear();
+        ZoneAt(exit,Reaction.Fire,87,3);Input(peers[0],cmd);
+        Check(Cell(f)==cell,"no portal into danger");
+        EndZone(hazards.Single());
+        cmd.round--;Input(peers[0],cmd);
+        Check(Cell(f)==cell,"previous round command");
+        cmd.round++;Input(peers[0],cmd);
+        Check(Cell(f)==exit,"portal opens when safe");
+    }
+    void NeutralZones(){
+        var f=Add(5);var other=Add(1);
+        phase=2;time=60;spawn=60;StartMap();
+        f.x=other.x=40;f.y=other.y=40;
+        int cell=Cell(f);
+        land.cells[cell]=Tile.Bog;
+        Cast(f);UpdateEffects(.025);
+        Check(byCell[cell].kind==Reaction.Shock&&gems.Count==0,"storm conducts without breaking distant caches");
+        // The storm also reaches nearby water in generated swamp fragments.
+        while(hazards.Count>0)EndZone(hazards[0]);
+        land.cells[cell]=Tile.Barrel;
+        var shot=new Bolt{x=0,y=40,vx=200,owner=other,attack=true};
+        Projectile(shot,.25);
+        Check(byCell[cell].kind==Reaction.Blast&&other.hp==other.max,"barrel by projectile warns");
+        other.hp=1;EnvironmentTick(Balance.WarningTime);EnvironmentTick(.025);
+        Check(other.hp==0&&other.marks.Count==1&&f.frags==0&&other.frags==0,"neutral death");
+        EnvironmentTick(1);
+        for(int i=0;i<100;i++)ZoneAt(i,Reaction.Fire,87,3);
+        Check(hazards.Count==Balance.ZoneLimit,"bounded zone count");
+        EnvironmentTick(2);EnvironmentTick(4);
+        Check(hazards.Count==0&&byCell.Count==0,"finite zones");
+    }
+    void IndependentBridges(){
+        var first=Add(4);var second=Add(4);
+        phase=2;StartMap();
+        first.x=first.y=40;second.x=second.y=-120;
+        int a=Cell(first),b=Cell(second);
+        land.cells[a]=land.cells[b]=Tile.Water;
+        React(a,Element.Ice);EnvironmentTick(2);React(b,Element.Ice);
+        EnvironmentTick(Balance.IceTime-2);
+        Check(Cell(first)!=a&&Cell(second)==b&&land.frozen[b],"only thawing tile displaces occupants");
+        React(b,Element.Fire);
+        Check(Cell(second)!=b&&land.Fits(second.x,second.y,15,true),"fire melts remaining bridge");
+    }
     public static void Main(){
+        new Game().IndependentBridges();
+        new Game().CoverAndPortals();
+        new Game().NeutralZones();
+        new Game().MapGeneration();
+        new Game().Collisions();
+        new Game().Reactions();
+        new Game().Objects();
         new Game().ItemCompetition();
         new Game().Inventory();
         new Game().Curses();

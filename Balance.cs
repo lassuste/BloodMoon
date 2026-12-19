@@ -46,6 +46,9 @@ static class Balance {
     public const double CastReduction=.10, CastPower=.20, ExtraDefense=.05, ExtraSpeed=.15;
     public const double ExtraTime=.5, ExtraRadius=.2;
     public const int Preparation=7;
+    public const int Reach=104,RangerReach=310,ZoneLimit=32,CacheXP=5;
+    public const int HazardMob=36,HazardHero=12;
+    public const double WarningTime=1.5,IceTime=6,PortalTime=3,InteractionTime=.7,MarshSpeed=.68;
     public const int MarkLimit=2, MaxCharges=2, DropLimit=64, PotionHP=25;
     public const int PickupRange=48, SwapRange=90, LureRange=340;
     public const double Fragility=.10, Weakness=.10, SlowMark=.08, HealingLoss=.15, Exhaustion=.15, Attraction=.35;
