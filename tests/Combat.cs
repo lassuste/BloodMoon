@@ -182,15 +182,19 @@ partial class Game {
             var options=f.cards;
             int available=f.rank.Where((n,i)=>n<Balance.Caps[i]).Count();
             bool milestone=level==10||level==20||level==30;
-            Check(options.Distinct().Count()==Math.Min(3,available+(milestone?1:0)),"distinct cards");
-            Check(options.All(k=>k>=20||f.rank[k]<Balance.Caps[k]),"capped offers");
-            Check(options.Count(k=>k>=20)==(milestone?1:0),"milestone in sequence");
+            bool eligible=Enumerable.Range(0,Balance.Recipes.Length).Any(f.Eligible);
+            int size=available+(milestone?1:0)+(eligible?1:0);
+            Check(options.Length==Math.Min(3,size)&&options.Distinct().Count()==options.Length,"distinct cards");
+            Check(options.Count(k=>k>=Balance.EvolutionStart)==(eligible?1:0),"guaranteed evolution");
+            Check(options.All(k=>k>=Balance.Caps.Length||f.rank[k]<Balance.Caps[k]),"capped offers");
+            Check(options.Count(k=>k>=Balance.QuickCast&&k<Balance.EvolutionStart)==(milestone?1:0),"milestone in sequence");
             Pick(f,options[0]);
             Check(f.picks<111,"finite queue");
         }
         Check(f.quickCast&&f.strongCast&&f.longCast&&f.rank.SequenceEqual(Balance.Caps),"full build");
+        Check(f.evolutions.Distinct().Count()==2&&f.evolutions.Count==2,"evolution cap");
         Check(f.Pending==0&&f.hp==110&&f.max==210,"pool exhaustion, no healing");
-        Close(f.CastCooldown,12.6,"active cooldown");
+        Close(f.CastCooldown,12.6*.76,"active cooldown");
         Close(f.Delay,.41/1.75,"attack speed");
         Close(f.Speed,267,"movement speed");
         Close(f.Cool,1.8,"dash ranks");
@@ -256,7 +260,143 @@ partial class Game {
         tank.away=true;
         Check(Standings().First()==ranger,"exclude disconnected");
     }
+    void RecipeChoices(){
+        var f=Add(3);
+        phase=2;
+        for(int i=0;i<Balance.Recipes.Length;i++){
+            f.Reset();
+            var pair=Balance.Recipes[i];
+            f.rank[pair[0]]=2;f.rank[pair[1]]=3;
+            f.level=8;f.picks=5;
+            Check(!f.Eligible(i),"only purchased ranks count");
+            Pick(f,pair[0]);
+            int card=Balance.EvolutionStart+i;
+            Check(f.evolutions.Count==0&&f.cards.Contains(card),"next level guarantee");
+            int offer=f.offer;
+            Input(peers[0],new Command{op="reroll",offer=offer,level=6});
+            Check(f.cards.Contains(card)&&f.offer!=offer,"single recipe survives reroll");
+            Input(peers[0],new Command{op="pick",offer=offer,level=6,choice=card});
+            Check(f.evolutions.Count==0,"reject stale evolution");
+            var cmd=new Command{op="pick",offer=f.offer,level=6,choice=card};
+            Input(peers[0],cmd);Input(peers[0],cmd);
+            Check(f.evolutions.SequenceEqual(new[]{i})&&f.Pending==0&&!f.Eligible(i),"one choice per recipe");
+            Check(pair.All(k=>f.rank[k]==3),"keep both ingredients");
+        }
+        f.Reset();
+        f.level=24;f.picks=18;
+        foreach(var pair in Balance.Recipes.Take(3))foreach(int k in pair)f.rank[k]=3;
+        Cards(f);
+        Check(f.cards[0]==Balance.StrongCast&&f.cards[1]==Balance.EvolutionStart,"Q and evolution");
+        Cards(f,true);
+        Check(f.cards[0]==Balance.EvolutionStart+1,"reroll rotates recipes");
+        Pick(f,f.cards[1]);
+        Check(f.cards[0]==Balance.EvolutionStart+2,"pass rotates recipes");
+        Pick(f,f.cards[0]);Pick(f,f.cards[0]);
+        Check(f.evolutions.Count==2&&f.cards.All(k=>k<Balance.EvolutionStart),"no third evolution");
+        f.Reset();
+        f.cooldown=f.CastCooldown/2;
+        for(int i=0;i<3;i++)Pick(f,Balance.Focus);
+        Close(f.cooldown,Balance.Cooldown[3]*.76/2,"current Q recharge");
+        Check(f.evolutions.Count==0&&f.shield==0,"rematch cleanup");
+    }
+    void Defenses(){
+        var f=Add(0);var other=Add(1);
+        phase=2;time=60;spawn=30;
+        var mob=NewMob(8,20,0);
+        Pick(f,Balance.Barrier);
+        f.rank[Balance.Thorns]=3;
+        Contact(mob,f,6);
+        Check(f.hp==f.max&&f.shield==2&&mob.hp==mob.max,"absorbed contact");
+        Hit(null,f,4,true);
+        Check(f.hp==f.max-4&&f.shield==2,"zone bypasses shield");
+        Contact(mob,f,12);
+        Close(mob.max-mob.hp,4.5,"reflect only HP lost");
+        Tick(479);
+        Check(f.shield==0,"no early recharge");
+        Tick(1);
+        Check(f.shield==8&&f.hp==f.max-14,"recharge without healing");
+        f.rank[10]=3;
+        f.evolutions.Add(Balance.Revenge);
+        mobs.Add(mob);
+        Contact(mob,f,20);Contact(mob,f,20);
+        Check(effects.Count==1&&effects[0].kind==EffectKind.Revenge,"retaliation cooldown");
+        Check(other.hp==other.max,"no hunt PvP");
+        time=.01;Tick(1);
+        Check(f.shield==8&&f.revengeTime==0&&effects.Count==0&&f.evolutions.Count==1,"arena preparation");
+        time=.01;Tick(1);
+        f.guard=other.guard=0;other.x=f.x+40;
+        other.rank[Balance.Thorns]=3;
+        double hp=f.hp;
+        Contact(other,f,20);
+        Close(hp-f.hp,20*(1-3*Balance.ArmorRank)-8,"no recursive retaliation");
+        Check(other.hp<other.max&&effects.Count==1,"arena wave");
+        Hit(null,f,2,true);
+        Check(effects.Count==1,"zone cannot trigger wave");
+    }
+    void Projectiles(){
+        var f=Add(0);var other=Add(3);
+        phase=2;
+        for(int i=0;i<5;i++)mobs.Add(NewMob(2,60*i,0));
+        f.rank[Balance.Flame]=f.rank[Balance.Bounce]=3;
+        Attack(f,.025);
+        var b=shots.Single();
+        double power=b.power;
+        for(int i=0;i<50;i++)Shots(.025,false);
+        Check(shots.Count==0&&b.hits.Count==4&&mobs[4].hp==mobs[4].max,"bounded ricochets");
+        Close(mobs[3].max-mobs[3].hp,power*Math.Pow(.65,3),"bounce decay");
+        Check(mobs[0].burner==f&&mobs.Skip(1).All(t=>t.burn==0),"no secondary burn");
+        double hp=mobs[0].hp;
+        Status(mobs[0],.5);
+        Close(hp-mobs[0].hp,4.5,"flame stacks");
+        Check(other.hp==other.max&&other.StatusFlags==0,"projectiles ignore allies");
+        f.rank[14]=f.rank[15]=3;f.evolutions.Add(Balance.Toxic);
+        Fire(f,mobs[0]);
+        Check(mobs.Take(4).All(t=>t.source==f)&&mobs[4].venom==0&&arcs.Count==3,"toxic jumps");
+        f.Reset();mobs.Clear();
+        var target=NewMob(2,71,0);
+        target.max=target.hp=1000;
+        mobs.Add(target);
+        f.rank[5]=f.rank[Balance.Flame]=3;
+        f.evolutions.Add(Balance.Inferno);
+        f.shoot=9;Attack(f,.025);
+        Check(target.burner==f,"blades ignite");
+        f.Reset();target.ClearStatus();
+        f.rank[6]=f.rank[13]=3;
+        f.evolutions.Add(Balance.IceSpear);
+        f.evolutions.Add(Balance.Execute);
+        for(int i=0;i<4;i++){
+            target.hp=i==0?301:300;
+            shots.Add(new Bolt{owner=f,x=target.x,life=.01,power=10,crit=true,attack=true,pierce=3});
+            Shots(.025,false);
+            Close(target.hp,i==0?291:285,"execute threshold");
+            Check((target.frozen>0)==(i==3),"piercing hits accumulate frost");
+        }
+    }
+    void Copies(){
+        var f=Add(5);var other=Add(0);
+        phase=2;
+        f.rank[Balance.Phantom]=f.rank[19]=3;
+        f.rank[15]=f.rank[Balance.Bounce]=3;
+        Dash(f);
+        Check(effects.Count==1,"one phantom");
+        f.evolutions.Add(Balance.Army);
+        f.dash=0;Dash(f);
+        Check(effects.Count==2,"replace rather than stack copies");
+        mobs.Add(NewMob(8,100,0));mobs.Add(NewMob(8,200,0));
+        for(int i=0;i<96;i++)UpdateEffects(.025);
+        Check(effects.Count==0&&shots.Count==6&&shots.All(b=>b.secondary),"three shots per copy");
+        for(int i=0;i<40;i++)Shots(.025,false);
+        Close(mobs[0].max-mobs[0].hp,6*21,"phantom damage");
+        Check(other.hp==other.max&&arcs.Count==0&&f.directHits==0&&mobs[1].hp==mobs[1].max,"no copy procs");
+        f.dash=0;Dash(f);
+        Leave(peers[0]);
+        Check(effects.Count==0,"remove disconnected phantoms");
+    }
     public static void Main(){
+        new Game().RecipeChoices();
+        new Game().Defenses();
+        new Game().Projectiles();
+        new Game().Copies();
         new Game().Choices();
         new Game().Limits();
         new Game().TimeoutRule();

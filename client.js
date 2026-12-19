@@ -1,6 +1,18 @@
 'use strict';
 const $=id=>document.getElementById(id);
 const paths={
+ book:'M12 6Q8 3 2 4v15q6-1 10 2 4-3 10-2V4q-6-1-10 2v15 M5 8l4 1 M5 12l4 1 M19 8l-4 1 M19 12l-4 1',
+ barrier:'M12 2l9 4v6q-1 6-9 10Q3 18 3 12V6z M12 7l3 4-3 5-3-5z',
+ thorns:'M3 19l1-12 5 7 3-12 3 12 5-7 1 12z M7 22h10',
+ bounce:'M2 17l7-10 6 10 7-11 M15 6h7v7',
+ focus:'M12 4a9 9 0 1 0 .1 0 M12 8v5l4 2 M9 1h6',
+ phantom:'M4 21V10a8 8 0 1 1 16 0v11l-4-3-4 3-4-3z M9 10v2 M15 10v2',
+ execute:'M4 3l14 14m-5 1 6-6m-2 4 5 5 M4 3l1 6 8 8M4 3l6 1 8 8 M5 14v7M2 17h6',
+ spear:'M3 21L19 5 M12 7l9-4-4 9-5-5 M4 13l7 7 M2 17l5 5',
+ inferno:'M3 12a9 9 0 1 0 18 0 M12 2q2 6-5 9c-2 10 14 9 9-2l-1 3z',
+ toxic:'M11 3Q1 14 5 18q3 4 8 3 M18 3l-7 11h5l-1 7 7-12h-5z',
+ revenge:'M12 2l8 5-1 9-7 6-7-6-1-9z M8 13l4-6 4 6-4-2z M1 5l4 5 M23 5l-4 5',
+ army:'M7 21V10a5 5 0 1 1 10 0v11l-5-3z M4 17H2V7q1-4 6-4 M20 17h2V7q-1-4-6-4 M10 11v1m4-1v1',
  controls:'M2 5h20v14H2z M5 9h1m3 0h1m3 0h1m3 0h1M5 12h1m3 0h1m3 0h1m3 0h1M8 15h8',
  shield:'M12 2l9 4v6q-1 6-9 10Q3 18 3 12V6z M12 6v11',
  magnet:'M4 3v11a8 8 0 0 0 16 0V3h-5v11a3 3 0 0 1-6 0V3z M4 8h5M15 8h5',
@@ -51,8 +63,49 @@ const perks=[
  ['Сверхновая','Больше снарядов в круговом залпе','halo'],
  ['Ищейка','Сильнее самонаведение','cross'],
  ['Ярость','+18% урона при HP ≤ 45%','flame'],
- ['Натиск','Сильнее особый рывок','swords']
+ ['Натиск','Сильнее особый рывок','swords'],
+ ['Пламя','Поджог на 2 с, +1,5 урона за полсекунды','flame'],
+ ['Барьер','+8 щита, восстановление за 12 с','barrier'],
+ ['Шипы','Возврат 15% контактного урона','thorns'],
+ ['Рикошет','+1 отскок с 65% урона','bounce'],
+ ['Концентрация','−8% к перезарядке способности','focus'],
+ ['Фантом','Копия стреляет после рывка','phantom']
 ];
+const evolutions=[
+ ['Казнь','Криты на 50% сильнее при HP цели до 30%','execute'],
+ ['Ледяное копьё','Пробивающие удары копят заморозку','spear'],
+ ['Адское кольцо','Орбитальные клинки поджигают врагов','inferno'],
+ ['Токсический разряд','Цепная молния отравляет каждую цель','toxic'],
+ ['Броня возмездия','Волна при контакте раз в 4 с','revenge'],
+ ['Призрачная армия','Рывок оставляет две стреляющие копии','army']
+];
+const firstEvolution=perks.length+3;
+function recipeProgress(pair){
+ const parts=pair.map(id=>{
+  const rank=Math.min(3,me?.[14][id]||0);
+  return '<strong class="'+(rank===3?'complete':'')+'">'+perks[id][0]+' '+rank+'/3</strong>'
+ });
+ return '<div class="pair">'+parts.join(' + ')+'</div>'
+}
+function showBook(){
+ const owned=me?.[29]||[];
+ $('evolutionCount').textContent=owned.length+' / 2';
+ $('recipeList').replaceChildren(...state.recipes.map((pair,i)=>{
+  const [name,detail,graphic]=evolutions[i],row=document.createElement('div');
+  const active=owned.includes(i);
+  const ready=owned.length<2&&pair.every(k=>me?.[14][k]>=3);
+  const status=active?'Выбрано':ready?'Готово':'';
+  row.className='recipe'+(active?' active':ready?' ready':'');
+  row.innerHTML=icon(graphic)+'<b>'+name+'<small>'+status+'</small></b>'+recipeProgress(pair)+'<span>'+detail+'</span>';
+  return row
+ }))
+}
+$('book').innerHTML=icon('book');
+$('book').onclick=()=>{
+ modal();$('rules').hidden=true;$('recipes').hidden=false;
+ showBook();$('modal').scrollTop=0
+};
+$('bookClose').onclick=()=>$('close').click();
 const castStrength=['+20% урона','+20% урона','Защита 45%','Скорость +60%','+20% к радиусу','+20% урона'];
 const castLength=['+0,5 с обстрела','+20% к радиусу','+0,5 с защиты','+0,5 с скрытности','+0,5 с замедления','+0,5 с шторма'];
 function upgradeText(index,i){
@@ -165,6 +218,7 @@ function choose(i){
 }
 choose(hero);
 function modal(share=false){
+ $('recipes').hidden=true;
  if(me){
   const bonuses=[0,1,2].filter(i=>me[27]&(1<<i)).map(i=>upgradeText(i,me[2]));
   $('abilityHelp').textContent=[kits[me[2]].ability,...bonuses].join(' · ')
@@ -195,6 +249,12 @@ function connect(){
  prev=state&&s.phase==state.phase&&s.round==state.round?state:null;state=s;
  me=s.p.find(f=>f[0]==s.me);
  if(me&&s.pos)[me[3],me[4]]=s.pos;
+ if($('book').disabled)$('book').disabled=false;
+ $('book').classList.toggle('ready',!!me?.[15].some(k=>k>=firstEvolution));
+ if(!$('veil').hidden&&!$('recipes').hidden) {
+  const prior=prev?.p.find(f=>f[0]===s.me);
+  if(!prev||prior?.[16]!==me?.[16])showBook()
+ }
  if(me&&me[2]!==hero)choose(me[2]);
  if(s.msg&&prev?.msg!=s.msg)toast(s.msg);
  if(lastPhase!=s.phase){
@@ -253,6 +313,7 @@ function interfaceUpdate(s){
  }
 }
 // Appended player fields 24–28: offer ID, pending choices, reroll, active upgrades, HP in basis points.
+// Fields 29–31 hold acquired evolutions, remaining shield and seconds until recharge.
 function pick(i,offer=me?.[24]){
  if(me?.[15]?.[i]!==undefined&&offer===me[24])send('pick',{level:me[16],choice:me[15][i],offer})
 }
@@ -266,16 +327,21 @@ function showPicks(list){
  tone(520,1150,.45,'triangle',.1);
  list.forEach((k,i)=>{
   const button=document.createElement('button');
-  const special=k>=perks.length;
+  const evolved=k>=firstEvolution;
+  const special=!evolved&&k>=perks.length;
   const kit=kits[me[2]];
-  let [name,detail,graphic]=special?[kit.name,upgradeText(k-perks.length,me[2]),kit.icon]:perks[k];
-  let rank=special?keyFor('ability'):(me[14][k]+1)+'/'+state.caps[k];
+  let [name,detail,graphic]=perks[k]||evolutions[k-firstEvolution]||[kit.name,upgradeText(k-perks.length,me[2]),kit.icon];
+  const rank=evolved?'Эволюция':special?keyFor('ability'):(me[14][k]+1)+'/'+state.caps[k];
+  let pair=null;
+  if(evolved)pair=state.recipes[k-firstEvolution];
+  else if(me[29].length<2)pair=state.recipes.find((ids,n)=>ids.includes(k)&&!me[29].includes(n));
+  if(k===25&&me[14][25])detail='+7 урона за выстрел копии';
   if(k===14&&me[14][k])detail='Урон ядом выше каждые 0,5 с';
   if(k===19)detail=me[2]===4?'+0,35 с ледяного следа':'+45% к урону рывка';
   if(k===9&&me[14][k])detail='+10 к урону импульса на охоте';
-  button.className=special?'pick special':'pick';
+  button.className=evolved?'pick evolution':special?'pick special':'pick';
   button.innerHTML='<small>'+keyFor(pickIds[i])+'</small>'+icon(graphic)+
-   '<b>'+name+' <em>'+rank+'</em></b><span>'+detail+'</span>';
+   '<b>'+name+' <em>'+rank+'</em></b><span>'+detail+'</span>'+(pair?recipeProgress(pair):'');
   button.onclick=()=>pick(i,offer);
   $('choices').append(button)
  })
@@ -445,8 +511,9 @@ function statusMarks(bits,x,y,t){
 }
 // Effect order follows EffectKind on the server. All geometry is in world units.
 function groundEffect([kind,owner,x,y,u,v,r,age,life],t,duel){
+ if(kind===10)return;
  const hostile=duel&&owner!==me[0],phase=age/life;
- const color=['#6df8cf','#ff813a','#ff622d','#ffd180','#acf75b','#89edff','#7bcfff','#fff277','#ffc054','#ffc86a'][kind];
+ const color=['#6df8cf','#ff813a','#ff622d','#ffd180','#acf75b','#89edff','#7bcfff','#fff277','#ffc054','#ffc86a','#b994ff','#ffe58c'][kind];
  const rim=hostile?'#ff5362':color;
  g.save();
  if([2,3,6].includes(kind)){
@@ -545,6 +612,16 @@ function world(s,dt,now){
  if(flash)g.filter='brightness(2.6)';
  g.drawImage(pic,-w/2,-h+13-(walk?blink*3:0),w,h);g.restore()
  }
+ for(const [kind,id,x,y,,,,age,life] of s.fx){
+  if(kind!==10)continue;
+  const owner=s.p.find(f=>f[0]===id);
+  if(!owner)continue;
+  const tint=duel&&owner!==me?'#fe577e':'#c696ff';
+  disk(x,y,18,tint,2);
+  g.globalAlpha=Math.min(.62,(life-age)/400);
+  actor(owner,owner[2],x,y,2.25,false,false);g.globalAlpha=1;
+  for(let j=0;j<5;j++)rect(x-17+j*8,y-((age/18+11*j)%48),3,5,tint)
+ }
  for(let m of s.m){
  let x=mix(m,1),y=mix(m,2);if(Math.abs(x-cx)*scale>W/2+85||Math.abs(y-cy)*scale>H/2+115)continue;
  let kind=m[3],sz=[2.5,2.5,3.5,2.6,2.7,3,2.7,2,4][kind];
@@ -561,8 +638,12 @@ function world(s,dt,now){
  let x=mix(f,3),y=mix(f,4),mine=f==me,k=mine?'#6ef5c2':duel?'#ff5362':'#84c4ff',a=old.get(f[0]);
  if(mine||f[12]==2)shine(x,y,48,k+'35');
  if(f[12]==3||f[12]==2)disk(x,y-8,30,k+'bb',2);
+ if(f[30]>0){
+  disk(x,y-17,33,'#67d9ff1a');disk(x,y-17,33,'#82eaffaa',2);
+  bar(x-26,y-46,52,3,f[30]/(8*f[14][21]),'#6bdfff')
+ }
  for(let i=0;i<f[14][5];i++){
- let ang=t*3.7+i*TAU/f[14][5];g.save();g.translate(x+Math.cos(ang)*71,y+Math.sin(ang)*71);g.rotate(ang+.5);rect(-4,-10,8,20,'#724558');rect(-2,-10,5,17,'#fff0c1');rect(-5,5,11,3,'#ffa447');g.restore()}
+ let ang=t*3.7+i*TAU/f[14][5];g.save();g.translate(x+Math.cos(ang)*71,y+Math.sin(ang)*71);g.rotate(ang+.5);if(f[29].includes(2)){rect(-6,-12,12,24,'#ff632b');rect(-3,-16,5,7,'#ffde82')}rect(-4,-10,8,20,'#724558');rect(-2,-10,5,17,'#fff0c1');rect(-5,5,11,3,'#ffa447');g.restore()}
  if(f[14][9]&&f[17]>2350)disk(x,y,148*(2800-f[17])/450,'#ffd36399',3);
  statusMarks(f[19],x,y-8,t);
  if(f[2]===2&&f[21]>0){
@@ -589,7 +670,8 @@ function world(s,dt,now){
  if(b[3]==5){for(let j=0;j<6;j++){rect(-14+j*4,Math.sin(j*2.35)*4,7,5,k);rect(-12+j*4,Math.sin(j*2.35)*4,4,2,'#fff9bd')}}
  if(b[3]==6){disk(0,0,10,'#470e2a');disk(0,0,8,'#ff3443');disk(0,0,4,'#ffe381');disk(0,0,10,'#ffb17a',1)}
 
- if(b[6])disk(0,0,12,'#ffdc68',1);g.restore()
+ if(b[6]===1)disk(0,0,12,'#ffdc68',1);
+ if(b[6]===2){rect(-19,-3,9,6,'#edc3ff');rect(-26,-2,5,4,'#a279ed')}g.restore()
  }
  for(let a of flashes){
  a.ttl-=dt;g.beginPath();g.moveTo(a.x,a.y);
@@ -671,17 +753,23 @@ function hud(s,now){
  rect(0,0,W,compact?72:92,'#0a0813ac');
  label('Ур. '+me[7]+'   '+me[5]+' / '+me[6],pad,y+4,'#ffebc5',compact?12:16,'left');
  bar(pad,y+11,len,compact?8:11,me[5]/me[6],'#de3851');bar(pad,y+25,len,6,me[8]/need,'#47dfc5');
+ if(me[14][21]){
+  const amount=me[30]?'Щит '+me[30]:'Щит через '+me[31]+' с';
+  label(amount,pad,y+46,'#86eaff',12,'left')
+ }
  let pos=0;
- me[14].forEach((n,i)=>{
+ function badge(graphic,n,evolved){
  if(!n)return;
- let perRow=Math.max(5,Math.min(11,Math.floor((W*(compact?.44:.37)-pad)/(compact?24:29))));let px=pad+(pos%perRow)*(compact?24:29),py=(compact?75:62)+Math.floor(pos/perRow)*25;pos++;
- rect(px,py,compact?22:26,24,'#1f1021d9');
- g.save();g.translate(px+2,py+2);g.scale(.67,.67);g.lineWidth=2;g.strokeStyle='#edbd79';g.stroke(icons[perks[i][2]]);g.restore();
- label(n,px+(compact?17:20),py+21,'#fff4d6',11)
- });
+ let perRow=Math.max(5,Math.min(11,Math.floor((W*(compact?.44:.37)-pad)/(compact?24:29))));let px=pad+(pos%perRow)*(compact?24:29),py=(compact?75:me[14][21]?78:62)+Math.floor(pos/perRow)*25;pos++;
+ rect(px,py,compact?22:26,24,evolved?'#754325':'#1f1021d9');
+ g.save();g.translate(px+2,py+2);g.scale(.67,.67);g.lineWidth=2;g.strokeStyle=evolved?'#fff5b7':'#edbd79';g.stroke(icons[graphic]);g.restore();
+ if(!evolved)label(n,px+(compact?17:20),py+21,'#fff4d6',11)
+ }
+ me[29].forEach(id=>badge(evolutions[id][2],1,true));
+ me[14].forEach((n,i)=>badge(perks[i][2],n,false));
  label(duel?'АРЕНА':'ОХОТА',W/2,y+2,'#fabe73',compact?12:16,'center',true);
  label(timeFmt(s.t),W/2,y+(compact?27:33),s.t<10000?'#ff6859':'#ffedd2',compact?23:31,'center',true);
- if(W>720)label('Убито  '+me[9]+'     '+(duel?'В живых  '+s.p.filter(f=>f[5]>0).length:'Опыт  '+me[8]+' / '+need),W-155,33,'#f9dfbe',14,'right');
+ if(W>810)label('Убито  '+me[9]+'     '+(duel?'В живых  '+s.p.filter(f=>f[5]>0).length:'Опыт  '+me[8]+' / '+need),W-200,33,'#f9dfbe',14,'right');
  if(!mobile&&W>830)label(walkKeys()+'   Движение       '+keyFor('dash')+'   Рывок       '+keyFor('ability')+'   '+kits[me[2]].name+'       '+keyFor('map')+'   Карта',W/2,H-10,'#d3bfbb',12);
  skillButtons(s);
  if(mobile){

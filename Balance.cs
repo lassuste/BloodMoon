@@ -12,11 +12,11 @@ static class Balance {
     public static readonly int[] MobSpeed = {82,131,55,110,66,93,65,161,53};
     public static readonly int[] Contact = {11,11,22,11,11,18,11,6,28};
     public static readonly int[] Reward = {2,2,5,2,2,5,2,1,20};
-    public static readonly int[] Caps = {5,5,5,3,5,3,3,4,4,4,4,4,3,3,4,3,3,3,3,3};
+    public static readonly int[] Caps = {5,5,5,3,5,3,3,4,4,4,4,4,3,3,4,3,3,3,3,3,3,3,3,3,3,3};
     // Relative weights 5:4 retain access to every general skill.
     public static readonly int[][] Favored = {
-        new[]{2,6,8,12}, new[]{0,3,9,16}, new[]{4,6,10,18},
-        new[]{1,7,8,14}, new[]{3,9,10,13}, new[]{2,9,15,16}
+        new[]{2,6,8,12,Bounce}, new[]{0,3,9,16,Flame}, new[]{4,6,10,18,Thorns},
+        new[]{1,7,8,14,Phantom}, new[]{3,9,10,13,Barrier}, new[]{2,9,15,16,Focus}
     };
     public const int BaseWeight=4, FavoredWeight=5;
     public const int SpeedRank=12, HealthRank=20, MagnetRank=35;
@@ -30,7 +30,19 @@ static class Balance {
     public const double HaloRank=.20, HaloInterval=3.5, HaloPower=16, ArenaHaloPower=3;
     public const double SeekRank=2, TurnLimit=8, RageThreshold=.45;
     public const double ArenaAttack=.205, ArenaFlash=.26, ArenaTurn=.44, ArenaFrostTime=.55;
-    public const int QuickCast=20, StrongCast=21, LongCast=22;
+    public const int Flame=20, Barrier=21, Thorns=22, Bounce=23, Focus=24, Phantom=25;
+    public const int QuickCast=26, StrongCast=27, LongCast=28, EvolutionStart=29;
+    public const int Execute=0, IceSpear=1, Inferno=2, Toxic=3, Revenge=4, Army=5;
+    public const int RecipeRank=3, EvolutionLimit=2;
+    public static readonly int[][] Recipes={
+        new[]{0,8},new[]{6,13},new[]{5,Flame},new[]{14,15},new[]{10,Thorns},new[]{19,Phantom}
+    };
+    public static readonly string RecipeJson="["+string.Join(",",Array.ConvertAll(Recipes,
+        pair=>"["+string.Join(",",pair)+"]"))+"]";
+    public const double FlameDamage=1.5, BarrierRank=8, BarrierTime=12, ReflectRank=.15;
+    public const double BounceRange=235, BounceScale=.65, FocusRank=.08;
+    public const double PhantomLife=2.4, PhantomInterval=.8, PhantomRange=360, PhantomDamage=7;
+    public const double ExecuteHP=.3, ExecuteBonus=.5, RevengeRadius=128, RevengeDamage=30, RevengeTime=4;
     public const double CastReduction=.10, CastPower=.20, ExtraDefense=.05, ExtraSpeed=.15;
     public const double ExtraTime=.5, ExtraRadius=.2;
     public const int Preparation=7;

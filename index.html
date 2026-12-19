@@ -156,7 +156,7 @@ body.play{touch-action:none}
 #reroll{font-size:13px;color:#87efd6;padding:8px 11px;border-left:1px solid #79544b;gap:6px}
 #reroll svg{width:17px;height:17px}
 .pick{max-width:210px;justify-content:flex-start;line-height:1.2}
-.pick b{display:flex;align-items:center;gap:6px;justify-content:center;flex-wrap:wrap}
+.pick b{overflow-wrap:anywhere;display:flex;align-items:center;gap:6px;justify-content:center;flex-wrap:wrap}
 .pick em{font:600 12px Arial;color:#f6bf7d}
 .pick.special{background:linear-gradient(#1b3941f7,#0e1321f7);border-color:#72e3cc}
 .pick.special svg,.pick.special em{color:#86f5dd}
@@ -188,11 +188,49 @@ body.play{touch-action:none}
  #reroll{padding:5px 8px}
  .pick svg{display:none}
 }
+#book{color:#ffd684}
+#book.ready{border-color:#ffcf74;box-shadow:0 0 12px #f7a94f66}
+#modal:has(#recipes:not([hidden])){width:min(490px,94vw);padding:24px}
+#recipes h2{margin-bottom:6px}
+#recipes p{font-size:14px;margin:6px 0 14px}
+#recipeList{display:grid;gap:6px;text-align:left;margin-bottom:12px}
+.recipe{border:1px solid #553643;background:#100c17a8;border-radius:4px;padding:9px 11px;display:grid;grid-template-columns:30px 1fr;gap:4px 9px;align-items:center;font-size:13px}
+.recipe>svg{grid-row:span 3;width:26px;height:26px;color:var(--gold)}
+.recipe b{font:700 17px var(--serif)}
+.recipe b small{float:right;line-height:20px;letter-spacing:.03em}
+.recipe span{color:#dbc9c5}
+.recipe.ready,.pick.evolution{background:linear-gradient(155deg,#51311bfa,#21131bf7);border-color:#ffcf74}
+.recipe.active{border-color:#69d8ba;background:#13302c96}
+.recipe.active b small,.recipe.active>svg{color:#86f5dd}
+.pick.evolution svg,.pick.evolution em{color:#ffdc91}
+.pick.evolution em{font-size:11px;text-transform:uppercase;letter-spacing:.06em}
+.pair{font-size:12px;color:#dba7a0;line-height:1.35}
+.pair strong{font-weight:600;white-space:nowrap}
+.pair .complete{color:#86f5dd}
+.pick .pair{margin-top:auto;border-top:1px solid #cda0843b;width:100%;padding-top:4px}
+@media(max-width:520px){
+ #modal:has(#recipes:not([hidden])){padding:21px 13px 15px}
+ .recipe{padding:7px;gap:3px 4px;grid-template-columns:24px 1fr;font-size:12px}
+ .recipe>svg{width:20px;height:20px}
+ .recipe b{font-size:15px}
+ .recipe b small{font-size:10px;line-height:17px}
+ .play nav{gap:3px;right:6px}
+ .play nav .icon{width:clamp(27px,8.5vw,35px);height:34px}
+}
+@media(max-width:370px){nav .icon{width:36px;height:36px}#status{max-width:132px}}
+@media(max-width:810px),(pointer:coarse){
+ .pick .pair{font-size:10px;padding-top:3px}
+ .pick.evolution em{font-size:9px}
+}
+@media(max-height:430px) and (orientation:landscape){
+ .pick .pair{padding:0;border:0;line-height:1.15}
+ .pick svg{display:none}
+}
 </style></head>
 <body>
 <canvas class="full" id="scene"></canvas><canvas class="full" id="sparks"></canvas>
 <div id="status" class="off"><i></i><span id="network">Подключение…</span></div>
-<nav><button class="icon" id="controls" aria-label="Управление" title="Управление"></button><button class="icon" id="sound" aria-label="Звук"></button><button class="icon" id="info" aria-label="Как играть"></button></nav>
+<nav><button class="icon" id="book" title="Эволюции" aria-label="Эволюции" disabled></button><button class="icon" id="controls" aria-label="Управление" title="Управление"></button><button class="icon" id="sound" aria-label="Звук"></button><button class="icon" id="info" aria-label="Как играть"></button></nav>
 <section id="menu"><main>
 <div class="logo"><span>БАГРОВАЯ</span><strong><span>ЛУНА</span></strong></div>
 <div id="setup">
@@ -217,6 +255,11 @@ body.play{touch-action:none}
 <div id="result" class="frame" hidden></div></div>
 <div id="veil" class="full" hidden><div id="modal" class="frame">
 <button id="close" aria-label="Закрыть"></button>
+<div id="recipes" hidden>
+<h2>Эволюции <small id="evolutionCount"></small></h2>
+<p>Повысьте оба навыка до 3-го ранга. На следующем уровне появится золотая карточка. За матч можно выбрать две эволюции.</p>
+<div id="recipeList"></div>
+<button class="secondary" id="bookClose">Закрыть</button></div>
 <div id="settings" hidden><h2>Управление</h2>
 <div id="bindings"></div>
 <p id="keyHint" role="status"></p>
@@ -228,7 +271,7 @@ body.play{touch-action:none}
 <div id="rules" hidden><h2>Как играть</h2>
 <div class="help">
 <p><b>1. Соберите отряд.</b> Войдите в лобби и пригласите до 7 друзей. Первый игрок выбирает длительность охоты и арены и начинает матч. Если вы один, выйдет бот.</p>
-<p><b>2. Охотьтесь.</b> Оружие стреляет само. Собирайте кристаллы с монстров и выбирайте усиления нажатием или клавишами <b id="pickKeys"></b>. Повышения копятся. Раз за матч можно сменить набор карточек. На уровнях 10, 20 и 30 можно усилить способность. После охоты у вас ещё 7 секунд на выбор. Затем игра выберет первую карточку в каждом оставшемся наборе. Сердце с монстра даёт до 25 HP. После гибели вы вернётесь через 2 секунды с 35% здоровья. На миникарте золотом отмечены четыре стража. С каждого падают три сердца и 20 опыта. Нажмите <b id="mapKey"></b> или коснитесь карты, чтобы увеличить её.</p>
+<p><b>2. Охотьтесь.</b> Оружие стреляет само. Собирайте кристаллы с монстров и выбирайте усиления нажатием или клавишами <b id="pickKeys"></b>. Повышения копятся. Раз за матч можно сменить набор карточек. На уровнях 10, 20 и 30 можно усилить способность. Нажмите на книгу, чтобы увидеть рецепты эволюций. За матч можно выбрать две. Игра продолжится, пока вы читаете. После охоты у вас ещё 7 секунд на выбор. Затем игра выберет первую карточку в каждом оставшемся наборе. Сердце с монстра даёт до 25 HP. После гибели вы вернётесь через 2 секунды с 35% здоровья. На миникарте золотом отмечены четыре стража. С каждого падают три сердца и 20 опыта. Нажмите <b id="mapKey"></b> или коснитесь карты, чтобы увеличить её.</p>
 <p><b>3. Выживите на арене.</b> Вы сохраните текущее здоровье и усиления. Лечения на арене нет. Уклоняйтесь от атак и держитесь внутри круга. Победит последний выживший. <span id="tieHelp"></span></p>
 <p><b>Движение</b> — <span id="walkKeys"></span> или джойстик слева. <b>Рывок</b> — <span id="dashKey"></span> или кнопка со стрелками. Рывок на миг защищает от атак. Зона всегда наносит урон.</p>
 <p><b id="abilityKey"></b> <span id="abilityHelp"></span> На телефоне нажмите кнопку со знаком способности. На арене урон снижен, особенно после уровня 7. Защита от атак ограничена 50%, замедление — 30%. Заморозка длится до 0,5 с, затем 3 с действует иммунитет.</p>

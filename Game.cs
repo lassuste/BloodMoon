@@ -42,10 +42,19 @@ class Fighter:Body{
     public bool rerolled,canReroll;
     public int Pending{get{return Math.Max(0,level-1-picks);}}
     public bool quickCast,strongCast,longCast;
+    public readonly List<int> evolutions=new List<int>();
+    public int nextRecipe;
+    public double shield,shieldTime,revengeTime;
+    public double ShieldMax{get{return Balance.BarrierRank*rank[Balance.Barrier];}}
+    public bool Eligible(int recipe){
+        if(evolutions.Count>=Balance.EvolutionLimit||evolutions.Contains(recipe))return false;
+        int[] pair=Balance.Recipes[recipe];
+        return rank[pair[0]]>=Balance.RecipeRank&&rank[pair[1]]>=Balance.RecipeRank;
+    }
     public int PoisonRank{get{return rank[14]+(hero==3?1:0);}}
     public double CastPower{get{return strongCast?1+Balance.CastPower:1;}}
     public double ExtraTime{get{return longCast?Balance.ExtraTime:0;}}
-    public double CastCooldown{get{return Balance.Cooldown[hero]*(quickCast?1-Balance.CastReduction:1);}}
+    public double CastCooldown{get{return Balance.Cooldown[hero]*(quickCast?1-Balance.CastReduction:1)*(1-Balance.FocusRank*rank[Balance.Focus]);}}
     public double cooldown,active,running;
     public int directHits;
     public bool Protected{get{return hero==2&&active>0;}}
@@ -55,6 +64,7 @@ class Fighter:Body{
     public double DashPower{get{return 1+Balance.DamageRank*rank[0]+Balance.AssaultRank*rank[19];}}
     public void ClearCombat(){
         ClearStatus();
+        shield=shieldTime=revengeTime=0;
         active=running=boost=0;directHits=0;
     }
     public int Need{get{return Balance.Need(level);}}
@@ -62,6 +72,7 @@ class Fighter:Body{
     public double Delay{get{return Balance.Interval[hero]/(1+Balance.RateRank*rank[2])/(Running?1+Balance.RunRate:1);}}
     public double Cool{get{return Math.Max(Balance.DashMinimum,Balance.DashCooldown-Balance.DashRank*rank[7]);}}
     public void Reset(){
+        evolutions.Clear();nextRecipe=0;
         offer=0;rerolled=canReroll=quickCast=strongCast=longCast=false;
         damageDone=damageTaken=arenaHP=lastPick=choiceIntervals=0;deaths=huntPicks=0;
         ClearCombat();cooldown=0;rank=new int[Balance.Caps.Length];halo=0;cards=new int[0];level=1;xp=kills=frags=picks=0;
@@ -70,7 +81,7 @@ class Fighter:Body{
     }
 }
 class Mob:Body{public int type;public double speed,cd,skill,dir,homeX,homeY;}
-class Bolt:Body{public Fighter owner;public double life,power; public int pierce;public bool enemy;public bool crit;public HashSet<int> hits=new HashSet<int>();}
+class Bolt:Body{public Fighter owner;public double life,power; public int pierce,bounces;public bool enemy,crit,secondary,attack;public HashSet<int> hits=new HashSet<int>();}
 class Gem:Body{public int value;}
 partial class Game{
     public static bool test;
@@ -158,7 +169,7 @@ partial class Game{
         var active=party.Where(f=>!f.away).ToList();
         for(int i=0;i<active.Count;i++){
             Fighter p=active[i];double a=Math.PI+i*Math.PI*2/active.Count;
-            p.x=r*Math.Cos(a);p.y=r*Math.Sin(a);p.ClearCombat();p.cooldown=0;p.halo=1.6;p.vx=p.vy=p.boost=p.dash=p.respawn=p.flash=0;p.guard=1;p.shoot=.15;p.nova=1;
+            p.x=r*Math.Cos(a);p.y=r*Math.Sin(a);p.ClearCombat();p.shield=p.ShieldMax;p.cooldown=0;p.halo=1.6;p.vx=p.vy=p.boost=p.dash=p.respawn=p.flash=0;p.guard=1;p.shoot=.15;p.nova=1;
         }
     }
     int DrawSkill(int hero,List<int> pool){
@@ -186,13 +197,23 @@ partial class Game{
             case 20: special=Balance.StrongCast;break;
             case 30: special=Balance.LongCast;break;
         }
-        int available=pool.Count+(special>=0?1:0);
+        // Reserve a single evolution slot, rotating ready recipes after a pass or reroll.
+        var offer=new List<int>(3);
+        if(!reroll&&special>=0)offer.Add(special);
+        int ready=0;
+        for(int i=0;i<Balance.Recipes.Length;i++){
+            int recipe=(p.nextRecipe+i)%Balance.Recipes.Length;
+            if(!p.Eligible(recipe))continue;
+            if(ready==0)offer.Add(Balance.EvolutionStart+recipe);
+            ready++;
+        }
+        if(ready>0)p.nextRecipe=(offer.Last()-Balance.EvolutionStart+1)%Balance.Recipes.Length;
+        int available=pool.Count+offer.Count;
         if(available==0){
             p.picks=p.level-1;
             p.canReroll=false;
             return;
         }
-        var offer=new List<int>(3);
         if(reroll){
             p.rerolled=true;
             // Keep old options only when fewer than three fresh cards remain.
@@ -201,14 +222,14 @@ partial class Game{
                 int k=DrawSkill(p.hero,fresh);
                 offer.Add(k);fresh.Remove(k);pool.Remove(k);
             }
-        }else if(special>=0)offer.Add(special);
+        }
         while(offer.Count<3&&pool.Count>0){
             int k=DrawSkill(p.hero,pool);
             offer.Add(k);pool.Remove(k);
         }
         p.cards=offer.ToArray();
         p.offer=++nextOffer;
-        p.canReroll=!p.rerolled&&available>offer.Count;
+        p.canReroll=!p.rerolled&&(available>offer.Count||ready>1);
     }
     void Pick(Fighter p,int k){
         if(phase==2){
@@ -216,15 +237,26 @@ partial class Game{
             p.lastPick=elapsed;
         }
         p.picks++;
-        if(k==Balance.QuickCast){
+        if(k>=Balance.EvolutionStart){
+            p.evolutions.Add(k-Balance.EvolutionStart);
+        }
+        else if(k==Balance.QuickCast){
             p.quickCast=true;
             p.cooldown*=1-Balance.CastReduction;
         }
         else if(k==Balance.StrongCast)p.strongCast=true;
         else if(k==Balance.LongCast)p.longCast=true;
         else {
+            double oldCooldown=p.CastCooldown;
             p.rank[k]++;
             if(k==4)p.max+=Balance.HealthRank;
+            if(k==Balance.Focus)p.cooldown*=p.CastCooldown/oldCooldown;
+            if(k==Balance.Barrier)p.shield+=Balance.BarrierRank;
+            if(p.rank[k]==Balance.RecipeRank){
+                for(int i=0;i<Balance.Recipes.Length;i++){
+                    if(Balance.Recipes[i].Contains(k)&&p.Eligible(i)){p.nextRecipe=i;break;}
+                }
+            }
         }
         p.canReroll=false;
         p.cards=new int[0];Cards(p);
@@ -257,6 +289,12 @@ partial class Game{
             damage*=1-Math.Min(phase==4?Balance.ArenaCap:.9,reduction);
             // Taper late-game burst damage in PvP while keeping PvE power intact.
             if(phase==4&&f!=null)damage*=Balance.ArenaScale(f.level);
+            if(player.shield>0){
+                double absorbed=Math.Min(player.shield,damage);
+                player.shield-=absorbed;
+                damage-=absorbed;
+                if(player.shieldTime<=0)player.shieldTime=Balance.BarrierTime;
+            }
         }
         double actual=Math.Min(damage,target.hp);
         if(f!=null)f.damageDone+=actual;
@@ -284,6 +322,18 @@ partial class Game{
             ((Fighter)target).respawn=2;
         }
     }
+    // Only physical contact enters here. Reflections, waves and zone damage use Hit directly.
+    void Contact(Body attacker,Fighter victim,double damage){
+        double hp=victim.hp;
+        Hit(attacker as Fighter,victim,damage);
+        double loss=hp-victim.hp;
+        if(loss<=0||victim.rank[Balance.Thorns]==0)return;
+        Hit(victim,attacker,loss*Balance.ReflectRank*victim.rank[Balance.Thorns]);
+        if(victim.hp>0&&victim.revengeTime<=0&&victim.evolutions.Contains(Balance.Revenge)){
+            victim.revengeTime=Balance.RevengeTime;
+            Pulse(victim,victim,EffectKind.Revenge,Balance.RevengeRadius,Balance.RevengeDamage);
+        }
+    }
     void Status(Body t,double dt){
         t.frost=Countdown(t.frost,dt);t.frozen=Countdown(t.frozen,dt);t.immune=Countdown(t.immune,dt);
         if(t.venom>0){
@@ -298,14 +348,30 @@ partial class Game{
             t.burn=Countdown(t.burn,dt);t.burnTick-=dt;
             if(t.burnTick<=1e-8&&t.burner!=null){
                 t.burnTick+=Balance.EffectTick;
-                Hit(t.burner,t,Balance.BurnDamage*(phase==4?Balance.ArenaAttack:1));
+                double fire=(t.burner.hero==1?Balance.BurnDamage:0)+t.burner.rank[Balance.Flame]*Balance.FlameDamage;
+                Hit(t.burner,t,fire*(phase==4?Balance.ArenaAttack:1));
             }
         }
     }
+    // Bots use the same offers as humans. Prefer finishing a pair already in progress.
+    int CardPriority(Fighter f,int card){
+        if(card>=Balance.EvolutionStart)return 10;
+        if(card>=Balance.QuickCast)return 4;
+        if(f.evolutions.Count<Balance.EvolutionLimit&&f.rank[card]<Balance.RecipeRank){
+            foreach(var pair in Balance.Recipes){
+                if(!pair.Contains(card))continue;
+                int progress=Math.Min(Balance.RecipeRank,f.rank[pair[0]])+Math.Min(Balance.RecipeRank,f.rank[pair[1]]);
+                if(progress>0)return 1+progress;
+            }
+        }
+        return Balance.Favored[f.hero].Contains(card)?1:0;
+    }
     void AI(Fighter f){
         if(f.cards.Length>0){
-            if(f.canReroll&&f.cards.All(k=>k<Balance.Caps.Length&&!Balance.Favored[f.hero].Contains(k)))Cards(f,true);
-            Pick(f,f.cards[rng.Next(f.cards.Length)]);
+            if(f.canReroll&&f.cards.All(k=>CardPriority(f,k)==0))Cards(f,true);
+            int best=f.cards.Max(k=>CardPriority(f,k));
+            var choices=f.cards.Where(k=>CardPriority(f,k)==best).ToArray();
+            Pick(f,choices[rng.Next(choices.Length)]);
         }
         if(f.think>0)return;
         f.think=.26;
@@ -350,7 +416,12 @@ partial class Game{
             if(f.rank[5]>0&&d<100&&d>43){
                 for(int i=0;i<f.rank[5];i++){
                     double a=elapsed*3.7+i*2*Math.PI/f.rank[5];
-                    if(Math.Abs(t.x-f.x-71*Math.Cos(a))<20&&Math.Abs(t.y-f.y-71*Math.Sin(a))<20)Hit(f,t,(duel?Balance.ArenaBladeDps:Balance.BladeDps)*dt);
+                    if(Math.Abs(t.x-f.x-71*Math.Cos(a))>=20||Math.Abs(t.y-f.y-71*Math.Sin(a))>=20)continue;
+                    if(duel)Contact(f,(Fighter)t,Balance.ArenaBladeDps*dt);
+                    else Hit(f,t,Balance.BladeDps*dt);
+                    if(f.hp<=0)return;
+                    if(t.hp>0&&t.guard<=0&&f.evolutions.Contains(Balance.Inferno))Burn(f,t);
+                    break;
                 }
             }
             if(d<range&&Visible(t)){near=t;range=d;}
@@ -374,7 +445,7 @@ partial class Game{
             bool crit=rng.NextDouble()<Balance.CritChance+Balance.CritRank*f.rank[8];
             double rage=f.hp<=f.max*Balance.RageThreshold?1+Balance.RageRank*f.rank[18]:1;
             double power=Balance.Damage[f.hero]*(1+Balance.DamageRank*f.rank[0])*(crit?Balance.CritDamage:1)*(duel?Balance.ArenaAttack:1)*(i==0?1:Balance.VolleyScale)*rage;
-            shots.Add(new Bolt(){owner=f,id=++serial,x=f.x,y=f.y,vx=Math.Cos(a)*speed,vy=Math.Sin(a)*speed,life=duel?3.2:1.42,power=power,crit=crit,pierce=f.rank[6]+(f.hero==1?1:0)});
+            shots.Add(new Bolt(){owner=f,id=++serial,x=f.x,y=f.y,vx=Math.Cos(a)*speed,vy=Math.Sin(a)*speed,life=duel?3.2:1.42,power=power,crit=crit,attack=true,bounces=f.rank[Balance.Bounce],pierce=f.rank[6]+(f.hero==1?1:0)});
         }
     }
     void MobAI(Mob m,double dt){
@@ -411,7 +482,7 @@ partial class Game{
         }
         m.Step(dt);m.x=Clamp(m.x,-Edge,Edge);m.y=Clamp(m.y,-Edge,Edge);
         if(d<(m.type==8?40:m.type==7?20:27)&&m.cd<=0&&t.guard<=0){
-            Hit(null,t,Balance.Contact[m.type]);
+            Contact(m,t,Balance.Contact[m.type]);
             m.cd=.85;t.guard=.38;
         }
     }
@@ -437,17 +508,36 @@ partial class Game{
                 break;
             }
             Hit(f,next,power);
+            if(next.hp>0&&f.evolutions.Contains(Balance.Toxic))Poison(f,next,1);
             Arc(from,next);
             seen.Add(next.id);
             power*=Balance.ChainDecay;
             from=next;
         }
     }
+    bool Bounce(Bolt shot,IEnumerable<Body> targets){
+        if(shot.bounces<=0)return false;
+        Body next=null;
+        double range=Balance.BounceRange;
+        foreach(var t in targets){
+            if(t==shot.owner||t.guard>0||!Visible(t)||shot.hits.Contains(t.id))continue;
+            double d=shot.Dist(t);
+            if(d<range){range=d;next=t;}
+        }
+        if(next==null)return false;
+        double speed=Math.Sqrt(shot.vx*shot.vx+shot.vy*shot.vy);
+        double angle=shot.Angle(next);
+        shot.vx=speed*Math.Cos(angle);shot.vy=speed*Math.Sin(angle);
+        shot.bounces--;
+        shot.power*=Balance.BounceScale;
+        shot.secondary=true;shot.crit=false;
+        return true;
+    }
     void Shots(double dt,bool duel){
         IEnumerable<Body> targets=duel?(IEnumerable<Body>)party:mobs;
         foreach(var b in shots){
             var f=b.owner;
-            if(!b.enemy&&f.rank[17]>0){
+            if(!b.enemy&&!b.secondary&&f.rank[17]>0){
                 double d=130+50*f.rank[17];Body next=null;
                 foreach(var t in targets)if(t!=f&&Visible(t)&&!b.hits.Contains(t.id)&&b.Dist(t)<d){d=b.Dist(t);next=t;}
                 if(next!=null){
@@ -462,8 +552,16 @@ partial class Game{
                 if(t==f||t.hp<=0||t.guard>0||Math.Abs(t.x-b.x)>40||b.hits.Contains(t.id)||t.Dist(b)>(t is Mob&&((Mob)t).type==8?37:b.enemy?18:23))continue;
                 if(b.enemy){Hit(null,t,b.power);t.guard=.22;b.life=0;break;}
                 b.hits.Add(t.id);
-                bool weak=f.hero==3&&t.venom>0;
-                Hit(f,t,b.power*(weak?1+Balance.WeakSpot:1));
+                if(b.secondary){
+                    Hit(f,t,b.power);
+                    if(!Bounce(b,targets))b.life=0;
+                    break;
+                }
+                double damage=b.power;
+                if(f.hero==3&&t.venom>0)damage*=1+Balance.WeakSpot;
+                if(b.attack&&b.crit&&t.hp<=t.max*Balance.ExecuteHP&&f.evolutions.Contains(Balance.Execute))
+                    damage*=1+Balance.ExecuteBonus;
+                Hit(f,t,damage);
                 if(f.hp>0&&f.hero==5&&++f.directHits>=Balance.OverloadHits){
                     f.directHits=0;
                     Pulse(f,t,EffectKind.Pulse,Balance.OverloadRadius,Balance.OverloadDamage);
@@ -472,16 +570,22 @@ partial class Game{
                     if(f.rank[13]>0||f.hero==4)Slow(f,t,(Balance.FreezeRank*f.rank[13]+(f.hero==4?.86:0))*(duel?Balance.ArenaFrostTime:1));
                     if(f.rank[14]>0||f.hero==3)Poison(f,t,1);
                     if(f.hero==4)IceHit(f,t);
+                    if(b.attack&&(b.pierce>0||b.hits.Count>1)&&f.evolutions.Contains(Balance.IceSpear))IceHit(f,t);
+                    if(f.hero==1||b.attack&&f.rank[Balance.Flame]>0)Burn(f,t);
                 }
                 if(f.hero==1){
-                    if(t.hp>0)Burn(f,t);
                     foreach(var other in pool)if(other!=t&&other!=f&&other.hp>0&&other.guard<=0&&other.Dist(t)<68){
                         Hit(f,other,b.power*.48);
                         if(other.hp>0)Burn(f,other);
                     }
                 }
                 Chain(b,t,targets,duel);
-                if(b.pierce--<=0){b.life=0;break;} b.power*=Balance.PierceScale;
+                if(b.pierce<=0){
+                    if(!Bounce(b,targets))b.life=0;
+                    break;
+                }
+                b.pierce--;
+                b.power*=Balance.PierceScale;
             }
         }
         shots.RemoveAll(b=>b.life<=0);
@@ -528,7 +632,7 @@ partial class Game{
             players=party.Select(p=>new {
                 p.id,p.hero,p.bot,p.away,p.level,p.kills,p.frags,p.deaths,
                 p.arenaHP,p.hp,p.max,p.rank,p.damageDone,p.damageTaken,
-                p.rerolled,p.quickCast,p.strongCast,p.longCast,
+                p.rerolled,p.quickCast,p.strongCast,p.longCast,p.evolutions,
                 meanPickSeconds=p.huntPicks>1?(double?)(p.choiceIntervals/(p.huntPicks-1)):null
             }).ToArray()
         };
@@ -586,8 +690,13 @@ partial class Game{
         foreach(var f in party){
             if(f.away)continue;
             if(f.hp<=0){
-                if(!duel&&(f.respawn-=dt)<=1e-8){f.hp=Math.Ceiling(f.max*.35);f.x=f.y=0;f.guard=2;f.ClearCombat();}
+                if(!duel&&(f.respawn-=dt)<=1e-8){f.hp=Math.Ceiling(f.max*.35);f.x=f.y=0;f.guard=2;f.ClearCombat();f.shield=f.ShieldMax;}
                 continue;
+            }
+            f.revengeTime=Countdown(f.revengeTime,dt);
+            if(f.shieldTime>0){
+                f.shieldTime=Countdown(f.shieldTime,dt);
+                if(f.shieldTime==0)f.shield=f.ShieldMax;
             }
             Status(f,dt);if(f.hp<=0)continue;
             f.dash=Countdown(f.dash,dt);f.shoot-=dt;f.nova-=dt;f.think-=dt;f.halo-=dt;f.stale+=dt;
@@ -629,6 +738,7 @@ partial class Game{
         var sb=new StringBuilder(8000);
         sb.Append(",\"relativeHP\":").Append(relativeHP?1:0)
             .Append(",\"timedOut\":").Append(timedOut?1:0)
+            .Append(",\"recipes\":").Append(Balance.RecipeJson)
             .Append(",\"caps\":[").Append(string.Join(",",Balance.Caps)).Append("]");
         if(phase==5)sb.Append(",\"places\":[").Append(string.Join(",",places)).Append("]");
         sb.Append(",\"phase\":").Append(phase).Append(",\"t\":").Append((int)(time*1000)).Append(",\"elapsed\":").Append((int)(elapsed*1000)).Append(",\"zone\":").Append((int)zone).Append(",\"host\":").Append(Host).Append(",\"round\":").Append(round).Append(",\"win\":").Append(winner).Append(",\"duration\":").Append(duration).Append(",\"arenaTime\":").Append(arenaTime).Append(",\"edge\":").Append(Edge).Append(",\"arenaRadius\":").Append(Arena).Append(",\"p\":[");
@@ -640,14 +750,16 @@ partial class Game{
                 .Append(',').Append(p.Need).Append(',').Append(p.offer)
                 .Append(',').Append(p.Pending).Append(',').Append(p.canReroll?1:0)
                 .Append(',').Append((p.quickCast?1:0)|(p.strongCast?2:0)|(p.longCast?4:0))
-                .Append(',').Append((int)Math.Round(10000*p.hp/p.max)).Append("],");
+                .Append(',').Append((int)Math.Round(10000*p.hp/p.max))
+                .Append(",[").Append(string.Join(",",p.evolutions)).Append("],")
+                .Append((int)Math.Ceiling(p.shield)).Append(',').Append((int)Math.Ceiling(p.shieldTime)).Append("],");
         }
         Trim(sb);sb.Append("],\"m\":[");
         foreach(var m in mobs)sb.Append('[').Append(m.id).Append(',').Append((int)m.x).Append(',').Append((int)m.y).Append(',').Append(m.type).Append(',').Append(m.flash>0?1:0).Append(',').Append((int)(m.hp/m.max*100)).Append(',').Append(m.StatusFlags|(m.type==5&&m.skill<=.65?16:0)).Append(',').Append((int)(m.dir*100)).Append("],");
         Trim(sb);sb.Append("],\"g\":[");
         foreach(var g in gems)sb.Append('[').Append(g.id).Append(',').Append((int)g.x).Append(',').Append((int)g.y).Append(',').Append(g.value).Append("],");
         Trim(sb);sb.Append("],\"b\":[");
-        foreach(var b in shots)sb.Append('[').Append(b.id).Append(',').Append((int)b.x).Append(',').Append((int)b.y).Append(',').Append(b.enemy?6:b.owner.hero).Append(',').Append((int)(Math.Atan2(b.vy,b.vx)*100)).Append(',').Append(b.enemy?0:b.owner.id).Append(',').Append(b.crit?1:0).Append("],");
+        foreach(var b in shots)sb.Append('[').Append(b.id).Append(',').Append((int)b.x).Append(',').Append((int)b.y).Append(',').Append(b.enemy?6:b.owner.hero).Append(',').Append((int)(Math.Atan2(b.vy,b.vx)*100)).Append(',').Append(b.enemy?0:b.owner.id).Append(',').Append(b.crit?1:b.secondary?2:0).Append("],");
         Trim(sb);sb.Append("],\"fx\":[");
         foreach(var e in effects){
             sb.Append('[').Append((int)e.kind).Append(',').Append(e.owner.id)

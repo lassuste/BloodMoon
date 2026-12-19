@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
 
-enum EffectKind { Rain, FireRing, Flames, Ram, Poison, IceRing, IceTrail, Shock, Pulse, Storm }
+enum EffectKind { Rain, FireRing, Flames, Ram, Poison, IceRing, IceTrail, Shock, Pulse, Storm, Phantom, Revenge }
 
 class Effect : Body {
     public EffectKind kind;
@@ -78,6 +78,7 @@ partial class Game {
         f.dash=f.Cool;
         f.vx=Balance.DashSpeed*Math.Cos(a);
         f.vy=Balance.DashSpeed*Math.Sin(a);
+        if(f.rank[Balance.Phantom]>0)Summon(f,a);
         double scale=f.DashPower;
         switch(f.hero){
             case 0:
@@ -103,6 +104,34 @@ partial class Game {
                 break;
             // The thunder wave is emitted when movement ends.
         }
+    }
+    void Summon(Fighter f,double direction){
+        effects.RemoveAll(e=>e.kind==EffectKind.Phantom&&e.owner==f);
+        int count=f.evolutions.Contains(Balance.Army)?2:1;
+        for(int i=0;i<count;i++){
+            var clone=Area(f,EffectKind.Phantom,f,Balance.PhantomRange,Balance.PhantomLife,
+                           f.rank[Balance.Phantom]*Balance.PhantomDamage);
+            double offset=count==1?0:(i==0?-28:28);
+            clone.x=Clamp(f.x-offset*Math.Sin(direction),-Edge,Edge);
+            clone.y=Clamp(f.y+offset*Math.Cos(direction),-Edge,Edge);
+        }
+    }
+    void PhantomShot(Effect clone){
+        if(clone.next>=clone.duration||clone.age+1e-8<clone.next)return;
+        clone.next+=Balance.PhantomInterval;
+        Body target=null;
+        double range=clone.radius;
+        foreach(var t in Targets){
+            if(t==clone.owner||!Visible(t))continue;
+            double distance=clone.Dist(t);
+            if(distance<range){range=distance;target=t;}
+        }
+        if(target==null)return;
+        double angle=clone.Angle(target);
+        double speed=Balance.ShotSpeed[clone.owner.hero];
+        shots.Add(new Bolt{owner=clone.owner,id=++serial,x=clone.x,y=clone.y,
+            vx=speed*Math.Cos(angle),vy=speed*Math.Sin(angle),power=clone.power,
+            life=clone.radius/speed,secondary=true});
     }
     void Pulse(Fighter f,Body at,EffectKind kind,double radius,double power){
         var e=Area(f,kind,at,radius,.32,power);
@@ -160,7 +189,8 @@ partial class Game {
                     t.x=Clamp(t.x+Math.Cos(a)*Balance.Push,-Edge,Edge);
                     t.y=Clamp(t.y+Math.Sin(a)*Balance.Push,-Edge,Edge);
                 }
-                Hit(f,t,e.power);
+                if(player==null)Hit(f,t,e.power);
+                else Contact(f,player,e.power);
                 break;
             case EffectKind.Poison: Poison(f,t,e.power);break;
             case EffectKind.IceRing:
@@ -171,12 +201,19 @@ partial class Game {
         }
     }
     void UpdateEffects(double dt){
-        foreach(var e in effects){
+        // A ram can add a retaliation wave. Process only effects present at tick start.
+        int count=effects.Count;
+        for(int i=0;i<count;i++){
+            var e=effects[i];
             Fighter f=e.owner;
             if(f.hp<=0||f.away)continue;
             bool first=e.age==0;
             e.age+=dt;
-            if(e.kind==EffectKind.Pulse||e.kind==EffectKind.Shock)continue;
+            if(e.kind==EffectKind.Pulse||e.kind==EffectKind.Shock||e.kind==EffectKind.Revenge)continue;
+            if(e.kind==EffectKind.Phantom){
+                PhantomShot(e);
+                continue;
+            }
             if(e.kind==EffectKind.Storm){
                 e.x=e.endX=f.x;e.y=e.endY=f.y;
                 if(e.next<e.duration&&e.age+1e-8>=e.next){
