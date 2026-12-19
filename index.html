@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="ru"><head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Багровая луна II · Арена</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='15' fill='%23f33136'/%3E%3Cpath fill='%23170b20' d='M3 11l9 2 4 5 5-6 8-1-6 7-7 6-7-6z'/%3E%3C/svg%3E">
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+:root{color-scheme:dark;--gold:#edbd79;--cream:#ffebc5;--faint:#b5a2a3;--line:#68433c;--serif:Georgia,'Times New Roman',serif}
+body{margin:0;background:#0a0710;color:var(--cream);font:16px 'Segoe UI',Arial,sans-serif;overflow:hidden;user-select:none}
+button,input{font:inherit;color:inherit}button{cursor:pointer;border:none;background:none;display:inline-flex;align-items:center;justify-content:center;gap:10px;transition:filter .15s,background-color .15s,transform .15s}
+button:hover{filter:brightness(1.3)}button:active{transform:translateY(2px)}button:disabled{opacity:.55;cursor:default}
+button:focus-visible,input:focus-visible{outline:2px solid #ffc386;outline-offset:3px}
+svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0}
+[hidden]{display:none!important}
+canvas{image-rendering:pixelated}
+.full{position:fixed;inset:0;width:100%;height:100%;pointer-events:none}
+#scene{z-index:-2}#sparks{z-index:-1}
+#menu{height:100dvh;overflow:auto;display:flex;align-items:safe center;padding:42px 0 34px}
+main{width:min(410px,40vw);margin-left:max(5vw,calc(26.5vw - 205px));text-align:center;flex:none}
+.logo{margin:0 0 28px;position:relative;text-shadow:0 4px 0 #430c18,0 6px 6px #000;font:900 clamp(34px,4.52vw,66px)/1 var(--serif);letter-spacing:.022em}
+.logo span{display:inline-block;background:linear-gradient(#fff6d6 12%,#fbe1af 54%,#d89b5b 96%);color:transparent;background-clip:text;filter:drop-shadow(0 3px #4e1615) drop-shadow(0 4px 3px #09030c);text-shadow:none}
+.logo strong{display:flex;align-items:center;justify-content:center;font-size:1.45em;line-height:.96;letter-spacing:.075em;color:#f2493d;gap:14px}
+.logo strong span{background-image:linear-gradient(#ff9369 3%,#fa463c 55%,#a61024);padding-left:.06em}
+.logo strong:before,.logo strong:after,.divider:before,.divider:after{content:'';flex:1;background:linear-gradient(90deg,transparent,#bc7741);height:1px}
+.logo strong:after,.divider:after{transform:scaleX(-1)}
+.divider{display:flex;align-items:center;gap:13px;font-size:11px;font-weight:700;color:var(--gold);letter-spacing:.23em;text-transform:uppercase}
+.divider:before,.divider:after{opacity:.6}
+#status{position:fixed;top:24px;left:28px;display:flex;align-items:center;gap:10px;font-size:13px;letter-spacing:.025em;color:#dbc8bc}
+#status i{width:7px;height:7px;background:#7ceaba;box-shadow:0 0 10px #63d9a5;transform:rotate(45deg)}
+#status.off i{background:#ff5642;box-shadow:0 0 10px red}
+nav{display:flex;position:fixed;right:24px;top:18px;gap:9px;z-index:5}
+.icon,.secondary{background:#100c19cb;box-shadow:inset 0 0 0 2px #100a13;border:1px solid #79544b;color:#efc997;border-radius:4px;padding:10px}
+.icon{width:42px;height:42px;padding:0}
+.field{display:flex;height:49px;align-items:center;background:#100d18e8;border:1px solid #7c5043;border-radius:4px;padding:0 12px 0 15px;color:#cc9c70;gap:12px;box-shadow:0 3px 14px #0005}
+input{width:100%;min-width:0;background:none;border:none;color:#f7e5d7;font-weight:500;outline:none!important}
+.field:focus-within{border-color:var(--gold)}
+.field button{padding:9px 0 9px 10px}
+.heroes{margin:20px 0 0;display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.hero{height:130px;display:flex;position:relative;flex-direction:column;border:1px solid #57404a;background:radial-gradient(ellipse at 50% 70%,var(--glow),#140f19 77%);border-radius:4px;color:#d7c8c0;font:700 16px var(--serif);gap:7px;padding:6px;box-shadow:0 5px 15px #0004}
+.hero canvas{height:80px;filter:drop-shadow(0 4px 2px #040105)}
+.hero.on{border-color:#f9c473;box-shadow:inset 0 0 0 3px #23151b,inset 0 0 0 4px #b373426b,0 0 18px #ffa14522;color:#ffe1a0}
+.hero.on:after,.frame:after,.frame:before{content:'';position:absolute;top:-5px;left:calc(50% - 5px);height:8px;width:8px;background:#ed4132;transform:rotate(45deg);border:1px solid #ffdc84;box-shadow:0 0 6px #d34328}
+.hero.on canvas{animation:bob 1.8s steps(3) infinite}
+@keyframes bob{50%{transform:translateY(-4px)}}
+#desc{margin:14px 0 20px;color:#dbc6ba;font-size:14px;min-height:20px}
+.action{position:relative;width:100%;min-height:56px;background:linear-gradient(#c32632,#8e101e);border:1px solid #ffb56f;box-shadow:0 3px 0 #500b17,0 5px 21px #ed16263b,inset 0 0 0 3px #7f0e1e,inset 0 0 0 4px #ec5443;font:700 19px var(--serif);letter-spacing:.06em;color:#fff4d5;text-shadow:0 2px 2px #65070e;border-radius:4px}
+.action:before,.action:after{content:'';width:6px;height:6px;background:#ffb36b;transform:rotate(45deg);position:absolute;left:15px}
+.action:after{left:auto;right:15px}
+.action svg{width:24px;height:24px}
+.invite{margin:20px auto 0;color:#e5b97e;font-size:15px;padding:8px}
+.invite svg{width:19px}
+#lobby{background:#100b16db;border:1px solid #674538;padding:22px 18px;border-radius:5px}
+h2,h3{font-family:var(--serif);margin:0 0 14px}
+h2{font-size:27px}
+.row{display:flex;align-items:center;text-align:left;gap:10px;padding:5px 4px;border-bottom:1px solid #ffffff14;font-size:15px}
+.row canvas{height:36px}
+.row b{flex:1;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+small{font-size:12px;color:var(--gold)}
+#roster{max-height:34vh;overflow:auto}
+.times{display:flex;gap:6px;justify-content:center;margin:10px 0 18px}
+.times button{background:#211621;border:1px solid #533538;border-radius:4px;padding:7px 14px;font-weight:bold}
+.times button.on{border-color:var(--gold);background:#51232a;color:#ffdea0}
+p{font-size:15px;color:#e0cacc;line-height:1.47;margin:12px 0}
+#leave{color:#c9afb2;font-size:14px;padding-top:12px}
+#quit{margin-top:16px}
+#veil{background:#08040bc9;z-index:20;display:grid;place-items:center;pointer-events:auto;backdrop-filter:blur(4px)}
+.frame{position:relative;width:min(420px,92vw);text-align:center;border:1px solid #c18b59;box-shadow:0 18px 60px #000,inset 0 0 0 4px #160e1b,inset 0 0 0 5px #633833;background:linear-gradient(166deg,#271521,#0f0c16);padding:30px 24px;border-radius:4px}
+.frame:after{top:auto;bottom:-5px}
+#modal{max-height:95dvh;overflow:auto}
+#close{position:absolute;right:9px;top:10px;padding:6px;color:#eac092}
+#qr{width:min(214px,51vw,41vh);border:5px solid white;margin:4px auto;display:block}
+#url{font-family:Consolas,monospace;text-align:center;padding:9px 0;margin:6px auto 10px;font-size:17px}
+.help{text-align:left}.help b{color:#ffd492}
+#toast{position:fixed;z-index:30;top:14%;left:50%;transform:translateX(-50%);background:#231622;border:1px solid #987248;color:#fff1cf;padding:12px 22px;box-shadow:0 8px 26px #0009;text-align:center;border-radius:5px;pointer-events:none}
+body.play{touch-action:none}
+.play #menu,.play #scene,.play #sparks,.play #status{display:none}
+.play nav{top:12px;right:14px}.play nav .icon{width:35px;height:35px}
+#match{pointer-events:auto;touch-action:none}
+#arena{width:100%;height:100%;display:block}
+#cards{position:absolute;left:50%;transform:translateX(-50%);bottom:4%;display:flex;gap:8px;width:min(600px,85vw);justify-content:center}
+.pick{flex:1;min-width:0;padding:13px 10px;background:linear-gradient(#311a26f5,#100b17f5);border:1px solid #d6a461;border-radius:5px;display:flex;flex-direction:column;gap:5px;box-shadow:0 3px 18px #000c;position:relative}
+.pick small{position:absolute;top:6px;left:9px}
+.pick svg{color:#ffc669;width:28px;height:28px}
+.pick b{font:700 17px var(--serif)}
+.pick span{color:#dcc6c3;font-size:13px}
+#result{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);max-height:90dvh;overflow:auto}
+#result h2{color:#ffc875;margin:12px 0 14px}
+#result .action{margin-top:18px}
+#dash{position:absolute;right:6%;bottom:9%;height:76px;width:76px;border:2px solid #ffd78b;border-radius:50%;background:#7a1224c9;font-weight:bold}
+#dash svg{width:32px;height:32px}
+@media(max-aspect-ratio:1.24){
+ #menu{justify-content:center;padding:65px 0 24px}main{width:min(410px,89vw);margin:0}
+ .logo{font-size:clamp(34px,12vw,59px);margin-bottom:20px}
+ #status{top:24px;left:16px;font-size:12px}nav{top:14px;right:14px}
+ #scene{filter:brightness(.7)}.hero{font-size:15px;height:118px}.hero canvas{height:68px}
+ .heroes{gap:7px}#desc{font-size:13px;margin:12px 0 16px}.invite{margin-top:14px}
+}
+@media(max-height:730px) and (min-aspect-ratio:1.24){
+ main{width:min(380px,41vw);margin-left:7vw}.logo{font-size:min(7.5vh,4.75vw);margin-bottom:17px}
+ .hero{height:108px;font-size:14px}.hero canvas{height:63px}.heroes{margin-top:15px}
+ #desc{margin:9px 0 12px}.invite{margin-top:9px}.action{min-height:49px}
+ #status{top:14px;left:18px}#menu{padding:38px 0 14px}
+}
+@media(max-height:540px) and (orientation:landscape){
+ main{width:330px;margin-left:7vw}.logo{font-size:30px;display:flex;gap:10px;align-items:center;justify-content:center;margin-bottom:12px}.logo strong{font-size:30px;gap:0}
+ .hero{height:76px;gap:3px}.hero canvas{height:48px}.field{height:36px}.heroes{margin-top:11px}#desc{font-size:12px;margin:7px 0}
+ .action{min-height:42px;font-size:16px}.invite{margin-top:5px;font-size:14px}#status{display:none}#menu{padding:10px 0}
+ #lobby{padding:12px}#lobby h2{font-size:20px;margin:0}#lobby p{font-size:13px;margin:5px 0}#roster{max-height:24vh}
+}
+@media(pointer:coarse),(max-width:680px){
+ #cards{bottom:auto;top:16%;width:min(96vw,520px);gap:4px}
+ .pick{padding:8px 3px;gap:3px}.pick small{display:none}.pick svg{width:21px;height:21px}.pick b{font:700 14px var(--serif)}.pick span{font-size:11px}
+}
+.heroes{gap:11px 9px;margin-top:16px}.hero{height:clamp(82px,13.4vh,115px);gap:4px;font-size:15px}.hero canvas{height:clamp(48px,8.6vh,76px)}
+.timing{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:12px 0 18px}.timing label{color:#e1b580;font-size:14px;text-align:left}.timing select{display:block;width:100%;margin-top:5px;border:1px solid #79544b;color:#ffebc5;background:#261825;border-radius:4px;padding:8px;font:600 16px Georgia,serif}.timing select:disabled{opacity:.9}
+@media(max-height:690px){.hero{height:82px;font-size:14px}.hero canvas{height:48px}.logo{margin-bottom:13px;font-size:min(7vh,10vw)}#desc{margin:9px 0 11px}.invite{margin-top:8px}}
+@media(max-width:410px){.hero{font-size:13px}.heroes{gap:10px 6px}.hero canvas{height:56px}.hero{height:88px}#desc{font-size:12px}}
+@media(max-height:510px) and (orientation:landscape){.hero{height:61px;font-size:13px;gap:1px}.hero canvas{height:37px}.heroes{margin-top:8px;gap:7px}.logo{margin-bottom:7px;font-size:25px}.logo strong{font-size:25px}.timing{margin:5px 0 8px}.timing select{padding:5px}.timing label{font-size:12px}#roster{max-height:18vh}.invite{padding:4px}}
+@media(pointer:coarse),(max-width:680px){#cards{top:auto;bottom:min(24vh,158px);width:min(97vw,530px)}}
+@media(pointer:coarse) and (orientation:landscape){#cards{bottom:4%;width:57vw}.pick b{font-size:13px}.pick span{font-size:10px}}
+</style></head>
+<body>
+<canvas class="full" id="scene"></canvas><canvas class="full" id="sparks"></canvas>
+<div id="status" class="off"><i></i><span id="network">Подключение…</span></div>
+<nav><button class="icon" id="sound" aria-label="Звук"></button><button class="icon" id="info" aria-label="Как играть"></button></nav>
+<section id="menu"><main>
+<div class="logo"><span>БАГРОВАЯ</span><strong><span>ЛУНА</span></strong></div>
+<div id="setup">
+<label class="field"><span id="pen"></span><input id="nick" aria-label="Имя героя" placeholder="Имя героя" maxlength="14" autocomplete="off" spellcheck="false"><button id="dice" aria-label="Случайное имя"></button></label>
+<div class="heroes"></div>
+<div id="desc"></div>
+<button class="action" id="join" disabled>Войти в лобби</button>
+</div>
+<div id="lobby" hidden><h2>Лобби <small id="count"></small></h2>
+<div id="roster"></div><p id="note"></p>
+<div class="timing"><label>Охота<select id="huntTime"><option value="60">1:00</option><option value="90">1:30</option><option value="180">3:00</option><option value="300">5:00</option><option value="480">8:00</option><option value="600">10:00</option></select></label><label>Арена<select id="duelTime"><option value="60">1:00</option><option value="120">2:00</option><option value="180">3:00</option><option value="300">5:00</option></select></label></div>
+<button class="action" id="start"></button><button id="leave">Сменить героя</button></div>
+<button class="invite" id="invite">Пригласить друзей</button>
+</main></section>
+<div id="match" class="full" hidden><canvas id="arena"></canvas>
+<button id="dash" hidden aria-label="Рывок"></button><div id="cards"></div>
+<div id="result" class="frame" hidden></div></div>
+<div id="veil" class="full" hidden><div id="modal" class="frame">
+<button id="close" aria-label="Закрыть"></button>
+<div id="share"><h2>Пригласить друзей</h2><p>Подключитесь к одной сети Wi-Fi и откройте ссылку или отсканируйте код.</p>
+<canvas id="qr"></canvas><input id="url" aria-label="Ссылка на игру" readonly><button class="action" id="copy">Скопировать ссылку</button>
+</div>
+<div id="rules" hidden><h2>Как играть</h2>
+<div class="help">
+<p><b>1. Соберите отряд.</b> Войдите в лобби и пригласите до 7 друзей. Первый игрок выбирает длительность охоты и арены и начинает матч. Если вы один, выйдет бот.</p>
+<p><b>2. Охотьтесь.</b> Оружие стреляет само. Собирайте кристаллы с монстров и выбирайте усиления нажатием или клавишами 1–3. Сердце с монстра даёт 25 HP. После гибели вы вернётесь через 2 секунды с 35% здоровья. На миникарте золотом отмечены четыре стража. С каждого падают три сердца и 20 опыта. Нажмите M или коснитесь карты, чтобы увеличить её.</p>
+<p><b>3. Выживите на арене.</b> Вы сохраните текущее здоровье и усиления. Лечения на арене нет. Уклоняйтесь от атак и держитесь внутри круга. Победит последний выживший. Когда время истечёт, победит герой с наибольшим запасом здоровья.</p>
+<p><b>Движение</b> — WASD, стрелки или джойстик слева. <b>Рывок</b> — пробел или кнопка справа. Герой выпускает залп по ходу движения и на миг становится неуязвимым.</p>
+</div>
+<button id="ok" class="action">Понятно</button><button id="quit" hidden>Вернуться в лобби</button></div></div></div>
+<div id="toast" hidden></div>
+<script src="art.js"></script><script src="qr.js"></script><script src="client.js"></script>
+</body></html>

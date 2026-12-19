@@ -1,0 +1,408 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text;
+using System.Text.RegularExpressions;
+
+class Body{
+    public double x,y,hp,max,vx,vy,flash,guard;
+    public int id; public double frost,venom,tick;public Fighter source;
+    public double Dist(Body b){double dx=x-b.x,dy=y-b.y;return Math.Sqrt(dx*dx+dy*dy);}
+    public double Radius{get{return Math.Sqrt(x*x+y*y);}}
+    public double Angle(Body b){return Math.Atan2(b.y-y,b.x-x);}
+    public void Step(double dt){x+=vx*dt;y+=vy*dt;flash-=dt;guard-=dt;}
+}
+class Fighter:Body{
+    public string name;
+    public int hero,level,xp,kills,frags,picks;
+    public bool bot,away;
+    public double dx,dy,dash,boost,shoot,respawn,nova,think,stale;
+    public int[] rank=new int[20];public double halo;
+    public int[] cards=new int[0];
+    static readonly double[] speeds={207,192,178,226,194,183},rates={.41,.59,.77,.31,.52,.65},vitality={110,100,155,95,115,125};
+    public int Need{get{int late=Math.Max(0,level-12);return 4+level*2+late*late/6;}}
+    public double Speed{get{return (speeds[hero])+rank[1]*18;}}
+    public double Delay{get{return (rates[hero])/(1+.21*rank[2]);}}
+    public double Cool{get{return 3.2-.60*rank[7];}}
+    public void Reset(){
+        rank=new int[20];frost=venom=halo=tick=0;source=null;cards=new int[0];level=1;xp=kills=frags=picks=0;
+        hp=max=vitality[hero];shoot=dx=dy=vx=vy=boost=dash=respawn=nova=think=flash=0;
+        guard=1.5;
+    }
+}
+class Mob:Body{public int type;public double speed,cd,skill,dir,homeX,homeY;}
+class Bolt:Body{public Fighter owner;public double life,power; public int pierce;public bool enemy;public bool crit;public HashSet<int> hits=new HashSet<int>();}
+class Gem:Body{public int value;}
+class Game{
+    public static bool test;
+    public List<Peer> peers=new List<Peer>();
+    List<Fighter> party=new List<Fighter>();
+    List<Mob> mobs=new List<Mob>(); List<Gem> gems=new List<Gem>(); List<Bolt> shots=new List<Bolt>();
+    Random rng=new Random();
+    int serial,phase,winner,round,duration=180,arenaTime=120;
+    const int Edge=2000,Arena=760;
+    static readonly double[] shotSpeed={490,380,415,555,445,480},strength={17,23,35,11,20,27};
+    List<Mob> children=new List<Mob>();
+    List<int[]> arcs=new List<int[]>();
+    double time,elapsed,spawn,zone;
+    public bool Battle{get{return phase>=1&&phase<=4;}}
+    int Host{get{var h=party.FirstOrDefault(p=>!p.bot&&!p.away);return h==null?0:h.id;}}
+    static double Clamp(double x,double min,double max){return Math.Max(min,Math.Min(max,x));}
+    public void Leave(Peer peer){
+        peers.Remove(peer);
+        Fighter p=peer.player;if(p==null)return;
+        peer.player=null;p.away=true;p.hp=0;
+        if(phase==0)party.Remove(p);
+        shots.RemoveAll(b=>b.owner==p);
+        if(Host==0)Reset();
+        else if(Battle&&party.Count(f=>!f.away)==1)Finish();
+    }
+    void Reset(){
+        phase=0;winner=0;spawn=time=elapsed=zone=0;mobs.Clear();shots.Clear();gems.Clear();arcs.Clear();children.Clear();
+        party.RemoveAll(p=>p.away||p.bot);
+        foreach(var p in party){p.Reset();p.x=p.y=0;}
+    }
+    public void Input(Peer peer,Command cmd){
+        Fighter p=peer.player;peer.notice="";
+        if(cmd.op=="leave"){Leave(peer);peers.Add(peer);return;}
+        if(cmd.op=="join"&&p==null&&phase==0){
+            if(party.Count>=8){peer.notice="Зал заполнен";return;}
+            string n=Regex.Replace(cmd.name??"",@"[^\p{L}\p{Nd} _-]","").Trim();
+            if(n.Length==0)n="Странник";if(n.Length>14)n=n.Substring(0,14);
+            string baseName=n;int j=1;while(party.Any(a=>a.name==n))n=baseName+" "+(++j);
+            peer.player=p=new Fighter(){id=++serial,name=n,hero=Math.Min(5,Math.Max(0,cmd.hero))};
+            p.Reset();party.Add(p);return;
+        }
+        if(p==null)return;
+        if(cmd.op=="back"&&p.id==Host&&(phase==5||party.Any(f=>f.bot))){Reset();return;}
+        if(phase==0&&p.id==Host){
+            if(cmd.op=="time"&&new int[]{60,90,180,300,480,600}.Contains(cmd.time))duration=cmd.time;
+            if(cmd.op=="arena"&&new int[]{60,120,180,300}.Contains(cmd.time))arenaTime=cmd.time;
+            if(cmd.op=="start"){
+                if(party.Count==1)party.Add(new Fighter(){id=++serial,name="Морок",hero=(p.hero+rng.Next(1,6))%6,bot=true});
+                round++;phase=1;time=test?.3:3;
+                foreach(var f in party)f.Reset();Position(155);
+            }
+            return;
+        }
+        if(!Battle)return;
+        if(cmd.op=="move"||cmd.op=="dash"){
+            if(double.IsNaN(cmd.x)||double.IsNaN(cmd.y))return;
+            p.stale=0;p.dx=Clamp(cmd.x,-1,1);p.dy=Clamp(cmd.y,-1,1);
+            if(cmd.op=="dash"&&(phase==2||phase==4)&&p.hp>0)Dash(p);
+        }
+        if(cmd.op=="pick"&&cmd.level==p.picks&&p.cards.Contains(cmd.choice))Pick(p,cmd.choice);
+    }
+    void Position(double r){
+        var active=party.Where(f=>!f.away).ToList();
+        for(int i=0;i<active.Count;i++){
+            Fighter p=active[i];double a=Math.PI+i*Math.PI*2/active.Count;
+            p.x=r*Math.Cos(a);p.y=r*Math.Sin(a);if(p.hp<=0)p.hp=Math.Ceiling(p.max*.35);p.frost=p.venom=p.tick=0;p.source=null;p.halo=1.6;p.vx=p.vy=p.boost=p.dash=p.respawn=p.flash=0;p.guard=1;p.shoot=.15;p.nova=1;
+        }
+    }
+    void Dash(Fighter p){
+        if(p.dash>0)return;
+        double a=Math.Atan2(p.dy,p.dx);
+        if(Math.Abs(p.dx)+Math.Abs(p.dy)<.1)a=Math.Atan2(-p.y,-p.x);
+        p.boost=.165;p.guard=.32;p.dash=p.Cool;p.vx=735*Math.Cos(a);p.vy=735*Math.Sin(a);
+        for(int i=-2;i<=2;i++){
+            double angle=a+i*.26;
+            shots.Add(new Bolt(){owner=p,id=++serial,x=p.x,y=p.y,vx=Math.Cos(angle)*570,vy=Math.Sin(angle)*570,life=.52,power=(phase==4?4:23)*(1+.12*p.rank[0]+.45*p.rank[19]),pierce=1,crit=true});
+        }
+    }
+    void Cards(Fighter p){
+        if(p.cards.Length!=0||p.level<=1+p.picks)return;
+        int[] caps={8,4,6,3,7,3,3,3,4,4,5,4,4,3,4,3,4,3,4,4};
+        p.cards=Enumerable.Range(0,caps.Length).Where(i=>p.rank[i]<caps[i]).OrderBy(i=>rng.Next()).Take(3).ToArray();
+    }
+    void Pick(Fighter p,int k){
+        p.rank[k]++;p.picks++;
+        if(k==4)p.max+=35;
+        p.cards=new int[0];Cards(p);
+    }
+    static readonly double[] life={23,14,68,31,34,53,42,10,560},pace={82,131,55,110,66,93,65,161,53};
+    Mob NewMob(int kind,double x,double y){
+        double progress=elapsed/duration;
+        double hp=life[kind]*(1+progress*1.35+Math.Min(3,elapsed/145));
+        return new Mob(){x=x,y=y,homeX=x,homeY=y,id=++serial,type=kind,speed=pace[kind]+progress*32+rng.Next(12),hp=hp,max=hp,skill=1+rng.NextDouble()};
+    }
+    void Spawn(){
+        var targets=party.Where(p=>!p.away&&p.hp>0).ToArray();if(targets.Length==0)return;
+        Fighter f=targets[rng.Next(targets.Length)];
+        for(int i=0;i<16;i++){
+            double a=rng.NextDouble()*6.283,r=390+rng.Next(200),x=f.x+Math.Cos(a)*r,y=f.y+Math.Sin(a)*r;
+            if(Math.Abs(x)>Edge-8||Math.Abs(y)>Edge-8||targets.Any(t=>Math.Pow(t.x-x,2)+Math.Pow(t.y-y,2)<265*265))continue;
+            int k=rng.Next(100);
+            int kind=k<25?0:k<44?1:k<54?6:k<67?3:k<80?2:k<90?4:5;
+            if(kind==5&&elapsed<Math.Min(25,duration/4))kind=1;
+            mobs.Add(NewMob(kind,x,y));return;
+        }
+    }
+    void Hit(Fighter f,Body target,double damage,bool pure=false){
+        if(target.guard>0||target.hp<=0)return;
+        if(!pure&&target is Fighter){
+            damage*=1-.08*((Fighter)target).rank[10];
+            // Taper late-game burst damage in PvP while keeping PvE power intact.
+            if(phase==4&&f!=null)damage/=1+Math.Max(0,f.level-7)*.055;
+        }
+        target.hp-=damage;if(damage>=1)target.flash=.105;
+        if(target.hp>0)return;
+        target.hp=0;
+        if(target is Mob){
+            var m=(Mob)target;
+            if(f!=null)f.kills++;
+            int value=m.type==8?20:m.type==7?1:m.type==2||m.type==5?5:2;
+            gems.Add(new Gem(){id=++serial,x=m.x,y=m.y,value=value});
+            // Negative values are physical heart pickups. Killing alone grants no HP.
+            int hearts=m.type==8?3:m.type==7?0:rng.NextDouble()<(m.type==2||m.type==5?.16:.075)?1:0;
+            for(int i=0;i<hearts;i++){
+                double a=2.094*i;
+                gems.Add(new Gem(){id=++serial,x=Clamp(m.x+28*Math.Cos(a),-Edge,Edge),y=Clamp(m.y+28*Math.Sin(a),-Edge,Edge),value=-25});
+            }
+            if(m.type==6)for(int j=-1;j<=1;j+=2)children.Add(NewMob(7,Clamp(m.x+j*14,-Edge,Edge),m.y));
+        }else{
+            if(f!=null)f.frags++;
+            ((Fighter)target).respawn=2;
+        }
+    }
+    void Status(Body t,double dt){
+        t.frost-=dt;t.venom-=dt;t.tick-=dt;
+        if(t.venom>0&&t.source!=null&&t.tick<=0){
+            t.tick=.5;Hit(t.source,t,(t.source.rank[14]+(t.source.hero==3?1:0))*(phase==4?.65:2.5));
+        }
+    }
+    void AI(Fighter f){
+        if(f.cards.Length>0)Pick(f,f.cards[rng.Next(f.cards.Length)]);
+        if(f.think>0)return;
+        f.think=.26;
+        Body b=phase==2?(Body)gems.Where(g=>g.value>0||f.hp<f.max).OrderBy(g=>f.Dist(g)*(g.value<0?.35:1)).FirstOrDefault():party.Where(p=>p!=f&&p.hp>0).OrderBy(p=>f.Dist(p)).FirstOrDefault();
+        double a=Math.Atan2(-f.y,-f.x);
+        if(phase==2){
+            Mob danger=mobs.OrderBy(m=>f.Dist(m)).FirstOrDefault();
+            if(danger!=null&&f.Dist(danger)<74)a=f.Angle(danger)+2.5;
+            else if(b!=null)a=f.Angle(b);
+            else a+=1;
+        }else if(b!=null&&f.Radius<zone*.76)a=f.Angle(b)+(f.Dist(b)>265?.55:1.75)*Math.Sign(Math.Sin(elapsed*.95));
+        f.dx=Math.Cos(a)*.89;f.dy=Math.Sin(a)*.89;if(rng.NextDouble()<.055)Dash(f);
+    }
+    void Attack(Fighter f){
+        bool duel=phase==4;
+        IEnumerable<Body> targets=duel?(IEnumerable<Body>)party:mobs;
+        Body near=null;double range=duel?1180:490;
+        bool wave=f.rank[9]>0&&f.nova<=0;
+        foreach(Body t in targets){
+            if(t==f||t.hp<=0)continue;
+            double d=t.Dist(f);
+            if(wave&&d<148)Hit(f,t,(9+10*f.rank[9])*(duel?.26:1));
+            if(f.rank[5]>0&&d<100&&d>43){
+                for(int i=0;i<=f.rank[5];i++){
+                    double a=elapsed*3.7+i*2*Math.PI/(1+f.rank[5]);
+                    if(Math.Abs(t.x-f.x-71*Math.Cos(a))<20&&Math.Abs(t.y-f.y-71*Math.Sin(a))<20)Hit(f,t,(duel?35:165)*.025);
+                }
+            }
+            if(d<range&&t.hp>0){near=t;range=d;}
+        }
+        if(wave)f.nova=2.8;
+        if(near==null)return;
+        if(f.rank[16]>0&&f.halo<=0){
+            int count=4+f.rank[16]*2;f.halo=3.5;
+            for(int j=0;j<count;j++){
+                double a=j*6.283/count+elapsed;
+                shots.Add(new Bolt(){owner=f,id=++serial,x=f.x,y=f.y,vx=Math.Cos(a)*330,vy=Math.Sin(a)*330,life=1.35,power=(duel?3:16)*(1+.2*f.rank[16]),pierce=1,crit=true});
+            }
+        }
+        if(f.shoot>0)return;
+        f.shoot=f.Delay;
+        double speed=shotSpeed[f.hero]*(1+.16*f.rank[12]);
+        double lead=duel?Math.Min(.41,range/speed)*.85:0;
+        double aim=Math.Atan2(near.y-f.y+near.vy*lead,near.x-f.x+near.vx*lead);
+        for(int i=0;i<=f.rank[3];i++){
+            double a=aim+(i==0?0:((i+1)/2)*.185*(i%2==1?-1:1));
+            bool crit=rng.NextDouble()<.05+.12*f.rank[8];
+            double rage=f.hp<=f.max*.45?1+.24*f.rank[18]:1;
+            double power=strength[f.hero]*(1+.24*f.rank[0])*(crit?1.85:1)*(duel?.205:1)*(i==0?1:.72)*rage;
+            shots.Add(new Bolt(){owner=f,id=++serial,x=f.x,y=f.y,vx=Math.Cos(a)*speed,vy=Math.Sin(a)*speed,life=duel?3.2:1.42,power=power,crit=crit,pierce=f.rank[6]+(f.hero==1?1:0)});
+        }
+    }
+    void MobAI(Mob m,double dt){
+        Fighter t=null;double d=9999;
+        foreach(var p in party)if(p.hp>0&&m.Dist(p)<d){t=p;d=m.Dist(p);}
+        if(t==null)return;
+        if(m.type!=8&&d>1250){m.hp=0;return;}
+        double a=m.Angle(t),v=m.speed*(m.frost>0?.51:1);
+        m.skill-=dt;m.cd-=dt;
+        if(m.type==3)a+=.98*Math.Sin(elapsed*6+m.id);
+        if(m.type==8||m.type==4){
+            bool boss=m.type==8;
+            if(boss&&d>610){
+                double home=Math.Atan2(m.homeY-m.y,m.homeX-m.x);
+                m.vx=Math.Abs(m.homeX-m.x)>2?Math.Cos(home)*v:0;m.vy=Math.Abs(m.homeY-m.y)>2?Math.Sin(home)*v:0;m.Step(dt);return;
+            }
+            if(!boss&&d<230)a+=d<145?Math.PI:Math.PI/2;
+            if(m.skill<=0&&d<500){
+                int n=boss?12:1;m.skill=boss?2.45:2.9;
+                for(int j=0;j<n;j++){
+                    double ang=m.Angle(t)+j*Math.PI*2/n;
+                    shots.Add(new Bolt(){enemy=true,id=++serial,x=m.x,y=m.y,vx=245*Math.Cos(ang),vy=245*Math.Sin(ang),power=boss?16:10,life=2.3});
+                }
+            }
+        }else if(m.type==5){
+            if(m.skill>.65)m.dir=a;
+            else if(m.skill>0)v=0;
+            else if(m.skill>-.37){a=m.dir;v*=4.5;}else m.skill=2.7;
+        }
+        m.vx=v*Math.Cos(a);m.vy=v*Math.Sin(a);
+        foreach(var other in mobs){
+            if(other==m||Math.Abs(m.x-other.x)>26||Math.Abs(m.y-other.y)>26)continue;
+            double sep=m.Dist(other);if(sep<24&&sep>.1){m.vx+=(m.x-other.x)*(24-sep)*5/sep;m.vy+=(m.y-other.y)*(24-sep)*5/sep;}
+        }
+        m.Step(dt);m.x=Clamp(m.x,-Edge,Edge);m.y=Clamp(m.y,-Edge,Edge);
+        if(d<(m.type==8?40:m.type==7?20:27)&&m.cd<=0&&t.guard<=0){
+            Hit(null,t,m.type==8?28:m.type==2?22:m.type==5?18:m.type==7?6:11);
+            m.cd=.85;t.guard=.38;
+        }
+    }
+    void Shots(double dt,bool duel){
+        IEnumerable<Body> targets=duel?(IEnumerable<Body>)party:mobs;
+        foreach(var b in shots){
+            var f=b.owner;
+            if(!b.enemy&&f.rank[17]>0){
+                double d=130+50*f.rank[17];Body next=null;
+                foreach(var t in targets)if(t!=f&&t.hp>0&&!b.hits.Contains(t.id)&&b.Dist(t)<d){d=b.Dist(t);next=t;}
+                if(next!=null){
+                    double current=Math.Atan2(b.vy,b.vx),offset=b.Angle(next)-current;
+                    double angle=current+Math.Sin(offset)*dt*(2+2*f.rank[17])*(duel?.44:1),speed=Math.Sqrt(b.vx*b.vx+b.vy*b.vy);
+                    b.vx=speed*Math.Cos(angle);b.vy=speed*Math.Sin(angle);
+                }
+            }
+            b.Step(dt);b.life-=dt;
+            IEnumerable<Body> pool=b.enemy?(IEnumerable<Body>)party:targets;
+            foreach(var t in pool){
+                if(t==f||t.hp<=0||t.guard>0||Math.Abs(t.x-b.x)>40||b.hits.Contains(t.id)||t.Dist(b)>(t is Mob&&((Mob)t).type==8?37:b.enemy?18:23))continue;
+                if(b.enemy){Hit(null,t,b.power);t.guard=.22;b.life=0;break;}
+                b.hits.Add(t.id);Hit(f,t,b.power);
+                if(f.rank[13]>0||f.hero==4)t.frost=(.44*f.rank[13]+(f.hero==4?.86:0))*(duel?.55:1);
+                if(f.rank[14]>0||f.hero==3){
+                    if(t.venom<=0)t.tick=.35;
+                    t.venom=2;t.source=f;
+                }
+                if(f.hero==1)foreach(var other in pool)if(other!=t&&other!=f&&other.Dist(t)<68)Hit(f,other,b.power*.48);
+                int chain=f.rank[15]+(f.hero==5?1:0);
+                if(chain>0){
+                    Body next=null;double len=185;
+                    foreach(var other in pool)if(other!=f&&other.hp>0&&!b.hits.Contains(other.id)&&other.Dist(t)<len){len=other.Dist(t);next=other;}
+                    if(next!=null){
+                        Hit(f,next,b.power*(.35+.19*chain));
+                        if(arcs.Count<36)arcs.Add(new int[]{(int)t.x,(int)t.y,(int)next.x,(int)next.y});
+                    }
+                }
+                if(b.pierce--<=0){b.life=0;break;} b.power*=.78;
+            }
+        }
+        shots.RemoveAll(b=>b.life<=0);
+    }
+    void Loot(double dt){
+        foreach(var g in gems){
+            Fighter best=null;double d=double.MaxValue;
+            foreach(var p in party){
+                if(p.hp<=0||g.value<0&&p.hp>=p.max)continue;
+                double r=p.Dist(g);
+                if(r<d&&r<(g.value<0?64:168)+p.rank[11]*42){best=p;d=r;}
+            }
+            if(best==null)continue;
+            if(d<22){
+                if(g.value<0)best.hp=Math.Min(best.max,best.hp-g.value);
+                else{
+                    best.xp+=g.value;
+                    while(best.xp>=best.Need){best.xp-=best.Need;best.level++;Cards(best);}
+                }
+                g.value=0;
+            }else{double a=g.Angle(best);g.x+=Math.Cos(a)*dt*440;g.y+=Math.Sin(a)*dt*440;}
+        }
+        gems.RemoveAll(g=>g.value==0);if(gems.Count>440)gems.RemoveRange(0,gems.Count-440);
+    }
+    void Finish(){
+        phase=5;time=0;var win=party.Where(p=>!p.away).OrderByDescending(p=>p.hp).ThenByDescending(p=>p.frags).ThenByDescending(p=>p.kills).FirstOrDefault();
+        winner=win==null?0:win.id;
+    }
+    public void Update(double dt){
+        if(!Battle)return;
+        time-=dt;
+        if(phase==1){
+            if(time<=0){
+                phase=2;time=test?10:duration;elapsed=0;
+                foreach(int x in new[]{-1,1})foreach(int y in new[]{-1,1})mobs.Add(NewMob(8,x*1190,y*1190));
+                for(int i=0;i<party.Count*5;i++)Spawn();
+            }
+            return;
+        }
+        if(phase==2&&time<=0){
+            phase=3;time=test?.5:7;zone=Arena;elapsed=0;Position(395);mobs.Clear();gems.Clear();shots.Clear();children.Clear();return;
+        }
+        if(phase==3){
+            if(time<=0){
+                phase=4;time=test?9:arenaTime;
+                foreach(var p in party)while(p.cards.Length>0)Pick(p,p.cards[0]);
+            }
+            return;
+        }
+        elapsed+=dt;
+        bool duel=phase==4;
+        if(duel){
+            double progress=Clamp((elapsed-(test?1:7))/(test?6:arenaTime-13),0,1);
+            zone=Arena-(Arena-25)*progress;
+            if(time<=0||party.Count(p=>p.hp>0)<=1){Finish();return;}
+        }else{
+            spawn-=dt;
+            if(spawn<=0){
+                spawn=1.0/((1.7+elapsed/duration*2.35)*Math.Pow(party.Count,.8));
+                if(mobs.Count<52+party.Count*18)Spawn();
+            }
+        }
+        foreach(var f in party){
+            if(f.away)continue;
+            if(f.hp<=0){
+                if(!duel&&(f.respawn-=dt)<=0){f.hp=Math.Ceiling(f.max*.35);f.x=f.y=0;f.guard=2;f.boost=f.venom=f.frost=0;}
+                continue;
+            }
+            Status(f,dt);if(f.hp<=0)continue;
+            f.dash-=dt;f.boost-=dt;f.shoot-=dt;f.nova-=dt;f.think-=dt;f.halo-=dt;f.stale+=dt;
+            if(f.bot)AI(f);else if(f.stale>.65)f.dx=f.dy=0;
+            if(f.boost<=0){
+                double k=f.Speed*(f.frost>0?.70:1)/Math.Max(1,Math.Sqrt(f.dx*f.dx+f.dy*f.dy));f.vx=f.dx*k;f.vy=f.dy*k;
+            }
+            f.Step(dt);f.x=Clamp(f.x,-Edge,Edge);f.y=Clamp(f.y,-Edge,Edge);
+            if(duel&&f.Radius>zone){
+                double limit=(zone+64)/f.Radius;
+                if(limit<1){f.x*=limit;f.y*=limit;}
+                Hit(null,f,dt*(30+Math.Max(0,12-time)*4),true);
+            }
+            if(f.hp>0)Attack(f);
+        }
+        foreach(var m in mobs){
+            if(m.hp<=0)continue;
+            Status(m,dt);if(m.hp>0)MobAI(m,dt);
+        }
+        Shots(dt,duel);mobs.RemoveAll(m=>m.hp<=0);mobs.AddRange(children);children.Clear();
+        if(!duel)Loot(dt);
+    }
+
+    public void Broadcast(){
+        var sb=new StringBuilder(8000);
+        sb.Append(",\"phase\":").Append(phase).Append(",\"t\":").Append((int)(time*1000)).Append(",\"elapsed\":").Append((int)(elapsed*1000)).Append(",\"zone\":").Append((int)zone).Append(",\"host\":").Append(Host).Append(",\"round\":").Append(round).Append(",\"win\":").Append(winner).Append(",\"duration\":").Append(duration).Append(",\"arenaTime\":").Append(arenaTime).Append(",\"edge\":").Append(Edge).Append(",\"arenaRadius\":").Append(Arena).Append(",\"p\":[");
+        foreach(var p in party){
+            sb.Append("[").Append(p.id).Append(",\"").Append(p.name).Append("\",").Append(p.hero).Append(',').Append((int)p.x).Append(',').Append((int)p.y).Append(',').Append((int)Math.Ceiling(p.hp)).Append(',').Append((int)p.max).Append(',').Append(p.level).Append(',').Append(p.xp).Append(',').Append(p.kills).Append(',').Append(p.frags).Append(',').Append(Math.Max(0,(int)(p.dash*1000))).Append(',').Append(p.boost>0?2:p.flash>0?1:p.guard>0?3:0).Append(',').Append(p.bot?1:p.away?2:0).Append(",[").Append(string.Join(",",p.rank)).Append("],[").Append(string.Join(",",p.cards)).Append("],").Append(p.picks).Append(',').Append((int)(p.nova*1000)).Append(',').Append((int)Math.Ceiling(p.respawn)).Append(',').Append(p.frost>0?1:p.venom>0?2:0).Append("],");
+        }
+        Trim(sb);sb.Append("],\"m\":[");
+        foreach(var m in mobs)sb.Append('[').Append(m.id).Append(',').Append((int)m.x).Append(',').Append((int)m.y).Append(',').Append(m.type).Append(',').Append(m.flash>0?1:0).Append(',').Append((int)(m.hp/m.max*100)).Append(',').Append(m.type==5&&m.skill<=.65?3:m.frost>0?1:m.venom>0?2:0).Append(',').Append((int)(m.dir*100)).Append("],");
+        Trim(sb);sb.Append("],\"g\":[");
+        foreach(var g in gems)sb.Append('[').Append(g.id).Append(',').Append((int)g.x).Append(',').Append((int)g.y).Append(',').Append(g.value).Append("],");
+        Trim(sb);sb.Append("],\"b\":[");
+        foreach(var b in shots)sb.Append('[').Append(b.id).Append(',').Append((int)b.x).Append(',').Append((int)b.y).Append(',').Append(b.enemy?6:b.owner.hero).Append(',').Append((int)(Math.Atan2(b.vy,b.vx)*100)).Append(',').Append(b.enemy?0:b.owner.id).Append(',').Append(b.crit?1:0).Append("],");
+        Trim(sb);sb.Append("],\"arc\":[");
+        foreach(var arc in arcs)sb.Append('[').Append(string.Join(",",arc)).Append("],");
+        arcs.Clear();Trim(sb);sb.Append("]}");string suffix=sb.ToString();
+        foreach(var peer in peers)peer.Send("{\"me\":"+(peer.player==null?0:peer.player.id)+",\"url\":\""+Server.link+"\",\"msg\":\""+peer.notice+"\""+suffix);
+    }
+    void Trim(StringBuilder sb){if(sb[sb.Length-1]==',')sb.Length--;}
+}
