@@ -156,6 +156,8 @@ class Server {
         bool test=Array.IndexOf(args,"--test")>=0;
         bool headless=Array.IndexOf(args,"--headless")>=0||test;
         Game.test=test;
+        if(Array.IndexOf(args,"--stats")>=0)
+            Game.statsPath=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"BloodMoon-II.jsonl");
         var asm=Assembly.GetExecutingAssembly();
         foreach(string name in asm.GetManifestResourceNames())using(var s=asm.GetManifestResourceStream(name)){
             var mem=new MemoryStream();s.CopyTo(mem);files.Add("/"+name,mem.ToArray());
