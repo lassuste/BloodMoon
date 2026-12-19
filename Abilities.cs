@@ -1,0 +1,210 @@
+using System;
+using System.Collections.Generic;
+
+enum EffectKind { Rain, FireRing, Flames, Ram, Poison, IceRing, IceTrail, Shock, Pulse, Storm }
+
+class Effect : Body {
+    public EffectKind kind;
+    public Fighter owner;
+    public double endX,endY,radius,age,duration,next,power;
+    public HashSet<int> struck=new HashSet<int>();
+
+    // Trails and the ram use the actual segment travelled, clipped at map edges.
+    public bool Contains(Body t){
+        double dx=endX-x,dy=endY-y,len=dx*dx+dy*dy;
+        double u=len==0?0:Math.Min(1,Math.Max(0,((t.x-x)*dx+(t.y-y)*dy)/len));
+        double ax=t.x-x-u*dx,ay=t.y-y-u*dy;
+        return ax*ax+ay*ay<=radius*radius;
+    }
+}
+
+partial class Game {
+    readonly List<Effect> effects=new List<Effect>();
+    IEnumerable<Body> Targets { get {return phase==4?(IEnumerable<Body>)party:mobs;} }
+
+    static bool Visible(Body t){
+        var p=t as Fighter;
+        return t.hp>0 && (p==null || (!p.away && !p.Hidden));
+    }
+    Body Nearest(Fighter f,double range){
+        Body best=null;
+        foreach(var t in Targets){
+            if(t==f||!Visible(t))continue;
+            double d=t.Dist(f);
+            if(d<=range){range=d;best=t;}
+        }
+        return best;
+    }
+    Effect Area(Fighter f,EffectKind kind,Body center,double radius,double duration,double power=0){
+        var e=new Effect{kind=kind,owner=f,x=center.x,y=center.y,endX=center.x,endY=center.y,
+            radius=radius,duration=duration,power=power*(phase==4&&kind!=EffectKind.Poison?Balance.ArenaAttack:1)};
+        effects.Add(e);
+        return e;
+    }
+    void Cast(Fighter f){
+        if(f.hp<=0||f.away||f.frozen>0||f.boost>0)return;
+        if(f.Hidden){f.active=0;return;}
+        if(f.cooldown>0)return;
+        switch(f.hero){
+            case 0:
+                Body mark=Nearest(f,phase==4?1180:490);
+                if(mark==null)return;
+                Area(f,EffectKind.Rain,mark,Balance.RainRadius,Balance.RainTime+Balance.Warning,
+                     Balance.RainDamage).next=Balance.Warning;
+                break;
+            case 1:
+                Area(f,EffectKind.FireRing,f,Balance.FireRadius,Balance.FireTime,Balance.FireDamage);
+                break;
+            case 2: f.active=Balance.BastionTime;break;
+            case 3: f.active=Balance.StealthTime;break;
+            case 4:
+                Area(f,EffectKind.IceRing,f,Balance.IceRadius,.45);
+                break;
+            case 5:
+                Area(f,EffectKind.Storm,f,Balance.StormRange,Balance.StormTime,Balance.StormDamage);
+                break;
+        }
+        f.cooldown=Balance.Cooldown[f.hero];
+    }
+    void Dash(Fighter f){
+        if(f.dash>0||f.frozen>0||f.hp<=0||f.away)return;
+        if(f.Hidden)f.active=0;
+        double a=Math.Atan2(f.dy,f.dx);
+        if(Math.Abs(f.dx)+Math.Abs(f.dy)<.1)a=Math.Atan2(-f.y,-f.x);
+        f.boost=Balance.DashTime;
+        f.guard=Math.Max(f.guard,Balance.DashGuard);
+        f.dash=f.Cool;
+        f.vx=Balance.DashSpeed*Math.Cos(a);
+        f.vy=Balance.DashSpeed*Math.Sin(a);
+        double scale=f.DashPower;
+        switch(f.hero){
+            case 0:
+                Body target=Nearest(f,phase==4?1180:490);
+                if(target!=null)a=f.Angle(target);
+                for(int i=-2;i<=2;i++){
+                    double angle=a+i*.26;
+                    shots.Add(new Bolt{owner=f,id=++serial,x=f.x,y=f.y,vx=Math.Cos(angle)*570,
+                        vy=Math.Sin(angle)*570,life=.52,power=(phase==4?Balance.FanArena:Balance.FanDamage)*scale,pierce=1,crit=true});
+                }
+                break;
+            case 1:
+                Area(f,EffectKind.Flames,f,Balance.TrailWidth,Balance.TrailTime,Balance.TrailDamage*scale);
+                break;
+            case 2:
+                Area(f,EffectKind.Ram,f,Balance.RamRadius,Balance.DashTime,Balance.RamDamage*scale);
+                break;
+            case 3:
+                Area(f,EffectKind.Poison,f,Balance.CloudRadius,Balance.CloudTime,scale);
+                break;
+            case 4:
+                Area(f,EffectKind.IceTrail,f,Balance.TrailWidth,Balance.TrailTime+.35*f.rank[19]);
+                break;
+            // The thunder wave is emitted when movement ends.
+        }
+    }
+    void Pulse(Fighter f,Body at,EffectKind kind,double radius,double power){
+        var e=Area(f,kind,at,radius,.32,power);
+        foreach(var t in Targets)
+            if(t!=f&&t.hp>0&&e.Contains(t))Hit(f,t,e.power);
+    }
+    void Poison(Fighter f,Body t,double scale){
+        if(t.venom<=0)t.tick=.35;
+        t.venom=2;t.source=f;t.poisonScale=scale;
+    }
+    void Burn(Fighter f,Body t){
+        if(t.burn<=0)t.burnTick=Balance.EffectTick;
+        t.burn=Balance.BurnTime;t.burner=f;
+    }
+    void Slow(Fighter f,Body t,double seconds){
+        if(seconds<t.frost)return;
+        t.frost=seconds;t.chiller=f;
+    }
+    void Freeze(Fighter f,Body t){
+        Mob mob=t as Mob;
+        if(t.immune>0||mob!=null&&mob.type==8)return;
+        t.frozen=mob==null?Balance.PlayerFreeze:Balance.FreezeTime;
+        t.immune=t.frozen+Balance.Immunity;
+        t.freezer=f;
+        t.iceHits=null;
+    }
+    void IceHit(Fighter f,Body t){
+        if(t.immune>0||t is Mob&&((Mob)t).type==8)return;
+        if(t.iceHits==null)t.iceHits=new Dictionary<int,Queue<double>>();
+        Queue<double> hits;
+        if(!t.iceHits.TryGetValue(f.id,out hits))t.iceHits[f.id]=hits=new Queue<double>();
+        while(hits.Count>0&&elapsed-hits.Peek()>Balance.FreezeWindow)hits.Dequeue();
+        hits.Enqueue(elapsed);
+        if(hits.Count>=Balance.FreezeHits)Freeze(f,t);
+    }
+    void Strike(Effect e,Body t){
+        var f=e.owner;
+        switch(e.kind){
+            case EffectKind.Rain: Hit(f,t,e.power);break;
+            case EffectKind.FireRing:
+            case EffectKind.Flames:
+                Hit(f,t,e.power);
+                if(t.hp>0)Burn(f,t);
+                break;
+            case EffectKind.Ram:
+                var player=t as Fighter;
+                if((player==null||!player.Protected)&&!(t is Mob&&((Mob)t).type==8)){
+                    double a=Math.Atan2(f.vy,f.vx);
+                    t.x=Clamp(t.x+Math.Cos(a)*Balance.Push,-Edge,Edge);
+                    t.y=Clamp(t.y+Math.Sin(a)*Balance.Push,-Edge,Edge);
+                }
+                Hit(f,t,e.power);
+                break;
+            case EffectKind.Poison: Poison(f,t,e.power);break;
+            case EffectKind.IceRing:
+                if(t is Mob&&((Mob)t).type!=8)Freeze(f,t);
+                else Slow(f,t,Balance.IceSlow);
+                break;
+            case EffectKind.IceTrail: Slow(f,t,Balance.IceTrailSlow);break;
+        }
+    }
+    void UpdateEffects(double dt){
+        foreach(var e in effects){
+            Fighter f=e.owner;
+            if(f.hp<=0||f.away)continue;
+            bool first=e.age==0;
+            e.age+=dt;
+            if(e.kind==EffectKind.Pulse||e.kind==EffectKind.Shock)continue;
+            if(e.kind==EffectKind.Storm){
+                e.x=e.endX=f.x;e.y=e.endY=f.y;
+                if(e.next<e.duration&&e.age+1e-8>=e.next){
+                    e.next+=Balance.EffectTick;
+                    var target=Nearest(f,e.radius);
+                    if(target!=null){Hit(f,target,e.power);Arc(f,target);}
+                }
+                continue;
+            }
+            if(e.kind==EffectKind.Flames||e.kind==EffectKind.IceTrail||e.kind==EffectKind.Ram){
+                if(e.age<Balance.DashTime+dt){e.endX=f.x;e.endY=f.y;}
+            }
+            bool ring=e.kind==EffectKind.FireRing;
+            bool once=ring||e.kind==EffectKind.Ram;
+            if(e.kind==EffectKind.IceRing&&!first)continue;
+            if(!once){
+                if(e.kind==EffectKind.Flames||e.kind==EffectKind.IceTrail){
+                    // Apply along the whole trail as the dash ends, then at fixed intervals.
+                    if(first)e.next=Balance.DashTime;
+                }
+                if(e.next>=e.duration||e.age+1e-8<e.next)continue;
+                e.next+=Balance.EffectTick;
+            }
+            foreach(var t in Targets){
+                if(t==f||t.hp<=0||!e.Contains(t))continue;
+                if(ring){
+                    double distance=e.Dist(t);
+                    if(distance>e.radius*e.age/e.duration||distance<e.radius*(e.age-dt)/e.duration-24)continue;
+                }
+                if(once&&!e.struck.Add(t.id))continue;
+                if(t.guard<=0)Strike(e,t);
+            }
+        }
+        effects.RemoveAll(e=>e.age>=e.duration-1e-8||e.owner.hp<=0||e.owner.away);
+    }
+    void Arc(Body a,Body b){
+        if(arcs.Count<36)arcs.Add(new int[]{(int)a.x,(int)a.y,(int)b.x,(int)b.y});
+    }
+}

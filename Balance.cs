@@ -17,6 +17,21 @@ static class Balance {
     public const double RateRank=.21, DamageRank=.24, ArmorRank=.08, BallisticsRank=.16;
     public const double CritRank=.12, RageRank=.24, DashRank=.60, AssaultRank=.45;
     public const double ArenaAttack=.205, DashCooldown=3.2;
+    public static readonly int[] Cooldown = {14,18,20,16,20,18};
+    public const double DashTime=.165, DashSpeed=735, DashGuard=.32;
+    public const double RunTime=2, RunRate=.15, FanDamage=23, FanArena=4;
+    public const double RainRadius=135, RainTime=3, Warning=.4, RainDamage=12;
+    public const double FireRadius=250, FireTime=.65, FireDamage=65;
+    public const double BurnTime=2, BurnDamage=2, TrailWidth=39, TrailTime=2, TrailDamage=14;
+    public const double LowHP=.35, Fortitude=.15, BastionTime=3, Bastion=.4, ArenaCap=.5;
+    public const double RamRadius=55, RamDamage=34, Push=85;
+    public const double StealthTime=2, StealthSpeed=1.45, WeakSpot=.15, CloudRadius=90, CloudTime=2.5;
+    public const double FreezeWindow=3, FreezeTime=1.2, PlayerFreeze=.5, Immunity=3;
+    public const int FreezeHits=4, OverloadHits=5;
+    public const double IceRadius=235, IceSlow=2, IceTrailSlow=1.2;
+    public const double StormTime=4, StormRange=490, StormDamage=8, ChainBonus=.2;
+    public const double OverloadRadius=105, OverloadDamage=12, ShockRadius=145, ShockDamage=32;
+    public const double EffectTick=.5, ArenaSlow=.7, MobSlow=.51;
     public static double ArenaScale(int level){
         return 1/(1+Math.Max(0,level-7)*.055);
     }
