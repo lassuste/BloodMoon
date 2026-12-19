@@ -28,7 +28,7 @@ class Body{
     public double Angle(Body b){return Math.Atan2(b.y-y,b.x-x);}
     public void Step(double dt){x+=vx*dt;y+=vy*dt;flash-=dt;guard-=dt;}
 }
-class Fighter:Body{
+partial class Fighter:Body{
     public string name;
     public int hero,level,xp,kills,frags,picks,deaths;
     public double damageDone,damageTaken,arenaHP;
@@ -54,7 +54,8 @@ class Fighter:Body{
     public int PoisonRank{get{return rank[14]+(hero==3?1:0);}}
     public double CastPower{get{return strongCast?1+Balance.CastPower:1;}}
     public double ExtraTime{get{return longCast?Balance.ExtraTime:0;}}
-    public double CastCooldown{get{return Balance.Cooldown[hero]*(quickCast?1-Balance.CastReduction:1)*(1-Balance.FocusRank*rank[Balance.Focus]);}}
+    public double CastCooldown{get{return Balance.Cooldown[hero]*(quickCast?1-Balance.CastReduction:1)*(1-Balance.FocusRank*rank[Balance.Focus])
+        *(marks.Contains(Mark.Exhausted)?1+Balance.Exhaustion:1);}}
     public double cooldown,active,running;
     public int directHits;
     public bool Protected{get{return hero==2&&active>0;}}
@@ -68,10 +69,12 @@ class Fighter:Body{
         active=running=boost=0;directHits=0;
     }
     public int Need{get{return Balance.Need(level);}}
-    public double Speed{get{return Balance.Speed[hero]+rank[1]*Balance.SpeedRank;}}
+    public double Speed{get{return (Balance.Speed[hero]+rank[1]*Balance.SpeedRank)
+        *(marks.Contains(Mark.Slow)?1-Balance.SlowMark:1)*(haste>0?1+Balance.HasteBonus:1);}}
     public double Delay{get{return Balance.Interval[hero]/(1+Balance.RateRank*rank[2])/(Running?1+Balance.RunRate:1);}}
     public double Cool{get{return Math.Max(Balance.DashMinimum,Balance.DashCooldown-Balance.DashRank*rank[7]);}}
     public void Reset(){
+        ResetInventory(false);
         evolutions.Clear();nextRecipe=0;
         offer=0;rerolled=canReroll=quickCast=strongCast=longCast=false;
         damageDone=damageTaken=arenaHP=lastPick=choiceIntervals=0;deaths=huntPicks=0;
@@ -113,6 +116,7 @@ partial class Game{
         if(phase==0)party.Remove(p);
         shots.RemoveAll(b=>b.owner==p);
         effects.RemoveAll(e=>e.owner==p);
+        lures.RemoveAll(l=>l.owner==p);
         foreach(var m in mobs)m.Forget(p);
         foreach(var other in party)other.Forget(p);
         p.ClearCombat();
@@ -120,7 +124,7 @@ partial class Game{
         else if(Battle&&party.Count(f=>!f.away)==1)Finish();
     }
     void Reset(){
-        timedOut=false;phase=0;winner=0;spawn=time=elapsed=zone=0;mobs.Clear();shots.Clear();gems.Clear();arcs.Clear();children.Clear();effects.Clear();
+        timedOut=false;phase=0;winner=0;spawn=time=elapsed=zone=0;mobs.Clear();shots.Clear();gems.Clear();arcs.Clear();children.Clear();effects.Clear();drops.Clear();lures.Clear();
         party.RemoveAll(p=>p.away||p.bot);
         foreach(var p in party){p.Reset();p.x=p.y=0;}
     }
@@ -151,6 +155,7 @@ partial class Game{
             return;
         }
         if(!Battle||p.away||p.hp<=0)return;
+        if(cmd.op=="use"||cmd.op=="swap"){ItemCommand(p,cmd);return;}
         if(cmd.op=="ability"&&(phase==2||phase==4)){
             Cast(p);
             if(p.hero==0&&p.cooldown<=0&&p.frozen<=0&&p.boost<=0)peer.notice="Нет цели в радиусе атаки";
@@ -249,7 +254,7 @@ partial class Game{
         else {
             double oldCooldown=p.CastCooldown;
             p.rank[k]++;
-            if(k==4)p.max+=Balance.HealthRank;
+            if(k==4)p.RefreshMax();
             if(k==Balance.Focus)p.cooldown*=p.CastCooldown/oldCooldown;
             if(k==Balance.Barrier)p.shield+=Balance.BarrierRank;
             if(p.rank[k]==Balance.RecipeRank){
@@ -281,6 +286,7 @@ partial class Game{
     void Hit(Fighter f,Body target,double damage,bool pure=false){
         if(target.hp<=0||(!pure&&target.guard>0))return;
         if(f!=null&&(f.away||target==f||phase!=4&&target is Fighter))return;
+        if(f!=null&&!pure&&f.marks.Contains(Mark.Weak))damage*=1-Balance.Weakness;
         if(!pure&&target is Fighter){
             var player=(Fighter)target;
             double reduction=Balance.ArmorRank*player.rank[10];
@@ -313,12 +319,14 @@ partial class Game{
                 double a=2.094*i;
                 gems.Add(new Gem(){id=++serial,x=Clamp(m.x+28*Math.Cos(a),-Edge,Edge),y=Clamp(m.y+28*Math.Sin(a),-Edge,Edge),value=-25});
             }
+            DropItem(m);
             if(m.type==6)for(int j=-1;j<=1;j+=2)children.Add(NewMob(7,Clamp(m.x+j*14,-Edge,Edge),m.y));
         }else{
             if(f!=null)f.frags++;
             var dead=(Fighter)target;
             dead.ClearCombat();
-            dead.deaths++;
+            dead.deaths++;dead.haste=0;
+            if(phase==2)DeathMark(dead);
             ((Fighter)target).respawn=2;
         }
     }
@@ -379,11 +387,15 @@ partial class Game{
         Body target=Nearest(f,duel?1180:490);
         double range=target==null?double.MaxValue:f.Dist(target);
         double a=Math.Atan2(-f.y,-f.x);
+        BotItems(f,range);
         bool inCircle=!duel||f.Radius<zone*.76;
         if(!duel){
             Gem loot=gems.Where(g=>g.value>0||f.hp<f.max)
                 .OrderBy(g=>f.Dist(g)*(g.value<0?.35:1)).FirstOrDefault();
+            Drop supply=drops.Where(d=>WantsDrop(f,d)&&f.Dist(d)<210)
+                .OrderBy(d=>f.Dist(d)).FirstOrDefault();
             if(range<74)a=f.Angle(target)+2.5;
+            else if(supply!=null)a=f.Angle(supply);
             else if(loot!=null)a=f.Angle(loot);
             else a+=1;
         }else if(target!=null&&inCircle){
@@ -449,16 +461,26 @@ partial class Game{
         }
     }
     void MobAI(Mob m,double dt){
-        Fighter t=null;double d=9999;
-        foreach(var p in party)if(Visible(p)&&m.Dist(p)<d){t=p;d=m.Dist(p);}
-        if(t==null)return;
-        if(m.type!=8&&d>1250){m.hp=0;return;}
-        double a=m.Angle(t),v=m.speed*(m.frost>0?Balance.MobSlow:1);
+        Fighter t=null;
+        double d=double.MaxValue,priority=double.MaxValue;
+        foreach(var p in party){
+            if(!Visible(p))continue;
+            double dist=m.Dist(p);
+            double perceived=dist/(p.marks.Contains(Mark.Darkness)?1+Balance.Attraction:1);
+            if(perceived<priority){priority=perceived;t=p;d=dist;}
+        }
+        Lure lure=Attraction(m);
+        if(lure==null&&t==null)return;
+        if(lure==null&&m.type!=8&&priority>1250){m.hp=0;return;}
+        double a=m.Angle(lure!=null?(Body)lure:t),v=m.speed*(m.frost>0?Balance.MobSlow:1);
         m.skill-=dt;m.cd-=dt;
-        if(m.type==3)a+=.98*Math.Sin(elapsed*6+m.id);
-        if(m.type==8||m.type==4){
+        if(lure!=null){
+            if(m.Dist(lure)<8)v=0;
+            if(m.type==5)m.skill=1;
+        }else if(m.type==3)a+=.98*Math.Sin(elapsed*6+m.id);
+        else if(m.type==8||m.type==4){
             bool boss=m.type==8;
-            if(boss&&d>610){
+            if(boss&&priority>610){
                 double home=Math.Atan2(m.homeY-m.y,m.homeX-m.x);
                 m.vx=Math.Abs(m.homeX-m.x)>2?Math.Cos(home)*v:0;m.vy=Math.Abs(m.homeY-m.y)>2?Math.Sin(home)*v:0;m.Step(dt);return;
             }
@@ -481,7 +503,7 @@ partial class Game{
             double sep=m.Dist(other);if(sep<24&&sep>.1){m.vx+=(m.x-other.x)*(24-sep)*5/sep;m.vy+=(m.y-other.y)*(24-sep)*5/sep;}
         }
         m.Step(dt);m.x=Clamp(m.x,-Edge,Edge);m.y=Clamp(m.y,-Edge,Edge);
-        if(d<(m.type==8?40:m.type==7?20:27)&&m.cd<=0&&t.guard<=0){
+        if(t!=null&&d<(m.type==8?40:m.type==7?20:27)&&m.cd<=0&&t.guard<=0){
             Contact(m,t,Balance.Contact[m.type]);
             m.cd=.85;t.guard=.38;
         }
@@ -591,6 +613,7 @@ partial class Game{
         shots.RemoveAll(b=>b.life<=0);
     }
     void Loot(double dt){
+        CollectDrops();
         foreach(var g in gems){
             Fighter best=null;double d=double.MaxValue;
             foreach(var p in party){
@@ -600,7 +623,7 @@ partial class Game{
             }
             if(best==null)continue;
             if(d<22){
-                if(g.value<0)best.hp=Math.Min(best.max,best.hp-g.value);
+                if(g.value<0)best.Heal(-g.value);
                 else{
                     best.xp+=g.value;
                     while(best.xp>=best.Need){best.xp-=best.Need;best.level++;Cards(best);}
@@ -632,7 +655,7 @@ partial class Game{
             players=party.Select(p=>new {
                 p.id,p.hero,p.bot,p.away,p.level,p.kills,p.frags,p.deaths,
                 p.arenaHP,p.hp,p.max,p.rank,p.damageDone,p.damageTaken,
-                p.rerolled,p.quickCast,p.strongCast,p.longCast,p.evolutions,
+                p.rerolled,p.quickCast,p.strongCast,p.longCast,p.evolutions,p.marks,p.itemsUsed,p.cleansed,
                 meanPickSeconds=p.huntPicks>1?(double?)(p.choiceIntervals/(p.huntPicks-1)):null
             }).ToArray()
         };
@@ -660,8 +683,8 @@ partial class Game{
             // Resolve pending hunt respawns before taking the arena snapshot.
             foreach(var p in party)if(!p.away&&p.hp<=0)p.hp=Math.Ceiling(p.max*.35);
             phase=3;time=test?.5:Balance.Preparation;zone=Arena;elapsed=0;Position(395);
-            foreach(var p in party)p.arenaHP=p.hp;
-            mobs.Clear();gems.Clear();shots.Clear();children.Clear();effects.Clear();arcs.Clear();return;
+            foreach(var p in party){p.ResetInventory(true);p.arenaHP=p.hp;}
+            mobs.Clear();gems.Clear();shots.Clear();children.Clear();effects.Clear();arcs.Clear();drops.Clear();lures.Clear();return;
         }
         if(phase==3){
             if(time<=0){
@@ -680,6 +703,8 @@ partial class Game{
             zone=Arena-(Arena-25)*progress;
             if(time<=0||party.Count(p=>p.hp>0)<=1){Finish();return;}
         }else{
+            foreach(var l in lures)l.time-=dt;
+            lures.RemoveAll(l=>l.time<=1e-8);
             spawn-=dt;
             if(spawn<=0){
                 int players=party.Count(p=>!p.away);
@@ -693,6 +718,7 @@ partial class Game{
                 if(!duel&&(f.respawn-=dt)<=1e-8){f.hp=Math.Ceiling(f.max*.35);f.x=f.y=0;f.guard=2;f.ClearCombat();f.shield=f.ShieldMax;}
                 continue;
             }
+            f.itemWait=Countdown(f.itemWait,dt);f.haste=Countdown(f.haste,dt);
             f.revengeTime=Countdown(f.revengeTime,dt);
             if(f.shieldTime>0){
                 f.shieldTime=Countdown(f.shieldTime,dt);
@@ -740,6 +766,7 @@ partial class Game{
             .Append(",\"timedOut\":").Append(timedOut?1:0)
             .Append(",\"recipes\":").Append(Balance.RecipeJson)
             .Append(",\"caps\":[").Append(string.Join(",",Balance.Caps)).Append("]");
+        ItemState(sb);
         if(phase==5)sb.Append(",\"places\":[").Append(string.Join(",",places)).Append("]");
         sb.Append(",\"phase\":").Append(phase).Append(",\"t\":").Append((int)(time*1000)).Append(",\"elapsed\":").Append((int)(elapsed*1000)).Append(",\"zone\":").Append((int)zone).Append(",\"host\":").Append(Host).Append(",\"round\":").Append(round).Append(",\"win\":").Append(winner).Append(",\"duration\":").Append(duration).Append(",\"arenaTime\":").Append(arenaTime).Append(",\"edge\":").Append(Edge).Append(",\"arenaRadius\":").Append(Arena).Append(",\"p\":[");
         foreach(var p in party){
@@ -752,7 +779,12 @@ partial class Game{
                 .Append(',').Append((p.quickCast?1:0)|(p.strongCast?2:0)|(p.longCast?4:0))
                 .Append(',').Append((int)Math.Round(10000*p.hp/p.max))
                 .Append(",[").Append(string.Join(",",p.evolutions)).Append("],")
-                .Append((int)Math.Ceiling(p.shield)).Append(',').Append((int)Math.Ceiling(p.shieldTime)).Append("],");
+                .Append((int)Math.Ceiling(p.shield)).Append(',').Append((int)Math.Ceiling(p.shieldTime))
+                .Append(",[").Append(string.Join(",",p.marks.Select(m=>(int)m))).Append("],")
+                .Append(p.deaths).Append(",[").Append((int)p.slots[0]).Append(',').Append(p.charges[0])
+                .Append(',').Append((int)p.slots[1]).Append(',').Append(p.charges[1]).Append("],")
+                .Append(p.inventoryVersion).Append(',').Append((int)Math.Ceiling(p.itemWait*1000))
+                .Append(',').Append((int)Math.Ceiling(p.haste*1000)).Append("],");
         }
         Trim(sb);sb.Append("],\"m\":[");
         foreach(var m in mobs)sb.Append('[').Append(m.id).Append(',').Append((int)m.x).Append(',').Append((int)m.y).Append(',').Append(m.type).Append(',').Append(m.flash>0?1:0).Append(',').Append((int)(m.hp/m.max*100)).Append(',').Append(m.StatusFlags|(m.type==5&&m.skill<=.65?16:0)).Append(',').Append((int)(m.dir*100)).Append("],");

@@ -46,6 +46,10 @@ static class Balance {
     public const double CastReduction=.10, CastPower=.20, ExtraDefense=.05, ExtraSpeed=.15;
     public const double ExtraTime=.5, ExtraRadius=.2;
     public const int Preparation=7;
+    public const int MarkLimit=2, MaxCharges=2, DropLimit=64, PotionHP=25;
+    public const int PickupRange=48, SwapRange=90, LureRange=340;
+    public const double Fragility=.10, Weakness=.10, SlowMark=.08, HealingLoss=.15, Exhaustion=.15, Attraction=.35;
+    public const double ItemChance=.14, ItemCooldown=1.5, HasteTime=5, HasteBonus=.30, LureTime=5;
     public static readonly int[] Cooldown = {14,18,20,16,20,18};
     public const double DashTime=.165, DashSpeed=735, DashGuard=.32;
     public const double RunTime=2, RunRate=.15, FanDamage=23, FanArena=4;

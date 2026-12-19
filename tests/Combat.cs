@@ -392,7 +392,149 @@ partial class Game {
         Leave(peers[0]);
         Check(effects.Count==0,"remove disconnected phantoms");
     }
+    Drop Supply(Item item,double x=0){
+        var d=new Drop{id=++serial,item=item,x=x};
+        drops.Add(d);return d;
+    }
+    void Inventory(){
+        var f=Add(0);var other=Add(1);other.x=400;
+        phase=2;time=60;spawn=60;
+        Check(f.charges.Sum()==0&&f.slots.All(k=>k==Item.Empty),"empty at start");
+        Supply(Item.Health);Supply(Item.Health);Supply(Item.Health);CollectDrops();
+        Check(f.charges[0]==2&&f.slots[1]==Item.Empty&&drops.Count==1,"one stack of two");
+        Supply(Item.Speed);CollectDrops();
+        var use=new Command{op="use",slot=1,version=f.inventoryVersion};
+        Input(peers[0],use);
+        Check(f.charges[0]==2&&f.itemWait==0,"full health preserves potion");
+        f.hp=30;
+        Input(peers[0],use);Input(peers[0],use);
+        Close(f.hp,55,"atomic potion");
+        Input(peers[0],new Command{op="use",slot=2,version=f.inventoryVersion});
+        Check(f.haste==0&&f.charges[1]==1,"shared cooldown");
+        drops.Clear();Tick(61);
+        Input(peers[0],use);
+        Check(f.hp==55&&f.charges[0]==1,"reject replay after cooldown");
+        f.hp=f.max-1;
+        Input(peers[0],new Command{op="use",slot=1,version=f.inventoryVersion});
+        Check(f.hp==f.max&&f.slots[0]==Item.Empty,"healing capped");
+        Supply(Item.Scroll);CollectDrops();
+        var lure=Supply(Item.Bait,180);
+        var swap=new Command{op="swap",slot=1,version=f.inventoryVersion,drop=lure.id};
+        Input(peers[0],swap);
+        Check(drops.Count==1,"distant swap rejected");
+        lure.x=0;CollectDrops();
+        Check(drops.Count==1,"full inventory leaves loot");
+        Input(peers[0],swap);Input(peers[0],swap);
+        Check(f.slots[0]==Item.Bait&&f.charges[0]==1&&drops.Count==0,"atomic swap");
+        f.itemWait=0;UseItem(f,0);
+        Supply(Item.Health);CollectDrops();
+        Check(lures.Count==1,"deploy bait");
+        time=.01;Tick(1);
+        Check(phase==3&&f.slots[0]==Item.Empty&&f.slots[1]==Item.Speed&&lures.Count==0,"arena filter");
+        UseItem(f,1);
+        Check(f.haste==0,"no use during countdown");
+        time=.01;Tick(1);UseItem(f,1);
+        Close(f.Speed,Balance.Speed[0]*1.3,"speed in arena");
+        Check(f.charges.Sum()==0,"last charge");
+        f.hp=30;f.itemWait=0;f.slots[0]=Item.Health;f.charges[0]=1;
+        UseItem(f,0);
+        Check(f.hp==30&&f.charges[0]==1,"no arena healing");
+        Reset();
+        Check(f.charges.Sum()==0&&f.haste==0&&f.itemsUsed==0,"new round");
+    }
+    void Curses(){
+        var f=Add(0);var other=Add(1);
+        phase=2;time=60;spawn=60;
+        f.marks.Add(Mark.Fragile);f.hp=40;f.RefreshMax();
+        Check(f.hp==40&&f.max==99,"fragility never heals");
+        Pick(f,4);
+        Check(f.max==117&&f.hp==40,"health rank while cursed");
+        Supply(Item.Scroll);Supply(Item.Scroll);CollectDrops();
+        UseItem(f,0);
+        Check(f.max==130&&f.hp==40&&f.marks.Count==0,"cleanse without healing");
+        f.itemWait=0;UseItem(f,0);
+        Check(f.charges[0]==1&&f.itemWait==0,"no waste without curses");
+        f.marks.Add(Mark.Exhausted);f.marks.Add(Mark.Bleed);
+        f.cooldown=f.CastCooldown/2;
+        Close(f.cooldown,8.05,"exhaustion");
+        UseItem(f,0);
+        Close(f.cooldown,7,"cleanse keeps cooldown progress");
+        Check(f.marks.SequenceEqual(new[]{Mark.Bleed}),"remove oldest only");
+        gems.Add(new Gem{value=-25});Loot(.025);
+        Close(f.hp,61.25,"reduced heart");
+        Supply(Item.Health);CollectDrops();f.itemWait=0;UseItem(f,0);
+        Close(f.hp,82.5,"reduced potion");
+        f.marks.Clear();f.marks.Add(Mark.Slow);f.marks.Add(Mark.Weak);
+        Close(f.Speed,Balance.Speed[0]*.92,"slower movement");
+        var mob=NewMob(8,10,0);Hit(f,mob,10);
+        Close(mob.max-mob.hp,9,"reduced outgoing damage");
+        for(int i=0;i<8;i++){
+            Mark last=f.marks.Last();
+            f.guard=0;Hit(null,f,500);
+            Check(f.marks.Count==2&&f.marks.Distinct().Count()==2&&f.marks.First()==last,"rotate marks");
+            Tick(80);
+            Check(f.hp==Math.Ceiling(f.max*.35)&&f.guard>0,"cursed respawn");
+        }
+        f.guard=0;Hit(null,f,500);
+        var saved=f.marks.ToArray();
+        time=.01;Tick(1);
+        Check(f.hp==Math.Ceiling(f.max*.35)&&f.marks.SequenceEqual(saved),"death at hunt end");
+        time=.01;Tick(1);Hit(null,f,500,true);
+        Check(f.marks.SequenceEqual(saved)&&f.hp==0&&other.hp>0,"no arena curse or revive");
+        Reset();
+        Check(f.marks.Count==0&&f.max==Balance.HP[0],"clear all marks");
+    }
+    void Bait(){
+        var f=Add(0);var other=Add(1);
+        phase=2;time=60;spawn=30;
+        f.x=-100;other.x=120;
+        var mob=NewMob(0,0,0);
+        other.marks.Add(Mark.Darkness);
+        MobAI(mob,.025);
+        Check(mob.vx>0,"darkness attracts from farther away");
+        Supply(Item.Bait,-100);CollectDrops();UseItem(f,0);
+        MobAI(mob,.025);
+        Check(mob.vx<0&&f.hp==f.max&&other.hp==other.max,"lure only targets mobs");
+        var guardian=NewMob(8,0,0);
+        MobAI(guardian,.025);
+        Check(guardian.vx>0,"guardian ignores bait");
+        Tick(200);
+        Check(lures.Count==0,"bait expires");
+        Hit(f,guardian,9999);
+        Check(drops.Count==1&&gems.Count==4,"guardian supplies plus normal loot");
+        Supply(Item.Bait,-100);CollectDrops();UseItem(f,0);
+        Leave(peers[0]);
+        Check(lures.Count==0,"disconnect cleanup");
+        Reset();
+        Check(drops.Count==0,"reset clears floor");
+    }
+    void ItemCompetition(){
+        var f=Add(0);var other=Add(1);
+        phase=2;time=60;spawn=30;
+        f.x=20;other.x=5;
+        Supply(Item.Speed);CollectDrops();
+        Check(other.charges[0]==1&&f.charges[0]==0&&drops.Count==0,"nearest eligible player only");
+        other.frozen=.5;
+        var cmd=new Command{op="use",slot=1,version=other.inventoryVersion};
+        Input(peers[1],cmd);
+        Check(other.charges[0]==1&&other.itemWait==0,"frozen player keeps charge");
+        Hit(null,other,500);
+        Tick(80);Input(peers[1],cmd);
+        Check(other.charges[0]==1&&other.haste==0,"pre-death use packet expires");
+        other.x=400;
+        Supply(Item.Bait);Supply(Item.Speed);CollectDrops();
+        f.marks.Add(Mark.Slow);
+        Supply(Item.Scroll);
+        BotItems(f,200);
+        Check(f.cleansed==1&&f.slots.Contains(Item.Speed)&&drops.Count==0,"bot swaps for scroll");
+        for(int i=0;i<Balance.DropLimit+5;i++)DropItem(NewMob(8,0,0));
+        Check(drops.Count==Balance.DropLimit,"ground loot cap");
+    }
     public static void Main(){
+        new Game().ItemCompetition();
+        new Game().Inventory();
+        new Game().Curses();
+        new Game().Bait();
         new Game().RecipeChoices();
         new Game().Defenses();
         new Game().Projectiles();

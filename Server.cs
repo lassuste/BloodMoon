@@ -59,6 +59,7 @@ class Command {
     public string op{get;set;} public string name{get;set;} public int hero{get;set;}
     public double x{get;set;} public double y{get;set;} public int choice{get;set;}
     public int level{get;set;} public int time{get;set;}
+    public int slot{get;set;} public int version{get;set;} public int drop{get;set;}
     public int offer{get;set;} public int rule{get;set;}
 }
 class Server {

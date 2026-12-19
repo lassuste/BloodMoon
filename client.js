@@ -146,7 +146,8 @@ const actions={
  up:['Вверх','KeyW','ArrowUp'],left:['Влево','KeyA','ArrowLeft'],
  down:['Вниз','KeyS','ArrowDown'],right:['Вправо','KeyD','ArrowRight'],
  dash:['Рывок','Space'],ability:['Способность','KeyQ'],map:['Карта','KeyM'],
- first:['Карточка 1','Digit1'],second:['Карточка 2','Digit2'],third:['Карточка 3','Digit3']
+ first:['Карточка 1','Digit3'],second:['Карточка 2','Digit4'],third:['Карточка 3','Digit5'],
+ item1:['Предмет 1','Digit1'],item2:['Предмет 2','Digit2']
 };
 const defaults=Object.fromEntries(Object.entries(actions).map(([id,row])=>[id,row.slice(1)]));
 const pickIds=['first','second','third'];
@@ -156,11 +157,145 @@ const keyName=code=>keyNames[code]||code.replace(/^(Key|Digit)/,'').replace('Num
 function storedBindings(){
  try{
   const saved=JSON.parse(localStorage.getItem('bloodmoon.keys'));
+  // Keep custom keys on upgrade. Only migrate the original 1/2/3 card defaults.
+  if(saved&&!saved.item1&&!saved.item2){
+   const oldCards=pickIds.every((id,i)=>saved[id]?.[0]==='Digit'+(i+1));
+   if(oldCards)pickIds.forEach(id=>delete saved[id]);
+   const taken=new Set(Object.values(saved).flat());
+   const free=['Digit','Numpad'].flatMap(prefix=>Array.from('1234567890',v=>prefix+v));
+   for(const id of ['item1','item2',...(oldCards?pickIds:[])]){
+    const code=[defaults[id][0],...free].find(v=>!taken.has(v));
+    saved[id]=[code];taken.add(code)
+   }
+  }
   const all=Object.values(saved).flat();
   if(Object.keys(saved).length===Object.keys(defaults).length&&Object.keys(defaults).every(id=>Array.isArray(saved[id])&&saved[id].length===defaults[id].length)
    &&all.every(validKey)&&new Set(all).size===all.length)return saved;
  }catch{}
  return defaults
+}
+// Fields 32–37 are marks, deaths, slot pairs [type, charges], version, cooldown and haste (ms).
+const itemIds=['item1','item2'];
+const supplies=[
+ ['Пусто','Подберите предмет','#baa1a0'],
+ ['Зелье здоровья','До +25 HP','#ff667f'],
+ ['Зелье скорости','+30% скорости на 5 с','#63f7df'],
+ ['Кровавая приманка','Манит монстров 5 с','#ffa45c'],
+ ['Свиток очищения','Снимает старейшую метку','#d4a0ff']
+];
+const curses=[
+ ['Хрупкость','−10% макс. HP','heart'],
+ ['Слабость','−10% урона','swords'],
+ ['Оцепенение','−8% скорости','dash'],
+ ['Кровоточивость','−15% лечения','venom'],
+ ['Истощение','+15% КД умения','focus'],
+ ['Притяжение тьмы','+35% заметности','cross']
+];
+function itemArt(type){
+ const pic=surface(16,16),c=pic.getContext('2d'),tint=supplies[type][2];
+ function box(x,y,w,h,color){c.fillStyle=color;c.fillRect(x,y,w,h)}
+ const gold='#e8a05a',white='#fff7d1',shade='#23152d';
+ if(type===4){
+  box(4,2,9,12,shade);box(5,2,7,11,white);box(2,1,11,3,gold);box(3,2,9,1,white);
+  box(4,12,10,3,gold);box(5,12,8,1,white);box(4,6,9,4,'#79298d');
+  box(7,5,3,6,tint);box(8,7,1,2,white)
+ }else if(type===3){
+  box(2,6,12,6,'#90383c');box(4,4,8,10,'#b42d40');box(4,5,7,6,'#f75143');
+  box(10,2,3,5,white);box(9,1,6,2,white);box(3,5,3,2,tint);box(5,4,2,2,white);
+  box(6,7,2,2,shade);box(9,9,2,2,shade);box(5,11,2,2,shade)
+ }else{
+  box(5,1,6,2,gold);box(4,3,8,2,white);box(5,5,6,3,'#cfbaca');
+  box(3,7,10,7,'#cfbaca');box(2,9,12,4,white);box(4,14,8,1,white);
+  box(4,8,8,6,tint);box(3,9,10,3,tint);box(5,8,2,2,white);box(5,6,2,1,white);
+  if(type===1){box(8,9,1,4,shade);box(7,10,3,1,shade)}
+  else{box(9,8,2,2,shade);box(8,10,2,1,shade);box(7,11,2,2,shade)}
+ }
+ return pic
+}
+const suppliesArt=supplies.map((_,i)=>i?itemArt(i):null);
+const itemRule=k=>!k?'':k===2?'Охота и арена':'Только охота';
+function itemTitle(k){return [supplies[k][0],supplies[k][1],itemRule(k)].filter(Boolean).join(' · ')}
+function useSlot(slot){
+ if(!me||bigMap||!$('veil').hidden||!me[34][slot*2])return;
+ send('use',{slot:slot+1,version:me[35]})
+}
+function inventory(s){
+ const visible=!!me&&s.phase>=2&&s.phase<=4;
+ $('inventory').hidden=!visible;
+ if(!visible){$('replace').hidden=true;return}
+ const [left,,right]=me[34],version=me[35];
+ const old=prev?.p.find(f=>f[0]===me[0]);
+ if(old&&old[35]!==version){
+  const gained=[0,2].filter(i=>me[34][i]&&(old[34][i]!==me[34][i]||old[34][i+1]<me[34][i+1]));
+  if(gained.length){toast(gained.map(i=>itemTitle(me[34][i])).join('  ·  '));tone(530,840,.13)}
+  if(old[32].length>me[32].length)toast('Снята метка «'+curses[old[32][0]][0]+'»')
+ }
+ itemIds.forEach((id,i)=>{
+  const button=$(id),k=me[34][2*i],n=me[34][2*i+1],key=keyFor(id);
+  const wait=k&&me[36]>0?(Math.ceil(me[36]/100)/10).toFixed(1):'';
+  const disabled=!k||!!wait||me[5]<=0||!!(me[19]&8)||s.phase===3||
+   (k===1&&me[28]===10000)||(k===2&&!!me[37])||(k===4&&!me[32].length);
+  const tag=[k,n,key,disabled].join('/');
+  if(button.dataset.tag===tag){
+   const timer=button.querySelector('span');
+   if(timer.textContent!==wait)timer.textContent=wait;
+   return
+  }
+  button.dataset.tag=tag;button.disabled=disabled;
+  button.title=itemTitle(k);button.setAttribute('aria-label',button.title+' × '+n);
+  button.style.setProperty('--tint',supplies[k][2]);
+  button.innerHTML='<kbd>'+key+'</kbd><strong>'+(k?'×'+n:'')+'</strong><span>'+wait+'</span><small>'+
+   (!k?'Пусто':k===2?'Арена ✓':'Охота')+'</small>';
+  if(k)button.prepend(itemArt(k));
+  button.onclick=()=>useSlot(i)
+ });
+ let near=null,range=s.swapRange;
+ if(left&&right&&me[5]>0&&s.phase===2){
+  for(const d of s.drops){
+   if(d[3]===left||d[3]===right)continue;
+   const distance=Math.hypot(me[3]-d[1],me[4]-d[2]);
+   if(distance<range){near=d;range=distance}
+  }
+ }
+ const panel=$('replace');
+ panel.hidden=!near;
+ if(!near)return;
+ const tag=near[0]+'/'+version;
+ if(panel.dataset.tag===tag)return;
+ panel.dataset.tag=tag;
+ const k=near[3];
+ panel.innerHTML='<b>'+supplies[k][0]+'</b><small>'+supplies[k][1]+' · '+itemRule(k)+'</small><div></div>';
+ panel.querySelector('b').prepend(itemArt(k));
+ [left,right].forEach((current,i)=>{
+  const b=document.createElement('button');
+  b.append(itemArt(current),'Заменить '+(i+1));
+  b.title='Потерять '+supplies[current][0].toLowerCase()+' × '+me[34][2*i+1];
+  b.onclick=()=>send('swap',{slot:i+1,version,drop:near[0]});
+  panel.lastChild.append(b)
+ })
+}
+function drawSupplies(s,t){
+ for(const [,x,y,ms] of s.lures){
+  disk(x,y,s.lureRange,'#ff55300b');
+  disk(x,y,s.lureRange,'#ff854b5c',2);
+  disk(x,y,18+(t*60)%80,'#ff895da8',2);
+  shine(x,y,48,'#ff5e3daf');g.drawImage(suppliesArt[3],x-19,y-22,38,38);
+  label(Math.ceil(ms/1000)+' с',x,y+28,'#ffd3a6',15)
+ }
+ for(const [id,x,y,k] of s.drops){
+  const tint=supplies[k][2],h=y+Math.sin(t*4+id)*3;
+  shine(x,h,30,tint+'77');disk(x,h,17,'#150c1add');disk(x,h,17,tint,1.5);
+  g.drawImage(suppliesArt[k],Math.round(x)-16,Math.round(h)-16,32,32)
+ }
+}
+function drawCurses(x,y){
+ me[32].forEach((id,i)=>{
+  const [,effect,graphic]=curses[id],top=y+i*21;
+  rect(x,top,135,20,'#320f21ee');
+  g.save();g.translate(x+2,top+2);g.scale(.67,.67);g.lineWidth=2;g.strokeStyle='#ff8498';g.stroke(icons[graphic]);g.restore();
+  label(effect,x+22,top+14,'#ffacb7',11,'left')
+ });
+ if(me[37])label('Скорость +30% · '+Math.ceil(me[37]/1000)+' с',x,y+me[32].length*21+14,'#71ffe6',12,'left')
 }
 let bindings=storedBindings(),listening=null;
 const keyFor=id=>keyName(bindings[id][0]);
@@ -212,6 +347,7 @@ function choose(i){
   icon('dash')+'<div><b>'+kit.dash+'</b> · '+kit.move+'</div>';
  $('kit').firstElementChild.nextElementSibling.title=kit.ability;
  $('mapKey').textContent=keyFor('map');$('walkKeys').textContent=walkKeys();
+ $('itemKeys').textContent=itemIds.map(keyFor).join(' и ');
  $('pickKeys').textContent=pickIds.map(keyFor).join(', ');
  $('dashKey').textContent=keyFor('dash');$('abilityKey').textContent=kit.name+' ('+keyFor('ability')+')';
  $('abilityHelp').textContent=kit.ability
@@ -269,6 +405,7 @@ function connect(){
   const count='Ур. '+(me[16]+2)+' · Осталось '+me[25];
   if($('pending').textContent!==count)$('pending').textContent=count
  }
+ inventory(s);
  if(lastCards!=key){lastCards=key;showPicks(list)}
  };
 }
@@ -376,6 +513,7 @@ addEventListener('keydown',e=>{
  keys[e.code]=true;
  if(id==='map')bigMap=!bigMap;
  else if(id==='ability')send('ability');
+ else if(itemIds.includes(id))useSlot(itemIds.indexOf(id));
  else if(pickIds.includes(id))pick(pickIds.indexOf(id));
  else move(id==='dash')
 });
@@ -599,6 +737,7 @@ function world(s,dt,now){
  shine(x,y-20,55+Math.sin(i+now/150)*7,'#ff5b297a');rect(x-5,y-24,10,10,'#f64025');rect(x-3,y-30+blink*4,5,15-blink*4,'#ff9136');rect(x-2,y-20,4,6,'#ffed86')
  }
  for(const effect of s.fx)groundEffect(effect,t,duel);
+ drawSupplies(s,t);
  for(let m of s.g){
  let x=mix(m,1),y=mix(m,2)+Math.sin(t*5+m[0])*2,k=m[3]==5?'#fab8ff':'#55f9de';
  if(Math.abs(x-cx)*scale>W/2+40||Math.abs(y-cy)*scale>H/2+40)continue;
@@ -638,6 +777,7 @@ function world(s,dt,now){
  let x=mix(f,3),y=mix(f,4),mine=f==me,k=mine?'#6ef5c2':duel?'#ff5362':'#84c4ff',a=old.get(f[0]);
  if(mine||f[12]==2)shine(x,y,48,k+'35');
  if(f[12]==3||f[12]==2)disk(x,y-8,30,k+'bb',2);
+ if(f[37]>0)for(let j=0;j<4;j++)rect(x-25+(j*13+now*.06)%44,y+6-j*4,8,3,'#77f9df');
  if(f[30]>0){
   disk(x,y-17,33,'#67d9ff1a');disk(x,y-17,33,'#82eaffaa',2);
   bar(x-26,y-46,52,3,f[30]/(8*f[14][21]),'#6bdfff')
@@ -695,10 +835,40 @@ function heart(x,y,size){
  rect(-3,-2,2,1,'#fff6d8');g.restore()
 }
 const regions=['Лунная роща','Пустошь теней','Ледяной склеп','Пепельный храм'];
+function roster(s,x,y,width){
+ const row=23,headings=['Герой','Ур.','HP','Смерти','Убито','Метки'];
+ const columns=[8,width-194,width-156,width-112,width-67,width-23];
+ function cell(value,i,line,color){
+  label(value,x+columns[i],y+line*row+16,color,11,i?'center':'left')
+ }
+ rect(x,y,width,(1+s.p.length)*row,'#130d1af5');
+ headings.forEach((v,i)=>cell(v,i,0,'#efbd76'));
+ s.p.forEach((p,index)=>{
+  const line=index+1,top=y+line*row;
+  if(p===me||index%2===0)rect(x,top,width,row,p===me?'#134039':'#241723');
+  const color=p===me?'#75f4cc':p[5]?'#ffead5':'#b1989e';
+  const limit=Math.floor((width-219)/8);
+  const name=p[1].length>limit?p[1].slice(0,limit-1)+'…':p[1];
+  [name,p[7],Math.round(p[28]/100)+'%',p[33],p[9]].forEach((v,i)=>cell(v,i,line,color));
+  if(!p[32].length)cell('—',5,line,'#a6939b');
+  p[32].forEach((id,j)=>{
+   g.save();g.translate(x+width-39+17*j,top+4);g.scale(.6,.6);
+   g.lineWidth=2;g.strokeStyle='#ff8498';g.stroke(icons[curses[id][2]]);g.restore()
+  })
+ })
+}
 function drawMap(s,duel,now){
  if(s.phase==5)return;
- let short=mobile||H<550,sz=bigMap?Math.floor(Math.min(W*.87,H*.65,575)):short?Math.min(96,Math.floor(W*.225),Math.floor(H*.19)):Math.min(175,Math.floor(H*.218));
- let x=bigMap?Math.round((W-sz)/2):W-sz-(short?11:21),y=bigMap?Math.round((H-sz)/2):(W<620?80:H<500?96:105);
+ const short=mobile||H<550,side=W>=530&&W>H;
+ const tableWidth=Math.min(W-20,side?Math.max(300,W*.35):W*.94,390);
+ const tableHeight=23*(s.p.length+1);
+ let sz=short?Math.min(96,Math.floor(W*.225),Math.floor(H*.19)):Math.min(175,Math.floor(H*.218));
+ let x=W-sz-(short?11:21),y=W<620?80:H<500?96:105;
+ if(bigMap){
+  sz=Math.floor(Math.min(575,side?W-tableWidth-42:W*.87,side?H-112:H-tableHeight-142));
+  x=Math.round((W-sz-(side?tableWidth+18:0))/2);
+  y=Math.round((H-sz-(side?0:tableHeight+20))/2)
+ }
  mini={x,y,size:sz};
  let mid=sz/2,bound=duel?s.arenaRadius+65:s.edge,k=mid/bound;
  if(bigMap)rect(0,0,W,H,'#0b0615ab');
@@ -716,6 +886,12 @@ function drawMap(s,duel,now){
  }
  for(let i=1;i<4;i++){rect(i*sz/4,0,1,sz,'#ffeaaa24');rect(0,i*sz/4,sz,1,'#ffeaaa24')}
  for(let a of s.g)if(a[3]>0)rect(mid+a[1]*k,mid+a[2]*k,bigMap?2:1,bigMap?2:1,'#75f5e592');
+ for(const [,dx,dy,type] of s.drops){
+  const u=mid+dx*k,v=mid+dy*k;
+  if(bigMap)g.drawImage(suppliesArt[type],u-7,v-7,14,14);
+  else rect(u-1,v-1,3,3,supplies[type][2])
+ }
+ for(const [,dx,dy] of s.lures)disk(mid+dx*k,mid+dy*k,s.lureRange*k,'#ff9348',1);
  for(let m of s.m)if(m[3]!=8)disk(mid+m[1]*k,mid+m[2]*k,bigMap?2:short?.85:1.35,'#f46b68');
  for(let a of s.g)if(a[3]<0)heart(mid+a[1]*k,mid+a[2]*k,bigMap?1.35:short?.6:.89);
  for(let m of s.m)if(m[3]==8){
@@ -738,9 +914,13 @@ function drawMap(s,duel,now){
  }
  g.restore();
  if(bigMap){
- label(duel?'АРЕНА':'ЗЕМЛИ ЛУНЫ',W/2,y-14,'#ffe9bf',20,'center',true);
- label(duel?'Зелёный — вы    ·    Красные — соперники':'◆ Стражи   ·   ♥ Здоровье   ·   ● Монстры',W/2,y+sz+23,'#ffd9a8',13);
- label('Коснитесь карты или нажмите '+keyFor('map'),W/2,y+sz+43,'#e1cdd3',12)
+ const tableX=side?x+sz+18:(W-tableWidth)/2;
+ const tableY=side?Math.max(55,(H-tableHeight)/2):y+sz+12;
+ roster(s,tableX,tableY,tableWidth);
+ label(duel?'АРЕНА':'ЗЕМЛИ ЛУНЫ',x+mid,y-14,'#ffe9bf',20,'center',true);
+ const bottom=side?Math.max(y+sz,tableY+tableHeight):tableY+tableHeight;
+ label(duel?'Зелёный — вы    ·    Красные — соперники':'◆ Стражи   ·   ♥ Здоровье   ·   ● Монстры',W/2,bottom+20,'#ffd9a8',13);
+ label('Коснитесь карты или нажмите '+keyFor('map'),W/2,bottom+39,'#e1cdd3',12)
  }else if(!short){
  let loc=duel?'Арена':Math.hypot(me[3],me[4])<680?'Перекрёсток':regions[(me[3]>0?1:0)+(me[4]>0?2:0)];
  label(loc,x+mid,y+sz+19,'#eacd9e',13,'center',true);
@@ -758,15 +938,18 @@ function hud(s,now){
   label(amount,pad,y+46,'#86eaff',12,'left')
  }
  let pos=0;
+ const perRow=Math.max(5,Math.min(11,Math.floor((W*(compact?.44:.37)-pad)/(compact?24:29))));
+ const startY=compact?75:me[14][21]?78:62;
  function badge(graphic,n,evolved){
  if(!n)return;
- let perRow=Math.max(5,Math.min(11,Math.floor((W*(compact?.44:.37)-pad)/(compact?24:29))));let px=pad+(pos%perRow)*(compact?24:29),py=(compact?75:me[14][21]?78:62)+Math.floor(pos/perRow)*25;pos++;
+ const px=pad+(pos%perRow)*(compact?24:29),py=startY+Math.floor(pos/perRow)*25;pos++;
  rect(px,py,compact?22:26,24,evolved?'#754325':'#1f1021d9');
  g.save();g.translate(px+2,py+2);g.scale(.67,.67);g.lineWidth=2;g.strokeStyle=evolved?'#fff5b7':'#edbd79';g.stroke(icons[graphic]);g.restore();
  if(!evolved)label(n,px+(compact?17:20),py+21,'#fff4d6',11)
  }
  me[29].forEach(id=>badge(evolutions[id][2],1,true));
  me[14].forEach((n,i)=>badge(perks[i][2],n,false));
+ drawCurses(pad,startY+Math.ceil(pos/perRow)*25+3);
  label(duel?'АРЕНА':'ОХОТА',W/2,y+2,'#fabe73',compact?12:16,'center',true);
  label(timeFmt(s.t),W/2,y+(compact?27:33),s.t<10000?'#ff6859':'#ffedd2',compact?23:31,'center',true);
  if(W>810)label('Убито  '+me[9]+'     '+(duel?'В живых  '+s.p.filter(f=>f[5]>0).length:'Опыт  '+me[8]+' / '+need),W-200,33,'#f9dfbe',14,'right');
@@ -776,13 +959,16 @@ function hud(s,now){
   let x=joy?.x??83,y=joy?.y??H-97;
   disk(x,y,49,'#130d1c66');disk(x,y,49,'#f9d1ab66',2);disk(x+(joy?.dx||0),y+(joy?.dy||0),19,'#ffdfb47d')
  }
+ if(s.phase===5)bigMap=false;
+ $('match').classList.toggle('expanded',bigMap);
  drawMap(s,duel,now);
+ if(bigMap)return;
  if(s.phase==1||s.phase==3||me[5]<=0&&s.phase!=5){
  let title=s.phase==1?'Охота начнётся через '+Math.ceil(s.t/1000):s.phase==3?'Арена через '+Math.ceil(s.t/1000):duel?'Вы выбыли':'Возрождение через '+me[18];
  let by=s.phase==1||s.phase==3?H*.44:H*.34;
  if(s.phase===3&&me[25]>0)by=Math.min(by,$('cards').getBoundingClientRect().top-54);
  rect(0,by-45,W,95,'#0c0715d9');label(title,W/2,by,'#ffd692',compact?22:34,'center',true);
- label(s.phase==1?'Собирайте кристаллы и выбирайте усиления':s.phase==3?(me[25]?'Успейте выбрать улучшения':'Сохраните HP · оставайтесь в круге'):duel?'Наблюдаем за боем':'Улучшения сохранятся',W/2,by+26,'#f1d8ce',compact?13:16);
+ label(s.phase==1?'Собирайте кристаллы и выбирайте усиления':s.phase==3?(me[25]?'Успейте выбрать улучшения':'Сохраните HP · оставайтесь в круге'):duel?'Наблюдаем за боем':me[32].length?'Метка · '+curses[me[32].at(-1)][0]:'Улучшения сохранятся',W/2,by+26,'#f1d8ce',compact?13:16);
  }else if(duel&&s.phase==4&&Math.hypot(me[3],me[4])>s.zone)label('Вернитесь в круг!',W/2,110,'#ff7864',20);
  if(!duel&&s.phase==2&&s.t<15500&&s.t>9500)label('Соберите сердца до арены!',W/2,compact?109:131,'#ffa481',compact?13:18);
  if(!connected)label('Связь прервана…',W/2,H/2,'#ff866e',20)
