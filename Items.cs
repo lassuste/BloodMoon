@@ -19,7 +19,9 @@ partial class Fighter {
 
     public void RefreshMax(){
         int health=Balance.HP[hero]+rank[4]*Balance.HealthRank;
-        max=marks.Contains(Mark.Fragile)?Math.Round(health*(1-Balance.Fragility),MidpointRounding.AwayFromZero):health;
+        double factor=marks.Contains(Mark.Fragile)?1-Balance.Fragility:1;
+        if(pact==Pact.Berserker)factor*=1-Balance.PactHealth;
+        max=Math.Round(health*factor,MidpointRounding.AwayFromZero);
         hp=Math.Min(hp,max);
     }
     public void Heal(double amount){
@@ -60,7 +62,7 @@ partial class Game {
     }
     void DropItem(Mob m){
         if(phase!=2)return;
-        bool elite=m.type==2||m.type==5;
+        bool elite=m.Role==MonsterRole.Elite;
         if(m.type!=8&&(!elite||rng.NextDouble()>=Balance.ItemChance))return;
         if(drops.Count>=Balance.DropLimit)drops.RemoveAt(0);
         var d=new Drop{id=++serial,x=m.x,y=m.y,item=(Item)rng.Next((int)Item.Health,(int)Item.Scroll+1)};
@@ -130,7 +132,7 @@ partial class Game {
         f.inventoryVersion++;
     }
     Lure Attraction(Mob m){
-        if(m.type==8)return null;
+        if(m.Heavy)return null;
         Lure nearest=null;
         double range=Balance.LureRange;
         foreach(var l in lures){

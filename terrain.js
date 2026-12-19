@@ -2,10 +2,10 @@
 // Tile codes and reaction order mirror Terrain.cs and Environment.cs.
 const regions=['Проклятый лес','Кладбище','Ядовитое болото','Руины'];
 const regionColors=['#45ba85','#bd94ed','#a7dd50','#ed835e'];
-const objects={C:'Кристалл',b:'Поджечь куст',B:'Бочка',g:'Могила',x:'Капкан',m:'Гриб',
+const objects={A:'Алтарь',L:'Очищение',K:'Сундук',C:'Кристалл',b:'Поджечь куст',B:'Бочка',g:'Могила',x:'Капкан',m:'Гриб',
  O:'Портал','~':'Вода',p:'Топь',F:'Хрупкая стена'};
-const zoneNames=['Огонь','Взрыв','Яд','Капкан','Разряд','Осколки','Пар','Лёд','Нежить'];
-const zoneColors=['#ff8b37','#ff414b','#a1ea4d','#ffdb77','#76edff','#bdefff','#f1e7f6','#8acfff','#cf86fa'];
+const zoneNames=['Огонь','Взрыв','Яд','Капкан','Разряд','Осколки','Пар','Лёд','Нежить','Метеор','Печать Вестника','Обвал'];
+const zoneColors=['#ff8b37','#ff414b','#a1ea4d','#ffdb77','#76edff','#bdefff','#f1e7f6','#8acfff','#cf86fa','#ff793f','#ff2951','#ffa947'];
 const cellX=i=>i%50*80-1960,cellY=i=>Math.floor(i/50)*80-1960;
 function readTerrain(s,previous){
  if(s.phase!==1&&s.phase!==2)return;
@@ -18,8 +18,10 @@ function readTerrain(s,previous){
  }
 }
 function interact(){
- if(me&&state.phase===2&&me[38]>=0&&!me[39]&&!bigMap&&$('veil').hidden)
-  send('interact',{choice:me[38],round:state.round})
+ if(me&&state.phase===2&&me[38]>=0&&!me[39]&&!bigMap&&$('veil').hidden){
+  if(state.tiles[me[38]]==='A')altarMenu(me[38]);
+  else send('interact',{choice:me[38],round:state.round})
+ }
 }
 function interactionButton(s){
  const b=$('interact'),id=me[38];
@@ -42,7 +44,8 @@ function terrainTile(k,x,y,id,t){
  g.save();g.translate(x,y);
  const shade='#0b0b17',flash=Math.sin(4*t+id);
  function box(x,y,w,h,color){rect(x,y,w,h,color)}
- if(k==='~'||k==='p'){
+ if(siteColors[k])drawSite(k,t);
+ else if(k==='~'||k==='p'){
   const water=k==='~';
   box(-40,-40,80,80,water?'#081932':'#1c3522');
   box(-37,-37,74,74,water?'#104467':'#3e5229');
@@ -163,7 +166,12 @@ function mapFeatures(s,mid,k,large){
  const size=80*k;
  for(const id of s.features){
   const tile=s.tiles[id],x=mid+cellX(id)*k,y=mid+cellY(id)*k;
-  if(tile==='O')disk(x,y,large?6:3,'#bc9aff',2);
+  if(siteColors[tile]){
+   const color=siteColors[tile];
+   disk(x,y,large?8:3.5,'#1b1027');
+   if(large)label(tile==='A'?'◆':tile==='L'?'+':'▣',x,y+5,color,15);
+   else disk(x,y,2.4,color)
+  }else if(tile==='O')disk(x,y,large?6:3,'#bc9aff',2);
   else if(tile==='C')rect(x-2,y-2,4,4,'#79ffed');
   else if('#FRT~p'.includes(tile))rect(x-size/2,y-size/2,size,size,tile==='~'?'#3ea9da':tile==='p'?'#82973f':'#0a0915ce');
   else if(large&&'xBm'.includes(tile))disk(x,y,2,'#ffa06a')

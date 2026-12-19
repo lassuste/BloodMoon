@@ -299,6 +299,7 @@ function drawCurses(x,y){
   g.save();g.translate(x+2,top+2);g.scale(.67,.67);g.lineWidth=2;g.strokeStyle='#ff8498';g.stroke(icons[graphic]);g.restore();
   label(effect,x+22,top+14,'#ffacb7',11,'left')
  });
+ if(me[41])label(me[41]===1?'Берсерк':'Стеклянная пушка',x,y+(me[32].length+!!me[37])*21+14,'#ff87ae',12,'left');
  if(me[37])label('Скорость +30% · '+Math.ceil(me[37]/1000)+' с',x,y+me[32].length*21+14,'#71ffe6',12,'left')
 }
 let bindings=storedBindings(),listening=null;
@@ -359,7 +360,7 @@ function choose(i){
 }
 choose(hero);
 function modal(share=false){
- $('recipes').hidden=true;
+ $('altar').hidden=true;$('recipes').hidden=true;
  if(me){
   const bonuses=[0,1,2].filter(i=>me[27]&(1<<i)).map(i=>upgradeText(i,me[2]));
   $('abilityHelp').textContent=[kits[me[2]].ability,...bonuses].join(' · ')
@@ -390,6 +391,7 @@ function connect(){
  prev=state&&s.phase==state.phase&&s.round==state.round?state:null;state=s;
  me=s.p.find(f=>f[0]==s.me);
  if(me&&s.pos)[me[3],me[4]]=s.pos;
+ checkAltar(s);
  if($('book').disabled)$('book').disabled=false;
  $('book').classList.toggle('ready',!!me?.[15].some(k=>k>=firstEvolution));
  if(!$('veil').hidden&&!$('recipes').hidden) {
@@ -764,18 +766,24 @@ function world(s,dt,now){
  }
  for(let m of s.m){
  let x=mix(m,1),y=mix(m,2);if(Math.abs(x-cx)*scale>W/2+85||Math.abs(y-cy)*scale>H/2+115)continue;
- let kind=m[3],sz=[2.5,2.5,3.5,2.6,2.7,3,2.7,2,4][kind];
+ let kind=m[3],sz=[2.5,2.5,3.5,2.6,2.7,3,2.7,2,4,2.6,2.25,3.8][kind];
+ huntMonster(m,x,y,t);
  if(m[6]&16){g.save();g.translate(x,y);g.rotate(m[7]/100);rect(0,-5,164,10,'#ff314853');rect(0,-1,164,2,'#ff785f');g.restore()}
  statusMarks(m[6],x,y-5,t);
  if(kind==8){shine(x,y-19,75,'#ff873044');disk(x,y,39,'#ffbd5066',3);label('СТРАЖ',x,y-93,'#ffd583',13)}
  if(kind==3)g.globalAlpha=.79;
  actor(m,kind+6,x,y,sz,m[4],true);g.globalAlpha=1;
- if(m[5]<99||kind==8){let w=kind==8?75:30;bar(x-w/2,y-sprites[kind+6].height*sz+4,w,kind==8?6:3,m[5]/100,kind==8?'#f8bc47':'#dc4557')}
+ if((m[8]&16)&&!(m[8]&1)){
+  const top=y-sprites[kind+6].height*sz-2;
+  for(let i=-1;i<=1;i++)rect(x-2+4*i,top-3*Math.abs(i),4,4,'#ffb150')
+ }
+ if(kind!==11&&(m[5]<99||kind==8)){let w=kind==8?75:30;bar(x-w/2,y-sprites[kind+6].height*sz+4,w,kind==8?6:3,m[5]/100,kind==8?'#f8bc47':'#dc4557')}
 
  }
  for(let f of s.p){
  if(f[5]<=0||f[3]===null)continue;
  let x=mix(f,3),y=mix(f,4),mine=f==me,k=mine?'#6ef5c2':duel?'#ff5362':'#84c4ff',a=old.get(f[0]);
+ if(s.herald[1]===f[0])disk(x,y,33,'#ff395fcc',3);
  if(mine||f[12]==2)shine(x,y,48,k+'35');
  if(f[12]==3||f[12]==2)disk(x,y-8,30,k+'bb',2);
  if(mine&&f[40])label(f[40]===1?'В укрытии':'Топь · −32%',x,y+51,f[40]===1?'#8cffb6':'#c3da7e',12);
@@ -905,6 +913,7 @@ function drawMap(s,duel,now){
  let u=mid+m[1]*k,v=mid+m[2]*k;
  g.save();g.translate(u,v);g.rotate(.785);let side=bigMap?7:short?3:4;rect(-side,-side,2*side,2*side,'#ffc44c');rect(1-side,1-side,2*side-2,2*side-2,'#752636');g.restore();
  }
+ eventMarkers(s,mid,k,bigMap,now);
  }else{
  g.beginPath();g.rect(0,0,sz,sz);g.arc(mid,mid,s.zone*k,0,TAU);g.fillStyle='#be092956';g.fill('evenodd');disk(mid,mid,s.zone*k,'#ff9379',1.5)
  }
@@ -926,7 +935,7 @@ function drawMap(s,duel,now){
  roster(s,tableX,tableY,tableWidth);
  label(duel?'АРЕНА':'Карта · '+s.seed,x+mid,y-14,'#ffe9bf',18,'center',true);
  const bottom=side?Math.max(y+sz,tableY+tableHeight):tableY+tableHeight;
- label(duel?'Зелёный — вы    ·    Красные — соперники':'◆ Стражи   ·   ♥ Здоровье   ·   ● Монстры',W/2,bottom+20,'#ffd9a8',13);
+ label(duel?'Зелёный — вы    ·    Красные — соперники':'◆ Алтарь  ·  + Очищение  ·  ▣ Сундук',W/2,bottom+20,'#ffd9a8',13);
  label('Коснитесь карты или нажмите '+keyFor('map'),W/2,bottom+39,'#e1cdd3',12)
  }else if(!short){
  let loc=duel?'Арена':Math.hypot(me[3],me[4])<380?'Святилище':regions[s.regions[(me[3]>0?1:0)+(me[4]>0?2:0)]];
@@ -957,7 +966,8 @@ function hud(s,now){
  me[29].forEach(id=>badge(evolutions[id][2],1,true));
  me[14].forEach((n,i)=>badge(perks[i][2],n,false));
  drawCurses(pad,startY+Math.ceil(pos/perRow)*25+3);
- label(duel?'АРЕНА':'ОХОТА',W/2,y+2,'#fabe73',compact?12:16,'center',true);
+ huntBanner(s);
+ label(duel?'АРЕНА':s.moon?'ЛУНА':'ОХОТА',W/2,y+2,s.moon?'#ff6376':'#fabe73',compact?12:16,'center',true);
  label(timeFmt(s.t),W/2,y+(compact?27:33),s.t<10000?'#ff6859':'#ffedd2',compact?23:31,'center',true);
  if(W>810)label('Убито  '+me[9]+'     '+(duel?'В живых  '+s.p.filter(f=>f[5]>0).length:'Опыт  '+me[8]+' / '+need),W-200,33,'#f9dfbe',14,'right');
  if(!mobile&&W>830)label(walkKeys()+'   Движение       '+keyFor('dash')+'   Рывок       '+keyFor('ability')+'   '+kits[me[2]].name+'       '+keyFor('map')+'   Карта',W/2,H-10,'#d3bfbb',12);
@@ -989,7 +999,7 @@ function render(now){
  for(let a of embers){let t=now/1000,y=(1-(a[1]+a[2]*t)%1);c.fillStyle='rgba(255,116,50,'+(Math.sin(a[3]+t*2)*.32+.34)+')';c.fillRect(W*(.42+.59*a[0])+Math.sin(t+a[1]*9)*24,y*H,2,3)}
  return
  }
- world(state,dt,now);hud(state,now)
+ world(state,dt,now);if(state.moon)moonlight(state.elapsed/1000);hud(state,now)
 }
 resize();connect();requestAnimationFrame(render);
 

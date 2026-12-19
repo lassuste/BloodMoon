@@ -3,6 +3,7 @@ using System.Collections.Generic;
 
 // Each cell is one character on the wire. The server owns the grid and all mutations.
 static class Tile {
+    public const char Shrine='L',Altar='A',Chest='K';
     public const char Floor='.',Wall='#',Tree='T',Rock='R',Fragile='F',Water='~',Bush='b',
         Barrel='B',Grave='g',Mushroom='m',Trap='x',Crystal='C',Portal='O',Bog='p';
     public static bool Solid(char k){
@@ -120,6 +121,10 @@ class Terrain {
             int c=Cell(x+u,y+v);
             if(cells[c]==Tile.Fragile&&ramImpact!=null)ramImpact(c);
         }
+    }
+    public void Put(int cell,char type){
+        if(cells[cell]!=Tile.Floor)throw new InvalidOperationException("Site must be on open ground");
+        cells[cell]=type;layout=new string(cells);
     }
     public void Remove(int cell){
         bool solid=Blocked(cell);

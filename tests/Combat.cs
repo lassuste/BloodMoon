@@ -715,7 +715,141 @@ partial class Game {
         React(b,Element.Fire);
         Check(Cell(second)!=b&&land.Fits(second.x,second.y,15,true),"fire melts remaining bridge");
     }
+    void EventTimeline(int seconds,int small){
+        phase=2;duration=seconds;seed=666;StartMap();ScheduleHunt(seconds);
+        Check(timeline.Count==small+1&&timeline.Last().kind==HuntEvent.Moon,"event count");
+        Check(timeline.First().start>=.2*seconds&&timeline.First().start<=.4*seconds,"early hunt");
+        Check(timeline.Take(small).Select(c=>c.kind).Distinct().Count()==Math.Min(small,4),"variety");
+        Check(land.cells.Count(c=>c==Tile.Shrine)==2,"cleansing sites");
+        foreach(var cue in timeline){
+            elapsed=cue.start-1;
+            AdvanceHunt(.025);
+            var sb=new System.Text.StringBuilder();EventState(sb);
+            Check(sb.ToString().Contains("\"event\":["+(int)cue.kind+","+cue.cell+",1]"),"advance notice");
+            Check(!moon&&herald==null,"no early moon");
+            elapsed=cue.start;AdvanceHunt(.025);
+            Check(activeCue==cue,"scheduled event");
+        }
+        Check(land.cells.Count(c=>c==Tile.Altar)==(seconds>90?2:1),"altar limit");
+        Check(moon&&(herald!=null)==(seconds>=300),"short hunt has no boss");
+        Check(land.cells.Count(c=>c==Tile.Chest)==(small>1?1:0),"contested chest");
+        for(int i=0;i<Balance.MobHP.Length;i++){
+            var late=NewMob(i,0,0);
+            elapsed=0;var early=NewMob(i,0,0);
+            Check(early.hp==late.hp&&early.speed==late.speed&&early.Role==late.Role,"fixed monster stats");
+            elapsed=seconds-1;
+        }
+        time=.01;Tick(1);
+        Check(phase==3&&herald==null&&!moon&&timeline.Count==0&&hazards.Count==0,"optional boss and reset");
+    }
+    void EventMonsters(){
+        var f=Add(0);
+        phase=2;StartMap();ScheduleHunt(300);
+        var a=NewMob(Balance.Shaman,85,0);var b=NewMob(Balance.Shaman,110,0);
+        var m=NewMob(0,5,0);
+        mobs.AddRange(new[]{a,b,m});
+        AdvanceHunt(.025);
+        Check(m.warded,"shaman aura");
+        MobAI(m,.025);
+        Close(f.max-f.hp,Balance.Contact[0]*1.25,"non-stacking contact bonus");
+        a.frozen=b.frozen=1;AdvanceHunt(.025);
+        Check(!m.warded,"disable aura");
+        f.guard=0;var parasite=NewMob(Balance.Parasite,5,0);
+        Contact(parasite,f,1);
+        Close(f.frost,Balance.ParasiteTime,"parasite slow");
+        f.frost=0;Contact(parasite,f,1);
+        Check(f.frost==0,"no continuous slow");
+        int c=Terrain.Cell(280,40);
+        BeginEvent(new HuntCue{kind=HuntEvent.Gold,cell=c});
+        Hit(f,mobs.Last(),1000);
+        Check(gems.Any(g=>g.value==Balance.GoldReward),"golden reward");
+        BeginEvent(new HuntCue{kind=HuntEvent.Invasion,cell=c});
+        Check(mobs.Any(x=>x.invader),"invasion");
+        BeginEvent(new HuntCue{kind=HuntEvent.Meteors,cell=c});
+        Check(hazards.Count>0&&hazards.All(h=>h.kind==Reaction.Meteor&&h.warning>0),"meteor warnings");
+        moon=true;Hit(f,m,1000);
+        Check(gems.Any(g=>g.value==Balance.Reward[0]+1),"moon reward");
+    }
+    void BossFight(){
+        var a=Add(4);var b=Add(1);var far=Add(0);
+        phase=2;duration=300;StartMap();ScheduleHunt(duration);
+        a.x=-160;b.x=160;far.x=1000;
+        BeginEvent(timeline.Last());
+        Freeze(a,herald);
+        Check(herald.Heavy&&herald.frozen==0&&Attraction(herald)==null,"heavy boss");
+        Hit(far,herald,5000);
+        Check(herald.hp==herald.max,"out of range");
+        HeraldAI(herald,.025);
+        int target=focusId;
+        herald.skill=0;HeraldAI(herald,.025);
+        Check(focusId!=target&&focusId!=far.id&&shots.Count==14&&shots.All(s=>s.enemy),"volley and focus");
+        Check(hazards.Any(h=>h.kind==Reaction.Doom&&h.warning>0),"warned boss strike");
+        int wall=Terrain.Cell(280,120);
+        land.cells[wall]=Tile.Fragile;
+        for(int i=0;i<14;i++){
+            herald.skill=0;HeraldAI(herald,.025);
+            if(i==0)Check(land.cells[wall]==Tile.Fragile&&byCell[wall].kind==Reaction.Ruin,"warn before breaking");
+            EnvironmentTick(2);EnvironmentTick(1);
+        }
+        Check(land.cells[wall]==Tile.Floor&&breaks<=Balance.BreakLimit,"limited destruction");
+        Check(children.Count>0&&children.Count<=Balance.SummonLimit&&children.All(m=>m.summoned),"limited summons");
+        foreach(var child in children)Hit(a,child,999);
+        Check(gems.Count==0&&a.kills==0&&drops.Count==0,"summons cannot be farmed");
+        Hit(a,herald,herald.max*.75);Hit(b,herald,10000);Hit(b,herald,10000);
+        Check(bossKilled&&a.bossXP==90&&b.bossXP==30&&far.bossXP==0,"credit excludes overkill");
+        Check(gems.Count(g=>g.value==Balance.BossGem)==8&&gems.Count(g=>g.value<0)==4,"shared loot once");
+        Reset();
+        Check(a.bossXP==0&&b.bossDamage==0&&herald==null&&!bossKilled,"reset boss");
+    }
+    void Altars(){
+        var f=Add(0);var second=Add(1);
+        phase=2;StartMap();
+        int c=Terrain.Cell(40,40);
+        land.Put(c,Tile.Altar);
+        f.x=f.y=40;
+        Interact(f,c);
+        Input(peers[0],new Command{op="pact",round=round-1,choice=c,slot=1});
+        AcceptPact(f,c,3);
+        f.x=200;AcceptPact(f,c,2);
+        Check(f.pact==Pact.None,"explicit current local choice");
+        f.x=40;f.marks.Add(Mark.Fragile);f.RefreshMax();
+        ZoneAt(c,Reaction.Doom,125,.55);
+        Input(peers[0],new Command{op="pact",round=round,choice=c,slot=1});
+        Check(f.pact==Pact.Berserker&&f.hp==f.max,"cap and pact during warning");
+        double hp=f.hp;
+        var m=NewMob(0,0,0);Hit(f,m,10);
+        Close(m.hp,m.max-12,"berserker");
+        f.interactWait=0;AcceptPact(f,c,2);
+        Check(f.pact==Pact.Berserker,"one pact");
+        second.x=second.y=40;
+        double delay=second.Delay;
+        AcceptPact(second,c,2);
+        Close(second.Delay,delay/1.2,"glass attack speed");
+        Hit(f,second,10);Close(second.hp,second.max,"no direct PvP");
+        Hit(null,second,10);Close(second.hp,second.max-11.2,"glass cost");
+        int shrine=Terrain.Cell(-40,-40);land.Put(shrine,Tile.Shrine);
+        f.x=f.y=-40;Interact(f,shrine);
+        Check(f.usedShrine&&f.marks.Count==0&&f.hp==hp&&f.max<Balance.HP[0]&&f.max>hp,"price persists, no heal");
+        f.marks.Add(Mark.Weak);f.interactWait=0;Interact(f,shrine);
+        Check(f.marks.Count==1,"one cleansing");
+        int chest=Terrain.Cell(120,120);land.Put(chest,Tile.Chest);
+        f.x=f.y=second.x=second.y=120;second.interactWait=0;
+        Interact(f,chest);Interact(second,chest);
+        Check(gems.Count==8&&land.cells[chest]==Tile.Floor,"one chest reward");
+        time=.01;Tick(1);
+        Check(f.pact==Pact.Berserker&&f.hp==hp&&second.pact==Pact.Glass,"arena keeps pacts");
+        Reset();Check(f.pact==Pact.None&&!f.usedShrine&&f.max==Balance.HP[0],"new round clears pacts");
+    }
     public static void Main(){
+        new Game().Altars();
+        new Game().EventMonsters();
+        new Game().BossFight();
+        new Game().EventTimeline(60,1);
+        new Game().EventTimeline(90,1);
+        new Game().EventTimeline(180,2);
+        new Game().EventTimeline(300,3);
+        new Game().EventTimeline(480,5);
+        new Game().EventTimeline(600,5);
         new Game().IndependentBridges();
         new Game().CoverAndPortals();
         new Game().NeutralZones();

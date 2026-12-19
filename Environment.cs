@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Text;
 
-enum Reaction { Fire, Blast, Gas, Trap, Shock, Shards, Steam, Ice, Grave }
+enum Reaction { Fire, Blast, Gas, Trap, Shock, Shards, Steam, Ice, Grave, Meteor, Doom, Ruin }
 enum Element { Impact, Fire, Ice, Lightning }
 class Hazard:Body {
     public Reaction kind;
@@ -22,12 +22,13 @@ partial class Game {
     readonly List<Hazard> hazards=new List<Hazard>();
     readonly Dictionary<int,Hazard> byCell=new Dictionary<int,Hazard>();
     static int Cell(Body b){return Terrain.Cell(b.x,b.y);}
-    static int RadiusOf(Body b){return b is Fighter?15:b is Mob&&((Mob)b).type==8?28:12;}
+    static int RadiusOf(Body b){return b is Fighter?15:b is Mob&&((Mob)b).Heavy?28:12;}
     void StartMap(){
         land=new Terrain(seed);
         land.ramImpact=c=>React(c,Element.Impact);
     }
     void ClearMap(){
+        ResetEvents();
         land=null;hazards.Clear();byCell.Clear();
         foreach(var f in party){f.interactWait=0;f.covered=f.mire=false;}
     }
@@ -122,7 +123,8 @@ partial class Game {
             char k=land.cells[cell];
             if(k==Tile.Floor||k==Tile.Tree||k==Tile.Rock||k==Tile.Wall)continue;
             Element element=Affinity(f);
-            if(byCell.ContainsKey(cell)&&!land.frozen[cell])continue;
+            bool site=k==Tile.Altar||k==Tile.Shrine||k==Tile.Chest;
+            if(!site&&byCell.ContainsKey(cell)&&!land.frozen[cell])continue;
             if(land.frozen[cell]&&(k==Tile.Water||k==Tile.Bog)&&element!=Element.Fire)continue;
             if(k==Tile.Bush&&element!=Element.Fire)continue;
             if(k==Tile.Fragile&&!land.frozen[cell]&&element!=Element.Ice)continue;
@@ -130,7 +132,9 @@ partial class Game {
                 !(element==Element.Fire&&(k==Tile.Bog||land.frozen[cell])))continue;
             point.x=Terrain.X(cell);point.y=Terrain.Y(cell);
             double dx=point.x-f.x,dy=point.y-f.y,d=dx*dx+dy*dy;
-            if(d>distance||k==Tile.Portal&&d>Balance.Reach*Balance.Reach)continue;
+            if(k==Tile.Altar&&f.pact!=Pact.None||k==Tile.Shrine&&(f.usedShrine||f.marks.Count==0))continue;
+            bool local=k==Tile.Portal||site;
+            if(d>distance||local&&d>Balance.Reach*Balance.Reach)continue;
             if(!land.Clear(f,point,0,cell))continue;
             if(k==Tile.Fragile&&!land.frozen[cell]&&d>Balance.Reach*Balance.Reach)continue;
             best=cell;distance=d;
@@ -139,6 +143,9 @@ partial class Game {
     }
     void Interact(Fighter f,int c){
         if(c<0||f.interactWait>0||Nearby(f)!=c)return;
+        if(land.cells[c]==Tile.Altar)return;
+        if(land.cells[c]==Tile.Shrine){Cleanse(f);return;}
+        if(land.cells[c]==Tile.Chest){OpenChest(c);f.interactWait=Balance.InteractionTime;return;}
         if(land.cells[c]==Tile.Portal){
             int index=Array.IndexOf(land.portals,c);
             if(index<0)return;
@@ -224,8 +231,9 @@ partial class Game {
         for(int i=hazards.Count-1;i>=0;i--){
             Hazard h=hazards[i];
             if(h.warning>0){h.warning=Countdown(h.warning,dt);continue;}
+            if(h.kind==Reaction.Ruin&&land.cells[h.cell]==Tile.Fragile)land.Remove(h.cell);
             if(h.kind==Reaction.Grave){
-                if(mobs.Count<52+party.Count*18)mobs.Add(NewMob(0,h.x,h.y));
+                if(mobs.Count<MonsterLimit)mobs.Add(NewMob(0,h.x,h.y));
                 EndZone(h);continue;
             }
             if(h.kind!=Reaction.Ice&&h.kind!=Reaction.Steam){
@@ -237,6 +245,7 @@ partial class Game {
         }
     }
     void HazardHit(Hazard h,Body t){
+        if((h.kind==Reaction.Doom||h.kind==Reaction.Ruin)&&t is Mob&&((Mob)t).type==Balance.Herald)return;
         if(t.hp<=0||t.guard>0||h.Dist(t)>h.radius||!Sight(h,t)||!h.struck.Add(t.id))return;
         // The environment is neutral. It neither credits the activator nor triggers combat procs.
         Hit(null,t,t is Mob?Balance.HazardMob:Balance.HazardHero);

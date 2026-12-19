@@ -147,6 +147,19 @@ addSprite('.....ttgg..... ...ttgggggg... ..tggggggccg.. .tggbbggbbccg. .gggyyggy
 addSprite('..ttgg.. .tggggg. .gbggbg. ggyggygg gccggccg .cc..cc.',['#e2ff99','#8ebb38','#477d32','#30542a']);
 addSprite('t........yy........t tt.y....ytty....y.tt .ttgyyyggyyggyyygtt. .ggtgccggggggccgtgg. ..cgccccggggccccgc.. ..tgcbbbbbbbbbbcgt.. ..tgcbrrrbbrrrbcgt.. ...gccbyybb yy bccg... ...ggccbbbbbbccgg... .tgggggccccccgggggt. tggccgggyyyygggccggt gcgccgggyrrygggccgcg cgg.ggcgyrrygcgg.ggc ggc.gcgggyygggcg.cgg .cc.gggggyyggggg.cc. ..tgcccggooggcccgt.. ..gcccrroooorrcccg.. .gcccgrrggggrrgcccg. .cgccggg....gggccgc. .ccgggg......ggggcc.'.replace('byybb yy bcc','byybbyybcc'),['#ffdc96','#c84651','#65213d','#2d162b']);
 
+// Shaman, parasite and the Herald. Mirror the wings and crown around the mask.
+addSprite('...t....w.......w. ..tgt...ww..t..ww. .tgcgt...wggtggw.. ..tgt....gtttttg.. ...y....gcccccctg. ..oyo...gcbbbbbcg. ...o....gbtgbgtbg. ...o....gcbbwbbcg. ...o...gccwwbwwccg ...owggccggwwggccg ...wgccgccgyygccgc ...o...gcccggcccg. ...o..gccccttccccg ...o..gcgctggtcgcg ...o.gccgccggccgccg ...o.gcgcccttcccgcc ...o...cc......cc..',['#afffbe','#36ca86','#643476','#362040']);
+addSprite('...w....w... .w..wggw..w. ..wggttggw.. ..gtrrrrtg.. .wgcbyybcgw. w.bgbyybgb.w ..wgcggcgw.. .w..wwww..w. w...w..w...w',['#fffac4','#ff8762','#ad3060','#4c2944']);
+const heraldHalf=[
+ '........w.......','.......ww....y..','.......wg....yy.','..r....gwg..yrry',
+ '..hr....gwgyrrrh','...hr..r.ggwwwww','r..hhr.rr.gwwggw','hr..hhrhrhcwgbbg',
+ 'hrr..hhrhhcwgbyr','hhrr..hhcccgwwgg','chhrr.cggggcgwwb','cchhrrghrrrhcgww',
+ '.cchhhrryyrrhcgg','..ccchryhhyrhccy','...cchhhcchhccyr','..chhccgccccccry',
+ '.chrc.ggcgchcccr','chr..ggccgchhccc','hr...wggc.cgchhc','r...w.wc..cgchhc',
+ '...w..w..ccghchr','........cchhchhr','.......chrhchhrr','......chr.chhrhc',
+ '.....chr..chrhc.','.....hr...hrhc..','.....r....rhc...','..........h.....'
+];
+addSprite(heraldHalf.map(row=>row+[...row].reverse().join('')).join(' '),['#fff5cd','#c17b62','#421732','#190b1d']);
 function sprite(i){
  let a=patterns[i],c=surface(a[0].length+2,a.length+2),g=c.getContext('2d'),[t,u,o,d]=palettes[i];
  let colors={t,g:u,c:o,d,b:'#160f21',o:'#944d3a',y:'#ffda66',r:'#f22e40',h:'#9b182f',s:'#a38087',w:'#fee2bc'};

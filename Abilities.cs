@@ -160,14 +160,14 @@ partial class Game {
     }
     void Freeze(Fighter f,Body t){
         Mob mob=t as Mob;
-        if(t.immune>0||mob!=null&&mob.type==8)return;
+        if(t.immune>0||mob!=null&&mob.Heavy)return;
         t.frozen=mob==null?Balance.PlayerFreeze:Balance.FreezeTime;
         t.immune=t.frozen+Balance.Immunity;
         t.freezer=f;
         t.iceHits=null;
     }
     void IceHit(Fighter f,Body t){
-        if(t.immune>0||t is Mob&&((Mob)t).type==8)return;
+        if(t.immune>0||t is Mob&&((Mob)t).Heavy)return;
         if(t.iceHits==null)t.iceHits=new Dictionary<int,Queue<double>>();
         Queue<double> hits;
         if(!t.iceHits.TryGetValue(f.id,out hits))t.iceHits[f.id]=hits=new Queue<double>();
@@ -186,7 +186,7 @@ partial class Game {
                 break;
             case EffectKind.Ram:
                 var player=t as Fighter;
-                if((player==null||!player.Protected)&&!(t is Mob&&((Mob)t).type==8)){
+                if((player==null||!player.Protected)&&!(t is Mob&&((Mob)t).Heavy)){
                     double a=Math.Atan2(f.vy,f.vx);
                     Push(t,a);
                 }
@@ -195,7 +195,7 @@ partial class Game {
                 break;
             case EffectKind.Poison: Poison(f,t,e.power);break;
             case EffectKind.IceRing:
-                if(t is Mob&&((Mob)t).type!=8)Freeze(f,t);
+                if(t is Mob&&!((Mob)t).Heavy)Freeze(f,t);
                 else Slow(f,t,Balance.IceSlow+f.ExtraTime);
                 break;
             case EffectKind.IceTrail: Slow(f,t,Balance.IceTrailSlow);break;

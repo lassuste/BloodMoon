@@ -287,6 +287,13 @@ body.play{touch-action:none}
 @media(orientation:landscape) and (max-height:510px){
  #interact{bottom:8px;left:9px;min-height:35px;font-size:12px;max-width:115px}
 }
+#modal:has(#altar:not([hidden])){width:min(430px,94vw);padding:24px 20px}
+#altar h2{color:#ffac99;font-size:23px}
+#altar p{font-size:14px;line-height:1.4;margin:8px 0 16px}
+#altar [data-slot]{display:block;text-align:left;width:100%;margin:10px 0;padding:13px 15px;background:#301629;border:1px solid #954758;color:#ffe1a0;font-size:17px}
+#altar [data-slot]:hover,#altar [data-slot]:focus-visible{background:#522033;border-color:#ffc78a}
+#altar span{display:block;color:#89ebc3;font-size:14px;margin-top:5px}
+#altar span+span{color:#ff919b}
 </style></head>
 <body>
 <canvas class="full" id="scene"></canvas><canvas class="full" id="sparks"></canvas>
@@ -319,6 +326,13 @@ body.play{touch-action:none}
 <div id="result" class="frame" hidden></div></div>
 <div id="veil" class="full" hidden><div id="modal" class="frame">
 <button id="close" aria-label="Закрыть"></button>
+<div id="altar" hidden>
+<h2>Проклятый алтарь</h2>
+<p>Выберите одну сделку на весь матч. Цена сохранится после очищения и на арене. <b id="altarNotice"></b></p>
+<button data-slot="1">Берсерк<span>+20% к урону атак</span><span>−12% к максимуму здоровья</span></button>
+<button data-slot="2">Стеклянная пушка<span>+20% к темпу атаки</span><span>+12% к получаемому урону от атак</span></button>
+<button id="decline" class="secondary">Отказаться</button>
+</div>
 <div id="recipes" hidden>
 <h2>Эволюции <small id="evolutionCount"></small></h2>
 <p>Повысьте оба навыка до 3-го ранга. На следующем уровне появится золотая карточка. За матч можно выбрать две эволюции.</p>
@@ -338,6 +352,9 @@ body.play{touch-action:none}
 <p><b>2. Охотьтесь.</b> Оружие стреляет само. Собирайте кристаллы с монстров и выбирайте усиления нажатием или клавишами <b id="pickKeys"></b>. Повышения копятся. Раз за матч можно сменить набор карточек. На уровнях 10, 20 и 30 можно усилить способность. Нажмите на книгу, чтобы увидеть рецепты эволюций. За матч можно выбрать две. Игра продолжится, пока вы читаете. После охоты у вас ещё 7 секунд на выбор. Затем игра выберет первую карточку в каждом оставшемся наборе. Сердце с монстра даёт до 25 HP. После гибели вы вернётесь через 2 секунды с 35% здоровья. На миникарте золотом отмечены четыре стража. С каждого падают три сердца и 20 опыта. Нажмите <b id="mapKey"></b> или коснитесь карты, чтобы увеличить её.</p>
 <p><b>Окружение.</b> Подойдите к объекту и нажмите <b id="interactKey"></b> или кнопку с его названием. Следопыт действует издалека. Кристаллы дают опыт, порталы ведут в противоположную область. Красный круг предупреждает об опасности для всех. Выйдите за его границу до конца отсчёта.</p>
 <p>Кусты прячут от монстров, особенно Ассасина. Чародейка поджигает кусты и бочки, Рыцарь пробивает треснувшие стены рывком. Вьюга замораживает воду и тушит огонь. Молния Громовержца электризует воду. Лёд тает через 6 секунд.</p>
+<p><b>События.</b> Ищите знак «!» на карте. Золотой монстр уносит 32 опыта. Зелёное кольцо шамана усиливает удары монстров, паразит замедляет вас. Добычу из сундука может забрать любой.</p>
+<p><b>Кровавая луна.</b> В последнюю пятую часть охоты монстров больше и они дают больше опыта. В матчах от 5 минут в центре появляется Вестник. Его можно обойти. Часть опыта делится по урону, остальная добыча падает на землю.</p>
+<p><b>Алтари.</b> Красный ромб предлагает одну сделку на матч. Бирюзовый крест раз за матч снимает все метки смерти. Цена сделки сохраняется.</p>
 <p><b>Расходники.</b> Подойдите к добыче. У каждого предмета до двух зарядов. Нажмите <b id="itemKeys"></b> или коснитесь слота. Зелье здоровья даёт до 25 HP, зелье скорости ускоряет на 30% на 5 с, приманка отвлекает монстров на 5 с. На арену можно взять только зелье скорости. При замене старые заряды пропадают.</p>
 <p><b>Метки смерти.</b> Каждая гибель на охоте даёт одну метку. Третья вытесняет старейшую. Свиток очищения снимает одну старейшую метку. Остальные сохраняются на арене до конца матча.</p>
 <p><b>3. Выживите на арене.</b> Вы сохраните текущее здоровье и усиления. Лечения на арене нет. Уклоняйтесь от атак и держитесь внутри круга. Победит последний выживший. <span id="tieHelp"></span></p>
@@ -346,5 +363,5 @@ body.play{touch-action:none}
 </div>
 <button id="ok" class="action">Понятно</button><button id="quit" hidden>Вернуться в лобби</button></div></div></div>
 <div id="toast" hidden></div>
-<script src="art.js"></script><script src="qr.js"></script><script src="terrain.js"></script><script src="client.js"></script>
+<script src="art.js"></script><script src="qr.js"></script><script src="terrain.js"></script><script src="hunt.js"></script><script src="client.js"></script>
 </body></html>

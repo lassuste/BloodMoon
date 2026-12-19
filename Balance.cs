@@ -8,10 +8,21 @@ static class Balance {
     public static readonly double[] Interval = {.41,.59,.77,.31,.52,.65};
     public static readonly int[] ShotSpeed = {490,380,415,555,445,480};
 
-    public static readonly int[] MobHP = {23,14,68,31,34,53,42,10,560};
-    public static readonly int[] MobSpeed = {82,131,55,110,66,93,65,161,53};
-    public static readonly int[] Contact = {11,11,22,11,11,18,11,6,28};
-    public static readonly int[] Reward = {2,2,5,2,2,5,2,1,20};
+    public const int Shaman=9,Parasite=10,Herald=11;
+    public const int BossMinimum=300, BossRange=680, BossShot=14, SummonLimit=15, BreakLimit=2;
+    public const int ContributionPool=120, BossGem=12, GoldReward=32, AuraRange=155;
+    public const double MoonStart=.80, MoonSpawn=.78, VolleyTime=3.2, AuraBonus=.25;
+    public const double ParasiteTime=1.2, ParasiteGrace=4;
+    public const double PactPower=.20, PactHealth=.12, PactRate=.20, PactRisk=.12;
+    public static readonly MonsterRole[] Roles={
+        MonsterRole.Common,MonsterRole.Common,MonsterRole.Elite,MonsterRole.Specialist,
+        MonsterRole.Specialist,MonsterRole.Elite,MonsterRole.Specialist,MonsterRole.Common,
+        MonsterRole.Guardian,MonsterRole.Elite,MonsterRole.Specialist,MonsterRole.Boss
+    };
+    public static readonly int[] MobHP = {23,14,68,31,34,53,42,10,560,95,24,3600};
+    public static readonly int[] MobSpeed = {82,131,55,110,66,93,65,161,53,75,148,60};
+    public static readonly int[] Contact = {11,11,22,11,11,18,11,6,28,15,8,24};
+    public static readonly int[] Reward = {2,2,5,2,2,5,2,1,20,7,3,0};
     public static readonly int[] Caps = {5,5,5,3,5,3,3,4,4,4,4,4,3,3,4,3,3,3,3,3,3,3,3,3,3,3};
     // Relative weights 5:4 retain access to every general skill.
     public static readonly int[][] Favored = {
