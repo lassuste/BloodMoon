@@ -170,6 +170,7 @@ class Mob:Body{
 class Bolt:Body{public Fighter owner,exclusiveTarget;public double life,power; public int pierce,bounces;public bool enemy,crit,secondary,attack,fan;public int impacts;public HashSet<int> hits=new HashSet<int>();}
 class Gem:Body{public int value;}
 partial class Game{
+    Dominion realm;
     public static bool test;
     public List<Peer> peers=new List<Peer>();
     List<Fighter> party=new List<Fighter>();
@@ -292,13 +293,14 @@ partial class Game{
         foreach(var other in party)other.Forget(p);
         p.ClearCombat();
         if(Host==0)Reset();
+        else if(realm!=null)realm.Forfeit(p);
         else if(phase==4&&ArenaDecided())Finish(true);
         else if(Battle&&!Cooperative&&(party.Count(f=>!f.away)==1||
             Sides&&party.Where(f=>!f.away).Select(f=>f.team).Distinct().Count()<2))Finish(true);
     }
     void Reset(){
         if(restoreLobby!=null){restoreLobby();restoreLobby=null;}
-        quick=practice=false;
+        realm=null;quick=practice=false;
         foreach(var f in party)if(f.reconnectLeft>0)f.away=true;
         CloseRooms();ClearMap();ResetRules();
         ResetOutcome();phase=0;spawn=time=elapsed=zone=0;mobs.Clear();shots.Clear();gems.Clear();arcs.Clear();children.Clear();effects.Clear();drops.Clear();lures.Clear();
@@ -378,6 +380,10 @@ partial class Game{
                 peer.notice=InvalidStart();if(peer.notice!="")return;
                 StartRound();
             }
+            return;
+        }
+        if(realm!=null){
+            if(phase==2&&cmd.round==round)realm.Input(p,cmd);
             return;
         }
         if(p.room!=null&&!insideTrial&&cmd.op!="classic"){
@@ -1023,6 +1029,15 @@ partial class Game{
             for(int i=peer.replies.Count-1;i>=0;i--)
                 if((peer.replies[i].life-=dt)<=0)peer.replies.RemoveAt(i);
         if(!Battle)return;
+        if(realm!=null){
+            realm.Step(dt);
+            elapsed=realm.clock;
+            if(realm.result!=""){
+                phase=5;winner=realm.winner;outcome=realm.result;
+                if(statsPath!=null)realm.Log(statsPath,seed);
+            }
+            return;
+        }
         time-=dt;
         if(phase==1){
             if(time<=0){
@@ -1149,6 +1164,11 @@ partial class Game{
     }
 
     public void Broadcast(){
+        if(realm!=null){
+            foreach(var peer in peers)if(peer.busy==0)
+                peer.Send(realm.Packet(peer.player,Host,round,phase,peer.notice));
+            return;
+        }
         var sb=new StringBuilder(8000);
         if(insideTrial)sb.Append(",\"room\":1");
         sb.Append(",\"schema\":").Append(Schema).Append(",\"snapshot\":").Append(++snapshot);

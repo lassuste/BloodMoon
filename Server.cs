@@ -16,8 +16,8 @@ using System.Drawing;
 [assembly: AssemblyTitle("Багровая луна II")]
 [assembly: AssemblyProduct("BloodMoon II")]
 [assembly: AssemblyVersion("2.0.0.0")]
-[assembly: AssemblyFileVersion("2.1.0.1")]
-[assembly: AssemblyInformationalVersion("2.1.0-classic.1")]
+[assembly: AssemblyFileVersion("3.0.0.1")]
+[assembly: AssemblyInformationalVersion("3.0.0-pvpve.1")]
 
 class ActionReply {
     public double life=2;

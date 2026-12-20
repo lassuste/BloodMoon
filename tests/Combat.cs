@@ -1297,6 +1297,7 @@ partial class Game {
         Check(phase==5&&f.room==null&&f.trial==Trial.Interrupted,"no stuck room on leave");
     }
     public static void Main(){
+        Dominion.Verify();
         new Game().ClassicSwitches();
         for(int h=0;h<6;h++)for(int w=1;w<=2;w++)new Game().ClassCombination(h,w);
         new Game().TrialChecks();
@@ -1352,5 +1353,82 @@ partial class Game {
         new Game().Duel();
         new Game().Mechanics();
         Console.WriteLine("Combat checks passed");
+    }
+}
+
+partial class Dominion {
+    static void Expect(bool condition,string reason){
+        if(!condition)throw new Exception("Dominion: "+reason);
+    }
+    static Dominion Session(int count,int seed){
+        return new Dominion(Enumerable.Range(1,count).Select(i=>new Fighter{id=i,hero=(i-1)%6,name="Test"+i}).ToList(),seed);
+    }
+    public static void Verify(){
+        for(int i=0;i<30;i++){
+            var r=Session(8,i);
+            foreach(var b in r.towers)Expect(b.Dist(r.players.OrderBy(p=>b.Dist(p.home)).First().home)>700&&
+                r.towers.All(v=>b==v||b.Dist(v)>700)&&Math.Max(Math.Abs(b.x),Math.Abs(b.y))<3900,"layout");
+        }
+        var game=Session(8,1);
+        foreach(var p in game.players){
+            Expect(Enumerable.Range(0,6).All(s=>s==1||p.Power(s)==1)&&p.Power(6)+p.Power(7)+p.Power(8)==0,"starter");
+            for(int i=0;i<3;i++){
+                p.points=6;
+                for(int n=0;n<5;n++){
+                    var action=new Command{op="moon",version=p.revision,name="learn",choice=i,slot=n};
+                    game.Input(p.seat,action);game.Input(p.seat,action);
+                    Expect(p.ranks[i]==n+1&&p.points==Math.Max(0,5-n-(n==4?1:0)),"rank");
+                }
+                game.Travel(p,p.id);p.cast=0;game.Spell(p);Expect(p.cast>0,"cast");
+                game.Travel(p,-p.id);
+            }
+        }
+        var h=game.players[2];
+        var foreign=game.Create(1,0,1);
+        Pack(h,foreign);h.bag.Add(foreign);Equip(h,foreign);Expect(foreign.place>=0,"class lock");
+        h.bag.Remove(foreign);
+        var big=game.Create(2,0,1,false,true);Pack(h,big);h.bag.Add(big);
+        Equip(h,big);Expect(h.Heavy&&h.Worn(1)==null,"heavy");
+        var one=h.bag.Find(g=>g.place>=0&&g.slot==0);
+        for(int i=0;i<44;i++){var ring=game.Create(2,6,1);Expect(Pack(h,ring),"fill");h.bag.Add(ring);}
+        Equip(h,one);Expect(h.Heavy&&one.place>=0,"atomic swap");
+        game=Session(2,18);
+        h=game.players[0];var other=game.players[1];
+        var t=game.towers[0];
+        game.Travel(h,0);h.x=t.x;h.y=t.y;
+        foreach(var m in t.defenders)m.hp=0;
+        game.step=.025;
+        for(int i=0;i<120;i++)game.Control(t);
+        game.Travel(other,0);other.x=t.x;other.y=t.y;
+        game.Control(t);Expect(t.contested&&Math.Abs(t.progress-3)<.001,"contest");
+        game.Travel(h,-h.id);game.Control(t);
+        Expect(t.claim==other&&t.progress<.1,"interrupt");
+        for(int i=0;i<479;i++)game.Control(t);
+        Expect(t.owner==other&&t.defenders.All(m=>m.hp>0)&&game.Sees(other,t)&&!game.Sees(h,t),"capture");
+        other.coins=40;
+        game.Improve(other,"fort");game.Improve(other,"fort");game.Improve(other,"guard");
+        game.clock=91;game.Control(t);
+        game.Travel(other,-other.id);game.Travel(h,0);h.x=t.x;h.y=t.y;
+        game.Improve(h,"chest");Expect(h.coins==0,"owner only");
+        foreach(var m in t.defenders)m.hp=0;
+        for(int i=0;i<960;i++)game.Control(t);
+        Expect(t.owner==h&&t.building==2&&t.guardLevel==1&&t.next==180&&t.stock==16&&!game.Sees(other,t),"recapture");
+        game.Improve(h,"chest");game.Improve(h,"chest");Expect(h.coins==16&&t.stock==0,"single withdrawal");
+        for(int i=0;i<4;i++){
+            game.Travel(h,0);game.Damage(new Beast(),h,5000);
+            if(i<3){
+                Expect(h.hearts==2-i&&!h.outOfPlay,"hearts");
+                for(int j=0;j<320;j++)game.Step(.025);
+                Expect(h.hp==h.max&&h.curse==45&&game.result=="","respawn");
+            }
+        }
+        game.Step(.025);Expect(game.result=="survival"&&game.winner==other.id,"last life");
+        game=Session(2,2);
+        foreach(var p in game.players){p.hearts=0;game.Death(p,"test");}
+        game.Step(.025);Expect(game.result=="draw","draw");
+        game=Session(4,4);
+        foreach(var b in game.towers)b.owner=game.players[2];
+        game.Step(.025);Expect(game.result=="towers"&&game.winner==3,"conquest");
+        Console.WriteLine("Dominion checks passed");
     }
 }

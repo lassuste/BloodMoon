@@ -1,0 +1,441 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
+class Beast:Pawn {
+    public Stronghold tower;
+    public Body post;
+    public Hunter anger;
+    public int index;
+    public double attack,windup,angle,orbit;
+    public Body strike;
+}
+class Missile:Body {
+    public Pawn shooter;
+    public int room,color,pierce;
+    public double power,end;
+    public bool split,basic;
+    public HashSet<int> hits=new HashSet<int>();
+}
+class FieldEffect:Body {
+    public Hunter owner;
+    public int room,type,size;
+    public double end,next,power;
+}
+partial class Dominion {
+    readonly List<Missile> bolts=new List<Missile>();
+    readonly List<FieldEffect> effects=new List<FieldEffect>();
+    readonly List<int> contacts=new List<int>();
+    static object UnitView(Pawn p){
+        var h=p as Hunter;
+        var mob=p as Beast;
+        return new {p.id,at=XY(p),p.room,hp=Seconds(p.hp),max=(int)p.max,
+            sprite=h==null?6+p.kind:h.Hero,name=h==null?"":h.seat.name,
+            flag=h!=null?h.flag:mob.tower==null?-1:mob.tower.owner==null?-2:mob.tower.owner.flag,
+            hit=p.flash>0,shield=h!=null&&h.block>0,wind=mob!=null&&mob.windup>0?XY(mob.strike):null,
+            dash=h!=null&&h.boost>0,cold=p.slow>0};
+    }
+    Beast SpawnBeast(Body center,int room,int i,int count,int kind){
+        double a=i*Math.PI*2/count,r=room>0?75:128;
+        var m=new Beast{room=room,id=++serial,post=center,x=center.x+r*Math.Cos(a),y=center.y+r*Math.Sin(a),
+            angle=a,orbit=r,kind=kind,attack=.45+i*.08};
+        m.hp=m.max=room>0?30:42+Balance.MobHP[kind]*.65;
+        beasts.Add(m);return m;
+    }
+    void SpawnPack(SiteCamp c){
+        c.pack.Clear();c.due=0;
+        int[] roles={0,1,2,4,5,6,9,10};
+        for(int i=0;i<c.count;i++){
+            int kind=c.room>0?i%2:roles[(i+Region(c)*2)%roles.Length];
+            c.pack.Add(SpawnBeast(c,c.room,i,c.count,kind));
+        }
+    }
+    bool Clear(Body a,Body b,int room){
+        if(room!=0)return true;
+        double dx=b.x-a.x,dy=b.y-a.y,len=dx*dx+dy*dy;
+        foreach(var o in rocks){
+            if(Math.Abs(o.x-a.x)>Math.Abs(dx)+46||Math.Abs(o.y-a.y)>Math.Abs(dy)+46)continue;
+            double u=len==0?0:Math.Min(1,Math.Max(0,((o.x-a.x)*dx+(o.y-a.y)*dy)/len));
+            double x=o.x-a.x-u*dx,y=o.y-a.y-u*dy;
+            if(x*x+y*y<45*45)return false;
+        }
+        return true;
+    }
+    void Walk(Pawn p,double dx,double dy){
+        double x=p.x,y=p.y;
+        p.x=Bound(x+dx,p.room==0?Edge:p.room>0?510:365);
+        p.y=Bound(y+dy,p.room==0?Edge:p.room>0?310:225);
+        if(p.room!=0)return;
+        foreach(var o in rocks){
+            if(Math.Abs(o.x-p.x)>60||o.Dist(p)>=60)continue;
+            double a=o.Angle(p);
+            p.x=o.x+60*Math.Cos(a);p.y=o.y+60*Math.Sin(a);
+        }
+    }
+    static bool Hostile(Hunter h,Pawn target){
+        var m=target as Beast;
+        return target!=h&&target.hp>0&&h.room>=0&&target.room==h.room&&
+            (m==null||m.tower==null||m.tower.owner!=h);
+    }
+    bool CanTarget(Hunter h,Pawn p){
+        var enemy=p as Hunter;
+        return Hostile(h,p)&&(enemy==null||enemy.hidden<=0)&&h.Dist(p)<=MoonRules.Sight&&Clear(h,p,h.room);
+    }
+    Pawn Aim(Hunter h){
+        var enemy=players.Find(p=>p.id==h.target);
+        if(enemy!=null&&CanTarget(h,enemy))return enemy;
+        h.target=0;
+        Pawn best=null;
+        double range=530;
+        foreach(var m in beasts){
+            if(m.room!=h.room||Math.Abs(m.x-h.x)>range||m.Dist(h)>=range||!CanTarget(h,m))continue;
+            best=m;range=m.Dist(h);
+        }
+        return best;
+    }
+    double Direction(Hunter h,Pawn target){
+        return h.manual&&h.aimed?Math.Atan2(h.ay,h.ax):target!=null?h.Angle(target):h.dir;
+    }
+    IEnumerable<Pawn> NearbyEnemies(Hunter h,Body center,double radius){
+        return beasts.Cast<Pawn>().Concat(players).Where(p=>Hostile(h,p)&&
+            p.Dist(center)<=radius&&Clear(center,p,h.room)).ToList();
+    }
+    void Show(Body p,int room,int type,int size,double life,Hunter owner=null,double power=0){
+        effects.Add(new FieldEffect{x=p.x,y=p.y,room=room,id=++serial,type=type,size=size,end=clock+life,owner=owner,power=power});
+    }
+    void Damage(Pawn from,Pawn victim,double amount,bool reflect=false){
+        if(victim.hp<=0||from.room<0||victim.room!=from.room||victim.guard>0)return;
+        var h=from as Hunter;
+        var player=victim as Hunter;
+        var mob=victim as Beast;
+        if(h!=null){
+            if(!Hostile(h,victim)||h.hp<=0)return;
+            h.combat=8;
+            if(h.curse>0)amount*=.9;
+            if(victim.markUntil>clock&&victim.markedBy==h)amount*=1.35;
+            if(mob!=null)mob.anger=h;
+            if(player!=null){
+                amount*=.48;
+                if(contacts.Count==0||clock-contacts.Last()>8)contacts.Add((int)clock);
+            }
+        }
+        if(player!=null){
+            player.combat=8;
+            if(player.block>0){
+                bool parry=player.Skill==8;
+                double response=amount*(.35+.14*player.Rank)+player.Power(1);
+                amount*=parry?.1:.45;
+                Show(player,player.room,parry?7:6,40,.25);
+                if(!reflect&&(parry||player.Rank>=5))Damage(player,from,response,true);
+                if(player.Skill==6||player.Skill==7||parry)player.counter=3;
+                if(player.Skill==14){player.haste=2;from.slow=2;}
+            }
+            amount*=1-Math.Min(.48,.015*(player.Power(1)+player.Power(2)+player.Power(3)+player.Power(4)+player.Power(5)));
+        }
+        victim.flash=.13;victim.hp=Math.Max(0,victim.hp-amount);
+        if(victim.hp>0)return;
+        if(player!=null){
+            if(h!=null){h.frags++;if(h.Skill==11&&h.Rank==5)h.haste=3;}
+            Death(player,h==null?"Монстр":h.seat.name);
+        }else if(h!=null)Reward(h,mob);
+    }
+    void Fire(Pawn from,double angle,double damage,double range,int color,int pierce=0,bool split=false,bool basic=false){
+        double v=from is Hunter?610:285;
+        bolts.Add(new Missile{id=++serial,x=from.x,y=from.y,shooter=from,room=from.room,color=color,
+            vx=v*Math.Cos(angle),vy=v*Math.Sin(angle),power=damage,end=clock+range/v,pierce=pierce,split=split,basic=basic});
+    }
+    static void Chill(Pawn p,double duration){
+        p.slow=Math.Max(p.slow,duration);
+    }
+    void Impact(Hunter h,Body center,int radius,double power,int type){
+        Show(center,h.room,type,radius,.35);
+        foreach(var p in NearbyEnemies(h,center,radius)){
+            if(type==4)Chill(p,2);
+            Damage(h,p,power);
+        }
+    }
+    void Roll(Hunter h){
+        if(h.dash>0||h.stun>0)return;
+        h.dash=3.2;h.boost=.18;h.guard=.28;h.dashAngle=h.dir;
+        if(h.room<0)return;
+        if(h.Skill==2||h.Skill==17)h.haste=1.5;
+        if(h.Skill==6)h.counter=2;
+        if(h.Skill==14&&h.Rank>=2)Show(h,h.room,4,85,2,h,4);
+    }
+    void Spell(Hunter h){
+        if(h.room<0||h.cast>0||h.stun>0||h.manual&&!h.aimed)return;
+        Pawn target=h.manual?null:Aim(h);
+        double a=Direction(h,target);
+        double range=h.manual?Math.Sqrt(h.ax*h.ax+h.ay*h.ay):target==null?230:h.Dist(target);
+        range=Math.Min(500,range);
+        var at=At(h.x+range*Math.Cos(a),h.y+range*Math.Sin(a));
+        if(!Clear(h,at,h.room))return;
+        int rank=h.Rank;
+        double power=(34+h.Power(0)*2)*h.Strength;
+        h.cast=12-Math.Min(4,h.Power(8)*.25+rank*.45);
+        Show(h,h.room,10+h.Hero,36,.23);
+        switch(h.Skill){
+            case 0: // Aimed shot
+                Fire(h,a,power*1.65,660,0,rank>=3?1:0);break;
+            case 1:
+                Show(at,h.room,1,82+rank*6,7,h,power*.3);
+                if(rank==5)Show(At((at.x+h.x)/2,(at.y+h.y)/2),h.room,1,88,7,h,power*.3);
+                break;
+            case 2:
+                for(int i=-3;i<=3;i++)Fire(h,a+i*.21,power*.72,415,0);break;
+            case 3:
+                foreach(var p in NearbyEnemies(h,at,146)){
+                    if(rank>=5&&p.burnUntil>clock)Damage(h,p,power);
+                    BurnTarget(h,p,power*.24,3);
+                }
+                Impact(h,at,146,power,3);break;
+            case 4:
+                for(int i=1;i<=(rank==5?8:5);i++){
+                    var point=At(h.x+i*65*Math.Cos(a),h.y+i*65*Math.Sin(a));
+                    if(!Clear(h,point,h.room))break;
+                    Show(point,h.room,3,44+rank*3,3,h,power*.22);
+                }
+                break;
+            case 5:case 7:case 8:case 14:
+                h.block=(h.Skill==8?.65:2.5)+rank*.22;break;
+            case 6:case 17:
+                h.dashAngle=a;h.boost=.32;h.guard=.35;
+                if(h.Skill==17&&rank>=3)h.dash=0;
+                break;
+            case 9:
+                h.hidden=2+rank*.35;h.haste=h.hidden;h.counter=h.hidden+1;break;
+            case 10:
+                Show(h,h.room,2,140,4,h,power*.32);break;
+            case 11:
+                h.haste=3;
+                foreach(var p in NearbyEnemies(h,at,125)){
+                    Mark(h,p);Damage(h,p,power*(p.hp<p.max*.45?2:1));
+                }
+                Show(at,h.room,7,125,.3);break;
+            case 12:
+                Fire(h,a,power*1.45,640,4,rank>=2?2:0,rank==5);break;
+            case 13:
+                Show(at,h.room,4,145+rank*10,3.5,h,power*.32);break;
+            case 15:
+                var hits=new HashSet<Pawn>();
+                for(int jump=0;jump<2+rank;jump++){
+                    var next=NearbyEnemies(h,at,jump==0?140:215).Where(p=>!hits.Contains(p)).OrderBy(p=>p.Dist(at)).FirstOrDefault();
+                    if(next==null)break;
+                    hits.Add(next);at=At(next.x,next.y);
+                    Damage(h,next,power*(rank==5?1.4:1));Show(at,h.room,5,38,.3);
+                }
+                break;
+            case 16:Show(at,h.room,5,160,4,h,power*.38);break;
+        }
+    }
+    void Mark(Hunter h,Pawn p){p.markUntil=clock+4;p.markedBy=h;}
+    void BurnTarget(Hunter h,Pawn p,double power,double duration){
+        if(p.burnUntil<=clock)p.nextBurn=clock+.5;
+        p.burnOwner=h;p.burnPower=power;p.burnUntil=clock+duration;
+    }
+    void StatusStep(Pawn p){
+        p.slow-=step;p.flash-=step;p.guard-=step;p.stun-=step;
+        if(p.burnOwner!=null&&p.burnUntil>=clock&&clock>=p.nextBurn){
+            p.nextBurn+=.5;
+            if(p.burnOwner.room==p.room)Damage(p.burnOwner,p,p.burnPower);
+        }
+    }
+    void HeroStep(Hunter h){
+        if(clock>=h.refresh)Refresh(h);
+        StatusStep(h);if(h.hp<=0)return;
+        h.cast-=step;h.dash-=step;h.shoot-=step;h.curse-=step;h.block-=step;
+        h.hidden-=step;h.counter-=step;h.haste-=step;h.combat-=step;h.stale+=step;
+        if(h.seat.bot)Bot(h);
+        else if(h.stale>.55){h.vx=h.vy=0;h.aimed=false;}
+        if(h.stun>0)return;
+        if(h.boost>0){
+            Walk(h,step*735*Math.Cos(h.dashAngle),step*735*Math.Sin(h.dashAngle));
+            h.boost-=step;
+            if(h.boost<=0&&h.room>=0){
+                if(h.Skill==6||h.Skill==17)Impact(h,h,130,38*h.Strength,5);
+                if(h.Skill==2&&h.Rank==5)for(int j=-2;j<=2;j++)Fire(h,h.dir+Math.PI+j*.2,20,350,0);
+            }
+        }else{
+            double speed=(Balance.Speed[h.Hero]+h.Power(5)*4)*(h.haste>0?1.45:1)*(h.slow>0?.68:1);
+            speed/=Math.Max(1,Math.Sqrt(h.vx*h.vx+h.vy*h.vy));
+            Walk(h,h.vx*step*speed,h.vy*step*speed);
+        }
+        if(h.room<0){
+            if(h.combat<=0)h.hp=Math.Min(h.max,h.hp+step*20);
+            return;
+        }
+        if(h.shoot>0||h.hidden>0)return;
+        Pawn target=h.manual?null:Aim(h);
+        if(target==null&&(!h.manual||!h.aimed))return;
+        double angle=Direction(h,target);
+        double power=(Balance.Damage[h.Hero]+h.Power(0)*2+h.Power(4)+h.Power(7))*(h.Heavy?1.25:1);
+        if(h.counter>0){power*=1.65+h.Rank*.12;h.counter=0;}
+        bool crit=rng.NextDouble()<.07;
+        if(crit){power*=1.7;Show(h,h.room,7,30,.2);}
+        h.shoot=Balance.Interval[h.Hero]*(h.Heavy?1.18:1);
+        Fire(h,angle,power,540,h.Hero,h.Heavy?1:0,false,true);
+    }
+    void Projectiles(){
+        int count=bolts.Count;
+        for(int i=0;i<count;i++){
+            var b=bolts[i];
+            if(b.shooter.room!=b.room||clock>b.end||b.shooter.hp<=0){b.end=0;continue;}
+            b.Step(step);
+            if(b.room==0&&rocks.Any(r=>r.Dist(b)<45)){b.end=0;continue;}
+            var h=b.shooter as Hunter;
+            if(h==null){
+                var m=(Beast)b.shooter;
+                foreach(var victim in players)if(Enemy(m,victim)&&b.Dist(victim)<24){
+                    Damage(m,victim,b.power);b.end=0;break;
+                }
+                continue;
+            }
+            foreach(var p in NearbyEnemies(h,b,25)){
+                if(!b.hits.Add(p.id))continue;
+                if(!b.basic&&h.Skill==0&&h.Rank>=2)Mark(h,p);
+                if(b.color==4)Chill(p,1.3);
+                if(b.basic&&h.Hero==3)BurnTarget(h,p,2,1.5);
+                Damage(h,p,b.power);
+                if(b.split){
+                    b.split=false;
+                    for(int j=-1;j<=1;j+=2)Fire(h,h.Angle(p)+j*.16,b.power*.55,640,4);
+                }
+                if(b.pierce--<=0){b.end=0;break;}
+            }
+        }
+        bolts.RemoveAll(b=>b.end<=clock);
+    }
+    static bool Enemy(Beast m,Hunter h){
+        return Alive(h)&&h.room==m.room&&h.hidden<=0&&(m.tower==null||m.tower.owner!=h);
+    }
+    static bool Ranged(Beast m){return m.kind==4||m.kind==6||m.kind==9;}
+    static int Reach(Beast m){return m.kind==5?100:m.kind==8?115:m.kind==2?68:50;}
+    void Pursue(Beast m){
+        bool guard=m.tower!=null;
+        double leash=guard?575:630;
+        Hunter target=null;
+        double range=double.MaxValue;
+        foreach(var h in players){
+            if(!Enemy(m,h)||Math.Abs(m.post.x-h.x)>leash||m.post.Dist(h)>leash)continue;
+            double d=m.Dist(h);
+            if(d<range&&(m.anger==h||d<410||guard&&m.post.Dist(h)<420)){range=d;target=h;}
+        }
+        m.anger=target;m.attack-=step;
+        if(target==null){
+            m.windup=0;
+            double a=m.angle+(guard?0:.24*Math.Sin(clock*.6));
+            var pos=At(m.post.x+m.orbit*Math.Cos(a),m.post.y+m.orbit*Math.Sin(a));
+            if(m.Dist(pos)>5)Advance(m,m.Angle(pos),120);
+            return;
+        }
+        if(m.windup>0){
+            m.windup-=step;
+            if(m.windup>0)return;
+            double damage=m.room>0?4:guard?(7+3*(m.tower.guardLevel-1)):Balance.Contact[m.kind]*.62;
+            if(m.kind==9)
+                foreach(var ally in beasts)if(ally.post==m.post&&ally.hp>0)ally.hp=Math.Min(ally.max,ally.hp+7);
+            if(m.kind==6)Show(m.strike,m.room,8,86,3,null,damage*.45);
+            else if(Ranged(m))Fire(m,m.Angle(m.strike),damage,490,7);
+            else{
+                if(m.kind==5){
+                    double a=m.Angle(m.strike);
+                    for(int i=0;i<10&&m.Dist(m.strike)>12;i++)Advance(m,a,480);
+                }
+                Show(m.strike,m.room,9,Reach(m),.26);
+                foreach(var h in players)if(Enemy(m,h)&&h.Dist(m.strike)<=Reach(m)&&Clear(m,h,m.room))
+                    Damage(m,h,damage);
+            }
+            m.attack=guard?1.55:1.28;return;
+        }
+        bool far=Ranged(m);
+        if(range<(far?390:m.kind==5?215:Reach(m))&&Clear(m,target,m.room)){
+            if(m.attack<=0){
+                m.strike=At(target.x,target.y);
+                m.windup=m.kind==5||m.kind==8?.92:far?.63:.36;
+            }else if(far&&m.Dist(m.post)<335)Advance(m,m.Angle(target)+1.85,50);
+            return;
+        }
+        double side=m.kind==1&&range>110?(m.id%2==0?.58:-.58):0;
+        Advance(m,m.Angle(target)+side,Balance.MobSpeed[m.kind]+(guard?28:0));
+    }
+    void Advance(Pawn p,double a,double speed){Walk(p,Math.Cos(a)*step*speed,Math.Sin(a)*step*speed);}
+    void BattleStep(){
+        int count=beasts.Count;
+        for(int i=0;i<count;i++){
+            var m=beasts[i];
+            if(m.hp<=0)continue;
+            StatusStep(m);
+            if(m.hp>0&&m.stun<=0&&(m.anger!=null||players.Any(h=>h.room==m.room&&Math.Abs(h.x-m.x)<830&&Math.Abs(h.y-m.y)<830)))
+                Pursue(m);
+        }
+        Projectiles();
+        for(int i=effects.Count-1;i>=0;i--){
+            var e=effects[i];
+            var h=e.owner;
+            if(e.end<clock||h!=null&&(h.room!=e.room||!Alive(h))){effects.RemoveAt(i);continue;}
+            if(e.power==0||clock<e.next)continue;
+            e.next=clock+.5;
+            if(h==null){
+                foreach(var p in players)if(Alive(p)&&p.room==e.room&&p.Dist(e)<=e.size)
+                    Damage(new Pawn{room=e.room},p,e.power);
+                continue;
+            }
+            foreach(var p in NearbyEnemies(h,e,e.size)){
+                if(e.type==1||e.type==4)Chill(p,1.3);
+                if(e.type==2)BurnTarget(h,p,e.power*.35,h.Rank==5?3:1);
+                Damage(h,p,e.power*(e.type==1?3:e.type==5&&h.Rank==5&&e.end-clock<=.51?3:1));
+                if(e.type==1)e.end=0;
+            }
+        }
+        foreach(var c in camps){
+            if(c.due==0&&c.pack.All(m=>m.hp<=0))c.due=clock+(c.room>0?49:55);
+            if(c.due>0&&clock>=c.due&&(c.room>0||!players.Any(h=>Sees(h,c)||h.room==0&&h.Dist(c)<820)))SpawnPack(c);
+        }
+        beasts.RemoveAll(m=>m.hp<=0);
+    }
+    void Bot(Hunter h){
+        h.think-=step;if(h.think>0)return;
+        h.think=.18;h.vx=h.vy=0;
+        Body goal;
+        if(h.room<0){
+            if(h.points>0)Inventory(h,new Command{name="learn",choice=0,slot=h.ranks[0]});
+            if(h.hp<h.max)return;
+            goal=At(h.level<3?-255:255,0);
+            if(h.Dist(goal)<70){UseDoor(h);return;}
+        }else if(h.room>0){
+            if(h.level>=3||h.hp<h.max*.3){
+                goal=At(0,260);
+                if(h.Dist(goal)<75){UseDoor(h);return;}
+            }else{
+                goal=beasts.Where(m=>m.room==h.room&&m.hp>0).OrderBy(m=>h.Dist(m)).FirstOrDefault();
+                if(goal==null)return;
+                if(h.cast<=0)Spell(h);
+                if(h.Dist(goal)<280)return;
+            }
+        }else{
+            var foe=players.Find(p=>CanTarget(h,p)&&h.Dist(p)<480);
+            h.target=foe==null?0:foe.id;
+            var t=towers.Where(v=>v.owner!=h).OrderBy(v=>h.Dist(v)).FirstOrDefault();
+            if(t==null)return;
+            goal=t;
+            var mob=Aim(h);
+            if(mob!=null){
+                if(h.cast<=0)Spell(h);
+                if(h.Dist(mob)<360&&h.Dist(t)>150){
+                    h.dir=h.Angle(mob)+Math.PI*.52;
+                    h.vx=Math.Cos(h.dir);h.vy=Math.Sin(h.dir);return;
+                }
+            }
+            if(h.Dist(goal)<85)return;
+        }
+        double a=h.Angle(goal);
+        if(h.room==0)foreach(var o in rocks){
+            if(o.Dist(h)>125)continue;
+            double diff=h.Angle(o)-a;
+            if(Math.Cos(diff)>0&&Math.Abs(Math.Sin(diff))*o.Dist(h)<67){
+                a=h.Angle(o)+(Math.Sin(diff)>0?-1:1)*1.32;break;
+            }
+        }
+        h.dir=a;h.vx=Math.Cos(a);h.vy=Math.Sin(a);
+    }
+}

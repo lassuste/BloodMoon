@@ -1,0 +1,174 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
+class Gear {
+    // -1 worn, -2 in the vault, non-negative = top-left cell of the backpack.
+    public int id,slot,level,hero,place,bonus,price;
+    public bool heavy,rare,lunar,starter;
+    public int Width{get{return heavy||slot==3?2:1;}}
+    public int Height{get{return heavy?3:slot<6?2:1;}}
+    public int Power{get{return level+bonus;}}
+}
+class Treasure:Body {
+    public double until;
+    public int room,gold,ore;
+    public Gear item;
+}
+partial class Hunter {
+    public List<Gear> bag=new List<Gear>(),shop=new List<Gear>();
+    public int gold,ore,coins,storedOre,bank,enchanted=-1,forges;
+    public double refresh;
+    public Gear Worn(int slot){return bag.Find(i=>i.place==-1&&i.slot==slot);}
+    public int Power(int slot){var i=Worn(slot);return i==null?0:i.Power;}
+    public bool Heavy{get{var i=Worn(0);return i!=null&&i.heavy;}}
+    public int Skill{get{return Hero*3+active;}}
+    public int Rank{get{return ranks[active];}}
+    public double Strength{get{return (1+Rank*.12)*(active==enchanted?1.2:1);}}
+    public void Recalculate(){
+        max=Balance.HP[Hero]+Power(3)*9+Power(2)*4+Power(6)*6;
+        hp=Math.Min(hp,max);
+    }
+}
+partial class Dominion {
+    readonly List<Treasure> drops=new List<Treasure>();
+    static object ItemView(Gear g){
+        if(g==null)return null;
+        return new {g.id,g.slot,g.place,g.hero,g.level,g.heavy,g.rare,g.bonus,g.price,g.lunar,g.starter,w=g.Width,h=g.Height};
+    }
+    Gear Create(int hero,int slot,int level,bool rare=false,bool heavy=false){
+        return new Gear{id=++serial,hero=slot>=6?-1:hero,level=level,slot=slot,rare=rare,
+            heavy=slot==0&&heavy,bonus=rare?2:0,price=slot==9?6:9+level*5+(rare?10:0)};
+    }
+    void Outfit(Hunter h){
+        for(int i=0;i<6;i++){
+            if(i==1&&h.Hero!=2&&h.Hero!=3)continue;
+            var g=Create(h.Hero,i,1);
+            g.place=-1;g.starter=true;h.bag.Add(g);
+        }
+        h.Recalculate();Refresh(h);
+    }
+    void Refresh(Hunter h){
+        h.shop.Clear();h.discount=false;
+        int level=Math.Min(10,h.level);
+        h.shop.Add(Create(h.Hero,9,1));
+        h.shop.Add(Create(h.Hero,0,level,false,true));
+        h.shop.Add(Create(h.Hero,rng.Next(1,6),level));
+        h.shop.Add(Create(h.Hero,rng.Next(6,9),level));
+        var rare=Create(h.Hero,rng.Next(0,9),level,true);
+        rare.lunar=true;rare.price=6;h.shop.Add(rare);
+        h.refresh+=MoonRules.Stock;h.revision++;
+    }
+    static bool Fits(Hunter h,Gear item,int pos){
+        if(pos<0||pos>=48||pos%8+item.Width>8||pos/8+item.Height>6)return false;
+        foreach(var g in h.bag){
+            if(g==item||g.place<0)continue;
+            if(pos%8<g.place%8+g.Width&&pos%8+item.Width>g.place%8&&
+                pos/8<g.place/8+g.Height&&pos/8+item.Height>g.place/8)return false;
+        }
+        return true;
+    }
+    static bool Pack(Hunter h,Gear item){
+        for(int i=0;i<48;i++)if(Fits(h,item,i)){item.place=i;return true;}
+        return false;
+    }
+    static string Equip(Hunter h,Gear gear){
+        if(gear.place<0||gear.slot==9)return "Сначала возьмите вещь в рюкзак";
+        if(gear.hero>=0&&gear.hero!=h.Hero)return "Предмет другого класса";
+        if(h.level<gear.level)return "Недостаточный уровень";
+        var displaced=h.bag.Where(g=>g.place==-1&&(g.slot==gear.slot||g.heavy&&gear.slot==1||gear.heavy&&g.slot==1)).ToList();
+        int old=gear.place;
+        gear.place=-1;
+        foreach(var g in displaced.OrderByDescending(g=>g.Height)){
+            if(Pack(h,g))continue;
+            foreach(var prior in displaced)prior.place=-1;
+            gear.place=old;
+            return "Освободите место для снятых вещей";
+        }
+        h.Recalculate();return "Экипировка обновлена";
+    }
+    void DropMoney(Hunter h){
+        int gold=h.gold/4,ore=h.ore/4;
+        if(gold+ore==0)return;
+        drops.Add(new Treasure{id=++serial,room=h.room,x=h.x,y=h.y,gold=gold,ore=ore,until=clock+75});
+        h.gold-=gold;h.ore-=ore;
+    }
+    void ScatterGear(Body point,int room,Gear gear){
+        drops.Add(new Treasure{id=++serial,room=room,x=point.x,y=point.y,item=gear,until=clock+(gear.slot==9?45:gear.rare?120:75)});
+    }
+    void Reward(Hunter h,Beast m){
+        bool farm=m.room>0,guard=m.tower!=null;
+        h.gold+=farm?1:guard?5:3;
+        h.ore+=farm?0:Region(m)==2?3:1;
+        h.xp+=farm?(h.level<3?1:0):guard?5:2;
+        LevelUp(h);
+        if(!guard&&rng.NextDouble()>(farm?.17:.38))return;
+        int hero=rng.Next(4)==0?rng.Next(6):h.Hero;
+        int slot=farm?rng.Next(2,6):rng.Next(10);
+        if(!farm&&Region(m)==1&&rng.Next(3)==0)slot=rng.Next(6,9);
+        ScatterGear(m,m.room,Create(hero,slot,farm?1:h.level,guard||!farm&&rng.Next(6)==0,rng.Next(2)==0));
+    }
+    void LevelUp(Hunter h){
+        while(h.xp>=MoonRules.Need(h.level)){
+            h.xp-=MoonRules.Need(h.level);h.level++;h.points++;h.levels.Add((int)clock);
+            h.Say("Уровень "+h.level+" · +1 очко навыка");h.revision++;
+        }
+    }
+    void Inventory(Hunter h,Command c){
+        int n=c.choice;
+        if(c.name=="take"){
+            var d=drops.Find(t=>t.id==n&&t.room==h.room&&t.until>clock&&h.Dist(t)<=95);
+            if(d==null){h.Say("Добыча больше недоступна");return;}
+            if(d.item!=null){
+                if(!Pack(h,d.item)){h.Say("Рюкзак заполнен");return;}
+                h.bag.Add(d.item);
+            }
+            h.gold+=d.gold;h.ore+=d.ore;drops.Remove(d);h.Say("Добыча получена");return;
+        }
+        if(h.room<0){
+            if(n>=0&&n<3){
+                int cost=h.ranks[n]==4?2:1;
+                if(c.name=="learn"&&h.ranks[n]<5&&h.points>=cost&&c.slot==h.ranks[n]){
+                    h.ranks[n]++;h.points-=cost;h.active=n;h.buys.Add("skill"+n);return;
+                }
+                if(c.name=="select"&&h.ranks[n]>0){h.active=n;return;}
+                if(c.name=="rune"&&h.ranks[n]>0&&n!=h.enchanted&&h.coins>=6){
+                    h.coins-=6;h.enchanted=n;h.buys.Add("rune"+n);return;
+                }
+            }
+            if(c.name=="deposit"){h.bank+=h.gold;h.storedOre+=h.ore;h.gold=h.ore=0;return;}
+            if(c.name=="withdraw"){h.gold+=h.bank;h.ore+=h.storedOre;h.bank=h.storedOre=0;return;}
+            if(c.name=="buy"){
+                var sale=h.shop.Find(g=>g.id==n);
+                if(sale==null)return;
+                if((sale.lunar?h.coins:h.gold)<sale.price){h.Say("Недостаточно монет");return;}
+                if(!Pack(h,sale)){h.Say("Рюкзак заполнен");return;}
+                if(sale.lunar)h.coins-=sale.price;else h.gold-=sale.price;
+                h.buys.Add("gear"+sale.slot);h.shop.Remove(sale);h.bag.Add(sale);return;
+            }
+        }
+        Gear item=h.bag.Find(g=>g.id==n);
+        if(item==null)return;
+        if(item.place>=0){
+            if(c.name=="move"&&Fits(h,item,c.slot)){item.place=c.slot;return;}
+            if(c.name=="drink"&&item.slot==9&&h.hp<h.max){
+                h.hp=Math.Min(h.max,h.hp+35);h.bag.Remove(item);return;
+            }
+            if(c.name=="drop"&&h.room>=0){h.bag.Remove(item);ScatterGear(h,h.room,item);return;}
+        }
+        if(h.room<0){
+            if(item.place>=0&&c.name=="store"){item.place=-2;return;}
+            if(item.place==-2&&c.name=="retrieve"){if(!Pack(h,item))h.Say("Рюкзак заполнен");return;}
+            if(item.place>=0&&c.name=="sell"&&!item.starter){h.gold+=item.price/2;h.bag.Remove(item);return;}
+            if(item.slot!=9&&item.place!=-2&&c.name=="forge"&&h.ore>=8&&h.forges<3&&h.combat<=0){
+                h.ore-=8;h.forges++;item.bonus=rng.Next(1,5);h.Recalculate();h.Say("Перековано · бонус +"+item.bonus);return;
+            }
+        }
+        if(h.combat>0){h.Say("Смена снаряжения после боя");return;}
+        if(c.name=="equip")h.Say(Equip(h,item));
+        if(c.name=="remove"&&item.place==-1){
+            if(!Pack(h,item))h.Say("Рюкзак заполнен");
+            h.Recalculate();
+        }
+    }
+}

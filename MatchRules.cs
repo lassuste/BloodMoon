@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 
-enum Mode { Classic, Survival, Teams, Hunters, Duel, Chaos, Traitor }
+enum Mode { Classic, Survival, Teams, Hunters, Duel, Chaos, Traitor, Dominion }
 enum Field { Circle, Coliseum, Ruins, Forge, Cemetery, Rift, Random }
 
 partial class Fighter {
@@ -36,7 +36,7 @@ partial class Game {
             case "armory":armory=value!=0;break;
             case "workshop":workshop=value!=0;break;
             case "paths":paths=value!=0;break;
-            case "mode":if(value<=6)mode=(Mode)value;break;
+            case "mode":if(value<=7)mode=(Mode)value;break;
             case "field":if(value<=6)selectedField=(Field)value;break;
             case "density":if(value<=2)density=value;break;
             case "size":if(value<=3)mapSize=value;break;
@@ -76,6 +76,11 @@ partial class Game {
                 f.level=4;Cards(f);
                 while(f.cards.Length>0)Pick(f,f.cards[rng.Next(f.cards.Length)]);
             }
+        }
+        if(mode==Mode.Dominion){
+            realm=new Dominion(party,seed);
+            phase=2;time=0;elapsed=0;
+            return;
         }
         if(mode==Mode.Duel){BeginArena();return;}
         StartMap();Position(155);

@@ -1,0 +1,348 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Web.Script.Serialization;
+
+static class MoonRules {
+    public const int Edge=4100, Sight=680, Watch=780, DoorSight=365, Ring=144, ExitLevel=3;
+    public const int Refill=90, Stock=180, Curse=45, Respawn=8, EventGap=150;
+    public static readonly int[] Capture={0,12,18,24}, Income={0,6,10,16}, Cost={0,6,12};
+    public static int Need(int level){return 12+level*4;}
+}
+class Pawn:Body {
+    // Negative room = personal cave, positive = personal farm, zero = overworld.
+    public int room,kind;
+    public double slow,stun,burnUntil,nextBurn,markUntil;
+    public Hunter markedBy,burnOwner;
+    public double burnPower;
+}
+partial class Hunter:Pawn {
+    public Fighter seat;
+    public Body home;
+    public int flag,hearts=3,level=1,xp,points,frags,captures,events,revision,target,active;
+    public int[] ranks=new int[3];
+    public bool discount,outOfPlay,manual,aimed;
+    public double ax,ay,dir,stale,curse,revive,combat,cast,dash,boost,shoot,block,hidden,haste,counter,think;
+    public double dashAngle;
+    public string cause="",note="";
+    public int notice;
+    public int Hero{get{return seat.hero;}}
+    public void Say(string text){note=text;notice++;}
+    public List<int> levels=new List<int>(),visits=new List<int>();
+    public List<string> buys=new List<string>();
+}
+class Stronghold:Body {
+    public Hunter owner,claim;
+    public int building=1,guardLevel=1,stock;
+    public double progress,next=MoonRules.Refill;
+    public bool contested;
+    public List<Beast> defenders=new List<Beast>();
+    public int Required{get{return MoonRules.Capture[building];}}
+}
+class SiteCamp:Body {
+    public int room,count;
+    public double due;
+    public List<Beast> pack=new List<Beast>();
+}
+partial class Dominion {
+    public List<Hunter> players=new List<Hunter>();
+    public List<Stronghold> towers=new List<Stronghold>();
+    public List<Beast> beasts=new List<Beast>();
+    readonly List<Body> rocks=new List<Body>();
+    readonly List<SiteCamp> camps=new List<SiteCamp>();
+    readonly Random rng;
+    int serial=10000;
+    public double clock;
+    public int winner;
+    public string result="";
+    const int Edge=MoonRules.Edge;
+    static Body At(double x,double y){return new Body{x=x,y=y};}
+    static double Bound(double v,int edge){return Math.Max(-edge,Math.Min(edge,v));}
+    static int Seconds(double v){return Math.Max(0,(int)Math.Ceiling(v-1e-8));}
+    static int[] XY(Body p){return new[]{(int)p.x,(int)p.y};}
+    static int Region(Body p){return (p.x>0?1:0)+(p.y>0?2:0);}
+    public Dominion(List<Fighter> party,int seed){
+        rng=new Random(seed);
+        double turn=rng.NextDouble()*Math.PI*2;
+        for(int i=0;i<party.Count;i++){
+            double a=turn+Math.PI*2*i/party.Count;
+            double radius=(Edge-130)/Math.Max(Math.Abs(Math.Cos(a)),Math.Abs(Math.Sin(a)));
+            Fighter seat=party[i];
+            var h=new Hunter{seat=seat,flag=i,id=seat.id,room=-seat.id,home=At(radius*Math.Cos(a),radius*Math.Sin(a))};
+            players.Add(h);Outfit(h);h.hp=h.max;
+            Camp(h.id,-250,-115,4);Camp(h.id,250,-115,4);
+        }
+        // A first objective on every approach, plus a contested central site.
+        foreach(var h in players){
+            double a=h.home.Angle(At(0,0))+(rng.NextDouble()-.5)*.6;
+            Tower(h.home.x+Math.Cos(a)*1350,h.home.y+Math.Sin(a)*1350);
+        }
+        Tower(rng.Next(-550,551),rng.Next(-550,551));
+        for(int i=-4;i<=4;i++)for(int j=-4;j<=4;j++){
+            var p=At(855*i+rng.Next(-170,171),855*j+rng.Next(-170,171));
+            if(towers.All(t=>p.Dist(t)>550)&&players.All(h=>h.home.Dist(p)>380))
+                Camp(0,p.x,p.y,p.Radius<2100?rng.Next(8,13):rng.Next(4,7));
+        }
+        // Isolated outcrops cannot form walls or seal an entrance.
+        for(int i=0;i<260;i++){
+            var b=At(rng.Next(-3850,3851),rng.Next(-3850,3851));
+            if(rocks.All(o=>o.Dist(b)>225)&&towers.All(t=>t.Dist(b)>450)&&
+               players.All(h=>h.home.Dist(b)>300)&&camps.All(c=>c.Dist(b)>230))rocks.Add(b);
+        }
+    }
+    void Tower(double x,double y){
+        var t=new Stronghold{x=x,y=y,id=++serial};
+        towers.Add(t);Garrison(t);
+    }
+    void Camp(int room,double x,double y,int count){
+        var c=new SiteCamp{room=room,x=x,y=y,count=count};
+        camps.Add(c);SpawnPack(c);
+    }
+    void Garrison(Stronghold t){
+        foreach(var m in t.defenders)m.hp=0;
+        t.defenders.Clear();
+        for(int i=0;i<5;i++){
+            var m=SpawnBeast(t,0,i,5,0);
+            m.tower=t;m.index=i;
+            t.defenders.Add(m);
+        }
+        ScaleGuards(t);
+    }
+    void ScaleGuards(Stronghold t){
+        foreach(var m in t.defenders){
+            double pct=m.hp/m.max;
+            m.kind=m.index%2==0?2:4;
+            if(t.guardLevel>=2&&m.index==1)m.kind=9;
+            if(t.guardLevel==3&&m.index==0)m.kind=8;
+            m.max=(m.kind==8?200:78)*(1+.35*(t.guardLevel-1));
+            m.hp=pct*m.max;
+        }
+    }
+    static bool Alive(Hunter h){return !h.outOfPlay&&h.hp>0;}
+    bool Sees(Hunter h,Body b){
+        return h!=null&&!h.outOfPlay&&(
+            h.room==0&&h.hp>0&&h.Dist(b)<=MoonRules.Sight||
+            h.room<0&&h.hp>0&&h.home.Dist(b)<=MoonRules.DoorSight||
+            towers.Any(t=>t.owner==h&&t.Dist(b)<=MoonRules.Watch));
+    }
+    bool Visible(Hunter h,int room,Body b){
+        return room==0?Sees(h,b):room>0&&room==h.room&&Alive(h);
+    }
+    void Control(Stronghold t){
+        if(clock+1e-7>=t.next){
+            t.next+=MoonRules.Refill;
+            if(t.stock==0)t.stock=MoonRules.Income[t.building];
+        }
+        if(t.defenders.Any(m=>m.hp>0))return;
+        var inside=players.Where(h=>Alive(h)&&h.room==0&&h.Dist(t)<=MoonRules.Ring).ToList();
+        if(!inside.Contains(t.claim)){t.claim=null;t.progress=0;}
+        t.contested=inside.Count>1;
+        if(inside.Count!=1||inside[0]==t.owner)return;
+        t.claim=inside[0];
+        t.claim.hidden=0;
+        t.progress+=step;
+        if(t.progress+1e-7<t.Required)return;
+        if(t.owner!=null){
+            t.owner.Say("Башня потеряна");
+            t.building=Math.Max(1,t.building-1);
+            t.guardLevel=Math.Max(1,t.guardLevel-1);
+        }
+        t.owner=t.claim;t.owner.captures++;
+        t.owner.Say("Башня ваша · сундук в центре");
+        t.claim=null;t.progress=0;
+        Garrison(t);
+    }
+    public void Forfeit(Fighter seat){
+        Eliminate(players.First(h=>h.seat==seat));
+    }
+    void Eliminate(Hunter h){
+        h.outOfPlay=true;h.hp=0;
+        foreach(var t in towers.Where(t=>t.owner==h)){
+            t.owner=null;t.claim=null;t.progress=0;t.contested=false;
+            t.building=t.guardLevel=1;Garrison(t);
+        }
+    }
+    void Death(Hunter h,string cause){
+        h.hp=0;h.cause=cause;h.seat.deaths++;
+        DropMoney(h);
+        h.curse=MoonRules.Curse;
+        if(h.hearts==0){Eliminate(h);return;}
+        h.hearts--;h.revive=MoonRules.Respawn;
+        Travel(h,-h.id);
+    }
+    void Travel(Hunter h,int room){
+        foreach(var b in bolts)if(b.shooter==h)b.end=0;
+        foreach(var e in effects)if(e.owner==h)e.end=0;
+        h.room=room;h.target=0;h.aimed=false;
+        h.x=room==0?h.home.x:0;h.y=room==0?h.home.y:room>0?225:0;
+        h.vx=h.vy=h.boost=h.hidden=h.block=h.counter=h.burnUntil=h.markUntil=h.stun=h.slow=0;
+        h.revision++;h.think=0;
+    }
+    void UseDoor(Hunter h){
+        if(h.room<0){
+            if(h.Dist(At(-255,0))<105)Travel(h,h.id);
+            else if(h.Dist(At(255,0))<105){
+                if(h.level<MoonRules.ExitLevel)h.Say("Для выхода нужен 3-й уровень");
+                else Travel(h,0);
+            }else h.Say("Слева полигон · справа общий мир");
+        }else if(h.room>0?h.Dist(At(0,260))<105:h.Dist(h.home)<105)Travel(h,-h.id);
+        else h.Say("Подойдите ко входу");
+    }
+    public void Input(Fighter seat,Command c){
+        var h=players.First(p=>p.seat==seat);
+        if(!Alive(h))return;
+        if(c.op=="walk"){
+            if(double.IsNaN(c.x)||double.IsNaN(c.y)||Math.Abs(c.x)>1||Math.Abs(c.y)>1)return;
+            h.vx=c.x;h.vy=c.y;h.stale=0;
+            if(c.x!=0||c.y!=0)h.dir=Math.Atan2(c.y,c.x);
+            h.manual=c.rule==1;
+            h.aimed=h.manual&&(c.slot!=0||c.level!=0);
+            h.ax=Bound(c.slot,2000);h.ay=Bound(c.level,2000);
+            if(h.manual)h.target=0;
+            return;
+        }
+        if(c.op!="moon"||c.version!=h.revision)return;
+        h.revision++;
+        switch(c.name){
+            case "door":UseDoor(h);break;
+            case "focus":
+                var enemy=players.Find(p=>p.id==c.choice);
+                h.target=enemy!=null&&CanTarget(h,enemy)?enemy.id:0;break;
+            case "dash":Roll(h);break;
+            case "cast":Spell(h);break;
+            case "chest":case "fort":case "guard":Improve(h,c.name);break;
+            case "event":VisitEvent(h,c.choice);break;
+            default:Inventory(h,c);break;
+        }
+    }
+    void Improve(Hunter h,string op){
+        var t=towers.Find(b=>b.owner==h&&h.Dist(b)<=(op=="chest"?62:MoonRules.Ring));
+        if(t==null||h.room!=0){h.Say("Нужна своя башня");return;}
+        if(op=="chest"){
+            h.coins+=t.stock;h.Say(t.stock==0?"Сундук пуст":"Лунные монеты +"+t.stock);t.stock=0;return;
+        }
+        int rank=op=="fort"?t.building:t.guardLevel;
+        if(rank>=3||h.coins<MoonRules.Cost[rank]){h.Say("Проверьте уровень и монеты");return;}
+        h.coins-=MoonRules.Cost[rank];
+        if(op=="fort")t.building++;
+        else{t.guardLevel++;ScaleGuards(t);}
+        h.buys.Add(op);h.Say("Улучшение применено");
+    }
+    double step;
+    public void Step(double dt){
+        if(result!="")return;
+        clock+=dt;step=dt;
+        UpdateEvent();
+        foreach(var h in players){
+            if(h.outOfPlay)continue;
+            if(h.room==0&&!h.visits.Contains(Region(h)))h.visits.Add(Region(h));
+            if(h.hp<=0){
+                h.revive-=dt;
+                if(h.revive<=1e-8){h.hp=h.max;h.revive=0;h.combat=0;h.Say(h.hearts==0?"Последняя жизнь":"Возрождение");}
+                continue;
+            }
+            HeroStep(h);
+        }
+        BattleStep();
+        foreach(var t in towers)Control(t);
+        drops.RemoveAll(d=>d.until<=clock);
+        var remaining=players.Where(h=>!h.outOfPlay).ToList();
+        if(remaining.Count<=1){
+            result=remaining.Count==0?"draw":"survival";
+            winner=remaining.Count==0?0:remaining[0].id;
+        }else if(towers[0].owner!=null&&towers.All(t=>t.owner==towers[0].owner)){
+            result="towers";winner=towers[0].owner.id;
+        }
+    }
+    static object Summary(Hunter h){
+        return new {h.id,h.flag,name=h.seat.name,hero=h.Hero,h.level,h.hearts,h.outOfPlay,h.captures,h.frags,h.events,h.cause,h.ranks,gear=h.bag.Where(i=>i.place==-1).Select(ItemView)};
+    }
+    public void Log(string path,int seed){
+        try{
+            var data=new {mode="Dominion",seed,clock,winner,result,contacts,players=players.Select(h=>new {
+                h.flag,hero=h.Hero,h.levels,h.visits,h.buys,h.ranks,h.captures,h.events,h.frags,h.hearts,h.outOfPlay,
+                gear=h.bag.Where(i=>i.place==-1).Select(ItemView)})};
+            System.IO.File.AppendAllText(path,new JavaScriptSerializer().Serialize(data)+Environment.NewLine);
+        }catch(System.IO.IOException){Game.statsFailed=true;}
+        catch(UnauthorizedAccessException){Game.statsFailed=true;}
+    }
+    public string Packet(Fighter seat,int host,int round,int phase,string msg){
+        if(seat==null)return new JavaScriptSerializer().Serialize(new {realm=true,phase,round,me=0,msg,url=Server.link});
+        var h=players.First(p=>p.seat==seat);
+        var data=new {
+            realm=true,solo=players.Any(p=>p.seat.bot),host,round,phase,me=h.id,session=seat.session,url=Server.link,msg,
+            t=(int)(clock*1000),winner,result,edge=Edge,count=towers.Count,alive=players.Count(p=>!p.outOfPlay),
+            scores=phase==5?players.Select(Summary):null,
+            self=new {h.id,h.flag,hero=h.Hero,h.room,x=(int)h.x,y=(int)h.y,home=XY(h.home),hp=Seconds(h.hp),max=(int)h.max,
+                h.hearts,h.level,h.xp,need=MoonRules.Need(h.level),h.points,h.active,h.ranks,h.revision,h.notice,h.note,
+                h.coins,h.gold,h.ore,h.bank,h.storedOre,h.forges,h.enchanted,h.outOfPlay,h.cause,h.target,held=towers.Count(b=>b.owner==h),
+                curse=Seconds(h.curse),revive=Seconds(h.revive),cast=Seconds(h.cast),dash=Seconds(h.dash),combat=Seconds(h.combat),
+                bag=h.bag.Select(ItemView),shop=h.room<0?h.shop.Select(ItemView):null,stock=Seconds(h.refresh-clock)},
+            bases=players.Where(p=>Sees(h,p.home)).Select(p=>new {p.flag,at=XY(p.home)}),
+            towers=towers.Where(t=>Sees(h,t)).Select(t=>new {at=XY(t),owner=t.owner==null?-1:t.owner.flag,
+                name=t.owner==null?"Нейтральная":t.owner.seat.name,t.building,t.guardLevel,t.stock,
+                left=Seconds(t.next-clock),progress=(int)(100*t.progress/t.Required),t.contested,
+                guards=t.defenders.Count(m=>m.hp>0),need=t.Required}),
+            units=players.Where(p=>Alive(p)&&(p==h||p.room==0&&p.hidden<=0&&Sees(h,p))).Cast<Pawn>()
+                .Concat(beasts.Where(m=>m.hp>0&&Visible(h,m.room,m))).Select(UnitView),
+            camps=camps.Where(c=>Visible(h,c.room,c)).Select(c=>new {at=XY(c),c.room,c.count,left=Seconds(c.due-clock)}),
+            rocks=rocks.Where(o=>Sees(h,o)).Select(XY),
+            loot=drops.Where(d=>Visible(h,d.room,d)).Select(d=>new {at=XY(d),d.room,d.id,d.gold,d.ore,gear=ItemView(d.item),left=Seconds(d.until-clock)}),
+            fx=effects.Where(e=>Visible(h,e.room,e)).Select(e=>new {at=XY(e),e.room,e.type,e.size,left=Seconds(e.end-clock),e.id}),
+            shots=bolts.Where(b=>Visible(h,b.room,b)).Select(b=>new {at=XY(b),b.room,b.color}),
+            encounter=EventView(h)
+        };
+        return new JavaScriptSerializer().Serialize(data);
+    }
+}
+
+partial class Dominion {
+    static readonly string[] Events={"Караван","Прорыв","Лунный осколок","Склеп","Странствующий торговец"};
+    Body site;
+    double nextEvent=MoonRules.EventGap,started;
+    int eventType=-1;
+    readonly List<Beast> wave=new List<Beast>();
+    readonly List<Hunter> customers=new List<Hunter>();
+    void UpdateEvent(){
+        if(clock>=nextEvent){
+            started=clock;nextEvent+=MoonRules.EventGap;
+            eventType=(eventType+1+rng.Next(Events.Length-1))%Events.Length;
+            site=At(rng.Next(-2600,2601),rng.Next(-2600,2601));
+            while(rocks.Any(b=>site.Dist(b)<200)||towers.Any(t=>site.Dist(t)<350))
+                site=At(rng.Next(-2600,2601),rng.Next(-2600,2601));
+            customers.Clear();wave.Clear();
+            if(eventType==0||eventType==1||eventType==3){
+                int n=eventType==3?4:eventType==0?5:9;
+                for(int i=0;i<n;i++)wave.Add(SpawnBeast(site,0,i,n,eventType==3&&i==0?8:i%2==0?2:4));
+            }
+        }
+        if(site==null)return;
+        if(eventType==0&&clock-started<60)site.x+=step*14;
+        if(clock-started>=120)EndEvent();
+    }
+    void EndEvent(){site=null;foreach(var m in wave)m.hp=0;}
+    void VisitEvent(Hunter h,int action){
+        if(site==null||h.room!=0||h.Dist(site)>100||customers.Contains(h))return;
+        if(eventType==4){
+            if(h.gold<30){h.Say("Нужно 30 золота");return;}
+            var g=Create(h.Hero,6,h.level,true);
+            if(!Pack(h,g)){h.Say("Рюкзак заполнен");return;}
+            h.bag.Add(g);h.gold-=30;customers.Add(h);
+        }else{
+            if(eventType==2&&clock-started<30){h.Say("Осколок ещё летит");return;}
+            if(eventType==0&&action==1){h.gold+=18;}
+            else if(wave.Any(m=>m.hp>0)){h.Say("Добейте охрану");return;}
+            else if(eventType==0){
+                h.discount=true;h.Say("Скидка 25% до обновления товаров");
+                foreach(var g in h.shop)if(!g.lunar)g.price=g.price*3/4;
+            }else ScatterGear(site,0,Create(h.Hero,rng.Next(9),h.level,true));
+            EndEvent();
+        }
+        h.events++;h.xp+=6;LevelUp(h);
+    }
+    object EventView(Hunter h){
+        if(site==null)return null;
+        return new {name=Events[eventType],kind=eventType,left=Seconds(started+120-clock),
+            at=Sees(h,site)?XY(site):null,used=customers.Contains(h)};
+    }
+}
