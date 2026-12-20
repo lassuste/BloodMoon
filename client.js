@@ -450,7 +450,9 @@ function connect(){
  if(s.msg&&prev?.msg!=s.msg)toast(s.msg);
  if(lastPhase!=s.phase){
  resetKeys();watchId=0;bigMap=false;lastPhase=s.phase;particles=[];flashes=[];floats=[];if((s.phase==1||s.phase==3)&&me){$('veil').hidden=true;listening=null;tone(170,680,.7,'triangle',.13)}
- if(s.phase==5&&me){$('close').click();tone(victory(s)?395:210,victory(s)?960:63,1,'triangle',.16)}
+ if(s.phase==5&&me){$('close').click();
+ if(s.outcome==='draw'){tone(330,330,.18);setTimeout(()=>tone(392,392,.2),190)}
+ else tone(victory(s)?395:210,victory(s)?960:63,1,'triangle',.16)}
  }
  if(s.phase===4&&s.autoPicks&&prev?.phase!==4)toast('Автовыбор улучшений · '+s.autoPicks);
  if(prev&&s.phase>0)events(s,prev);

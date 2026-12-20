@@ -110,6 +110,21 @@ partial class Game{
     int seed,nextOffer;
     bool relativeHP=true,timedOut;
     int[] places;
+    string outcome="playing";
+    int[] finalists=new int[0];
+    // Party order is stable throughout combat. Keep the last nonempty set
+    // of contenders so an earlier elimination cannot win a simultaneous KO.
+    int aliveMask;
+    void RememberContenders(){
+        int mask=0;
+        for(int i=0;i<party.Count;i++)
+            if(!party[i].away&&party[i].hp>0)mask|=1<<i;
+        if(mask!=0)aliveMask=mask;
+    }
+    void ResetOutcome(){
+        outcome="playing";winner=winningTeam=aliveMask=0;timedOut=false;
+        finalists=new int[0];places=null;
+    }
     int serial,phase,winner,round,duration=180,arenaTime=120;
     int Edge=Terrain.Edge;
     const int Arena=760;
@@ -171,14 +186,15 @@ partial class Game{
         foreach(var other in party)other.Forget(p);
         p.ClearCombat();
         if(Host==0)Reset();
+        else if(phase==4&&ArenaDecided())Finish(true);
         else if(Battle&&!Cooperative&&(party.Count(f=>!f.away)==1||
-            Sides&&party.Where(f=>!f.away).Select(f=>f.team).Distinct().Count()<2))Finish();
+            Sides&&party.Where(f=>!f.away).Select(f=>f.team).Distinct().Count()<2))Finish(true);
     }
     void Reset(){
         quick=practice=false;
         foreach(var f in party)if(f.reconnectLeft>0)f.away=true;
         ClearMap();ResetRules();
-        timedOut=false;phase=0;winner=0;spawn=time=elapsed=zone=0;mobs.Clear();shots.Clear();gems.Clear();arcs.Clear();children.Clear();effects.Clear();drops.Clear();lures.Clear();
+        ResetOutcome();phase=0;spawn=time=elapsed=zone=0;mobs.Clear();shots.Clear();gems.Clear();arcs.Clear();children.Clear();effects.Clear();drops.Clear();lures.Clear();
         party.RemoveAll(p=>p.away||p.bot);
         foreach(var p in party){p.Reset();p.x=p.y=0;}
     }
@@ -797,21 +813,30 @@ partial class Game{
         if(!relativeHP)ranked=ranked.ThenByDescending(p=>p.kills);
         return ranked.ThenBy(p=>p.id);
     }
-    void Finish(){
+    void Finish(bool abandoned=false){
+        if(phase==5)return;
         int lastPhase=phase;
+        bool draw=phase==4&&!abandoned&&!party.Any(p=>p.hp>0&&!p.away);
         timedOut=phase==4&&time<=0&&party.Count(p=>p.hp>0)>1;
+        outcome=abandoned?"abandoned":draw?"draw":timedOut?"timeout":"lastAlive";
         phase=5;time=0;
-        places=Standings().Select(p=>p.id).ToArray();
-        winner=places.FirstOrDefault();
-        if(Cooperative){
-            if(!success)winner=0;
-        }else if(Sides&&winner!=0)winningTeam=party.First(f=>f.id==winner).team;
+        if(draw){
+            finalists=party.Where((p,i)=>!p.away&&(aliveMask&(1<<i))!=0).Select(p=>p.id).ToArray();
+            places=finalists.Concat(Standings().Select(p=>p.id).Except(finalists)).ToArray();
+            winner=winningTeam=0;
+        }else{
+            places=Standings().Select(p=>p.id).ToArray();
+            winner=places.FirstOrDefault();
+            if(Cooperative){
+                if(!success)winner=0;
+            }else if(Sides&&winner!=0)winningTeam=party.First(f=>f.id==winner).team;
+        }
         if(statsPath!=null)SaveStats(lastPhase==4?elapsed:0);
     }
     void SaveStats(double arenaSeconds){
         // Local, opt-in JSON lines. No player names or network addresses.
         var record=new {
-            seed, duration, arenaTime, arenaSeconds, firstContact, firstElimination, quick, practice, winner, relativeHP, timedOut,
+            seed, duration, arenaTime, arenaSeconds, firstContact, firstElimination, quick, practice, outcome, finalists, winner, relativeHP, timedOut,
             mode,field,winningTeam,success,wave,bosses,density,mapSize,frequency,curses,supplies,bossEnabled,moonEnabled,
             players=party.Select(p=>new {
                 p.id,p.hero,p.team,p.bot,p.away,p.level,p.kills,p.frags,p.deaths,
@@ -850,7 +875,7 @@ partial class Game{
         }
         if(phase==3){
             if(time<=0){
-                phase=4;time=test?9:arenaTime;
+                phase=4;time=test?9:arenaTime;RememberContenders();
                 foreach(var p in party){
                     if(p.away)continue;
                     while(p.cards.Length>0){p.autoPicks++;Pick(p,p.cards[0]);}
@@ -864,6 +889,7 @@ partial class Game{
             double progress=Clamp((elapsed-(test?1:7))/(test?6:arenaTime-13),0,1);
             zone=Arena-(Arena-25)*progress;
             if(time<=0||ArenaDecided()){Finish();return;}
+            RememberContenders();
             FieldTick(dt);
         }else{
             AdvanceHunt(dt);
@@ -931,6 +957,8 @@ partial class Game{
         }
         Shots(dt,duel);mobs.RemoveAll(m=>m.hp<=0);mobs.AddRange(children);children.Clear();
         if(!duel){Loot(dt);ModeTick(dt);}
+        else if(ArenaDecided())Finish();
+        else RememberContenders();
     }
 
     public void Broadcast(){
@@ -939,6 +967,7 @@ partial class Game{
             .Append(",\"timedOut\":").Append(timedOut?1:0)
             .Append(",\"recipes\":").Append(Balance.RecipeJson)
             .Append(",\"caps\":[").Append(string.Join(",",Balance.Caps)).Append("]");
+        sb.Append(",\"outcome\":\"").Append(outcome).Append("\",\"finalists\":[").Append(string.Join(",",finalists)).Append(']');
         ItemState(sb);MapState(sb);EventState(sb);RulesState(sb);
         if(phase==5){
             sb.Append(",\"places\":[").Append(string.Join(",",places)).Append("],\"totals\":{");

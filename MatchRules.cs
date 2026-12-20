@@ -55,6 +55,7 @@ partial class Game {
         ResetField();
     }
     void BeginMatch(){
+        ResetOutcome();
         field=selectedField==Field.Random?(Field)rng.Next(6):selectedField;
         if(party.Count==1)party.Add(new Fighter(){id=++serial,name="Морок",hero=(party[0].hero+rng.Next(1,6))%6,bot=true});
         round++;phase=1;time=test?.3:3;

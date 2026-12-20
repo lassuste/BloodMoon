@@ -59,10 +59,12 @@ function matchLobby(s,host){
  $('start').innerHTML=icon('swords')+(host?(n===1?'Играть с ботом':'Начать бой'):'Ждём старта…')
 }
 function victory(s){
+ if(s.outcome==="draw")return false;
  if(coop(s))return !!s.success;
  return s.teamWin?me[44]===s.teamWin:s.win===s.me
 }
 function matchResult(s,win){
+ if(s.outcome==="draw")return "Ничья";
  if(coop(s))return (s.success?'Победа отряда':'Поражение отряда');
  if(s.teamWin)return s.settings.mode===6?'Победил '+sideName(s,s.teamWin).toLowerCase():'Победа команды «'+sideName(s,s.teamWin)+'»';
  return victory(s)?'Победа!':'Победил '+(win?.[1]||'—')
@@ -145,7 +147,7 @@ function resultPlayer(panel,s,p,position){
  details.name='players';details.dataset.player=id;
  const line=resultPart(details,'summary','');
  const winner=!left&&(coop(s)?s.success:s.teamWin?p[44]===s.teamWin:id===s.win);
- resultPart(line,'span','medal',left?'–':winner?'♛':coop(s)?'·':position+1);
+ resultPart(line,'span','medal',left?'–':s.finalists?.includes(id)?'=':winner?'♛':coop(s)?'·':position+1);
  line.append(portrait(hero));
  const info=resultPart(line,'div','identity');
  resultPart(info,'b','',player+(p===me?' · вы':''));
@@ -184,6 +186,8 @@ function results(s,host){
  resultPart(panel,'h2','',matchResult(s,s.p.find(f=>f[0]===s.win)));
  const subtitle=s.inHunt&&!coop(s)?'Охота':coop(s)?s.settings.mode===1?'Волна '+s.wave:'Вестники · '+s.bosses+' / 3':fieldNames[s.field];
  resultPart(panel,'div','roundLine',subtitle+'  ·  '+timeFmt(s.elapsed)+'  ·  № '+s.seed);
+ if(s.outcome==='draw')resultPart(panel,'p','','Последние герои погибли одновременно. Ничья между игроками · '+s.finalists.map(id=>s.p.find(p=>p[0]===id)[1]).join(', '));
+ if(s.outcome==='abandoned')resultPart(panel,'p','','Матч завершён из-за выхода участника.');
  if(s.timedOut)resultPart(panel,'p','', 'Время вышло. '+$('tieHelp').textContent);
  resultPart(panel,'p','expandHint','Нажмите на героя, чтобы увидеть статистику и навыки');
  for(const [rank,id] of s.places.entries())resultPlayer(panel,s,s.p.find(p=>p[0]===id),rank);

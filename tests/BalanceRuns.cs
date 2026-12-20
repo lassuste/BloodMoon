@@ -47,7 +47,7 @@ partial class Game {
             if(phase==4&&(gems.Count>0||drops.Count>0||party.Any(f=>f.hp>f.arenaHP)))
                 throw new Exception("Arena loot or healing on map "+map);
         }
-        if(phase!=5||winner==0)throw new Exception("Unfinished match on map "+map);
+        if(phase!=5||(winner==0&&outcome!="draw"))throw new Exception("Unfinished match on map "+map);
         Console.WriteLine("{0},{1},{2},{3},{4},{5},{6},{7},{8:F3},{9}",mode,seed,field,heroes.Length,
             string.Join("-",heroes),seat,party.FindIndex(f=>f.id==winner),winningTeam,elapsed,timedOut?1:0);
     }

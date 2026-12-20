@@ -1029,7 +1029,29 @@ partial class Game {
         Input(peers[0],new Command{op="quick"});Tick(125);
         Check(phase==2&&!timeline.Any(c=>c.kind==HuntEvent.Chest),"events off");
     }
+    void LastTick(Mode kind,int early){
+        for(int i=0;i<4;i++)Add(i);
+        mode=kind;BeginMatch();if(phase!=3)BeginArena();
+        time=.01;Tick(1);
+        var outFirst=party[early];
+        if(kind==Mode.Traitor)outFirst=party.First(p=>p!=traitor);
+        outFirst.frags=10;
+        Hit(null,outFirst,999,true,"Круг");
+        Tick(1);
+        Check(phase==4,"more than one side left");
+        foreach(var f in party)if(f.hp>0){f.x=900;f.hp=.1;}
+        Tick(1);
+        Check(phase==5&&outcome=="draw"&&winner==0&&winningTeam==0&&!timedOut,"draw");
+        Check(finalists.Length==3&&!finalists.Contains(outFirst.id)&&places.Last()==outFirst.id,"finalists only");
+        Finish();Check(outcome=="draw","finish once");
+        Input(peers[0],new Command{op="rematch",round=round});
+        Check(outcome=="playing"&&finalists.Length==0,"reset draw");
+    }
     public static void Main(){
+        new Game().LastTick(Mode.Duel,0);
+        new Game().LastTick(Mode.Classic,3);
+        new Game().LastTick(Mode.Teams,0);
+        new Game().LastTick(Mode.Traitor,0);
         new Game().QuickCycle();
         new Game().Training();
         new Game().TraitorProjectiles();
