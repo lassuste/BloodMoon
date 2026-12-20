@@ -63,7 +63,13 @@ partial class Fighter:Body{
     public bool Running{get{return hero==0&&running+1e-8>=Balance.RunTime;}}
     public bool Tough{get{return hero==2&&hp<max*Balance.LowHP;}}
     public double DashPower{get{return 1+Balance.DamageRank*rank[0]+Balance.AssaultRank*rank[19];}}
+    public string session=Guid.NewGuid().ToString("N");
+    public double reconnectLeft;
+    public double lastX,lastY;
+    public int autoPicks;
+    public string defeat="";
     public void ClearCombat(){
+        dx=dy=lastX=lastY=0;
         ClearStatus();
         shield=shieldTime=revengeTime=parasiteImmunity=0;
         active=running=boost=0;directHits=0;
@@ -74,6 +80,7 @@ partial class Fighter:Body{
     public double Delay{get{return Balance.Interval[hero]/(1+Balance.RateRank*rank[2])/(pact==Pact.Glass?1+Balance.PactRate:1)/(Running?1+Balance.RunRate:1);}}
     public double Cool{get{return Math.Max(Balance.DashMinimum,Balance.DashCooldown-Balance.DashRank*rank[7]);}}
     public void Reset(){
+        autoPicks=0;defeat="";
         ResetHunt();ResetInventory(false);
         evolutions.Clear();nextRecipe=0;
         offer=0;rerolled=canReroll=quickCast=strongCast=longCast=false;
@@ -111,10 +118,45 @@ partial class Game{
     public bool Battle{get{return phase>=1&&phase<=4;}}
     int Host{get{var h=party.FirstOrDefault(p=>!p.bot&&!p.away);return h==null?0:h.id;}}
     static double Clamp(double x,double min,double max){return Math.Max(min,Math.Min(max,x));}
+    bool quick,practice;
+    double firstElimination=-1;
+    public void Disconnect(Peer peer){
+        var f=peer.player;
+        if(f==null||!Battle){Leave(peer);return;}
+        peers.Remove(peer);
+        peer.player=null;
+        f.dx=f.dy=0;
+        f.reconnectLeft=20;
+    }
+    public void CheckConnections(double dt){
+        for(int i=party.Count-1;i>=0;i--){
+            var f=party[i];
+            if(f.reconnectLeft<=0)continue;
+            f.reconnectLeft=Countdown(f.reconnectLeft,dt);
+            if(f.reconnectLeft==0){
+                Leave(new Peer{player=f});
+                return; // Leave may reset the whole party.
+            }
+        }
+    }
+    void Resume(Peer peer,string ticket){
+        var f=party.Find(player=>!player.away&&player.reconnectLeft>0&&player.session==ticket);
+        if(f==null){peer.notice="Место недоступно · дождитесь лобби";return;}
+        f.reconnectLeft=0;
+        peer.player=f;
+        peer.sentLayout=null;
+        peer.notice="Вы вернулись в матч";
+    }
+    void StartRound(){
+        seed=fixedSeed??rng.Next();
+        rng=new Random(seed);
+        firstElimination=-1;
+        BeginMatch();
+    }
     public void Leave(Peer peer){
         peers.Remove(peer);
         Fighter p=peer.player;if(p==null)return;
-        peer.player=null;p.away=true;
+        peer.player=null;p.away=true;p.reconnectLeft=0;p.session="";
         if(phase==5){
             if(Host==0)Reset();
             return;
@@ -132,6 +174,8 @@ partial class Game{
             Sides&&party.Where(f=>!f.away).Select(f=>f.team).Distinct().Count()<2))Finish();
     }
     void Reset(){
+        quick=practice=false;
+        foreach(var f in party)if(f.reconnectLeft>0)f.away=true;
         ClearMap();ResetRules();
         timedOut=false;phase=0;winner=0;spawn=time=elapsed=zone=0;mobs.Clear();shots.Clear();gems.Clear();arcs.Clear();children.Clear();effects.Clear();drops.Clear();lures.Clear();
         party.RemoveAll(p=>p.away||p.bot);
@@ -141,25 +185,44 @@ partial class Game{
         Fighter p=peer.player;
         if(cmd.op!="move"&&cmd.op!="ping")peer.notice="";
         if(cmd.op=="leave"){Leave(peer);peers.Add(peer);return;}
-        if(cmd.op=="join"&&p==null&&phase==0){
+        if(cmd.op=="resume"&&p==null){Resume(peer,cmd.name);return;}
+        if(cmd.op=="practice"&&party.Count!=0){peer.notice="Для тренировки нужно пустое лобби";return;}
+        if((cmd.op=="join"||cmd.op=="practice")&&p==null&&phase==0){
             if(party.Count>=8){peer.notice="Зал заполнен";return;}
             string n=Regex.Replace(cmd.name??"",@"[^\p{L}\p{Nd} _-]","").Trim();
             if(n.Length==0)n="Странник";if(n.Length>14)n=n.Substring(0,14);
             string baseName=n;int j=1;while(party.Any(a=>a.name==n))n=baseName+" "+(++j);
             peer.player=p=new Fighter(){id=++serial,name=n,hero=Math.Min(5,Math.Max(0,cmd.hero))};
-            p.chosenHero=p.hero;p.Reset();party.Add(p);return;
+            p.chosenHero=p.hero;p.Reset();party.Add(p);
+            if(cmd.op!="practice")return;
         }
         if(p==null)return;
+        if(cmd.op=="rematch"&&phase==5&&p.id==Host&&cmd.round==round){
+            if(party.Any(f=>f.reconnectLeft>0)){peer.notice="Ждём переподключения игрока";return;}
+            bool repeatQuick=quick,repeatPractice=practice;
+            Reset();
+            peer.notice=InvalidStart();
+            if(peer.notice!="")return;
+            quick=repeatQuick;practice=repeatPractice;
+            StartRound();return;
+        }
         if(cmd.op=="back"&&p.id==Host&&(phase==5||party.Any(f=>f.bot))){Reset();return;}
         if(phase==0&&p.id==Host){
             if(cmd.op=="option")Option(cmd.name,cmd.choice);
             if(cmd.op=="time"&&new int[]{60,90,180,300,480,600}.Contains(cmd.time))duration=cmd.time;
             if(cmd.op=="arena"&&new int[]{60,120,180,300}.Contains(cmd.time))arenaTime=cmd.time;
             if(cmd.op=="rule"&&(cmd.rule==0||cmd.rule==1))relativeHP=cmd.rule==1;
+            if(cmd.op=="quick"||cmd.op=="practice"){
+                practice=cmd.op=="practice";
+                quick=!practice;
+                mode=Mode.Classic;selectedField=Field.Circle;
+                duration=practice?60:180;arenaTime=60;mapSize=0;
+                density=1;relativeHP=true;
+                StartRound();return;
+            }
             if(cmd.op=="start"){
                 peer.notice=InvalidStart();if(peer.notice!="")return;
-                seed=rng.Next();if(fixedSeed.HasValue)seed=fixedSeed.Value;
-                rng=new Random(seed);BeginMatch();
+                StartRound();
             }
             return;
         }
@@ -175,13 +238,23 @@ partial class Game{
         }
         if(cmd.op=="use"||cmd.op=="swap"){ItemCommand(p,cmd);return;}
         if(cmd.op=="ability"&&(phase==2||phase==4)){
+            if(!p.Hidden&&p.cooldown>0){peer.notice="Способность перезаряжается";return;}
+            if(p.frozen>0){peer.notice="Герой заморожен";return;}
             Cast(p);
             if(p.hero==0&&p.cooldown<=0&&p.frozen<=0&&p.boost<=0)peer.notice="Нет цели в радиусе атаки";
         }
         if(cmd.op=="move"||cmd.op=="dash"){
             if(double.IsNaN(cmd.x)||double.IsNaN(cmd.y)||double.IsInfinity(cmd.x)||double.IsInfinity(cmd.y))return;
             p.stale=0;p.dx=Clamp(cmd.x,-1,1);p.dy=Clamp(cmd.y,-1,1);
-            if(cmd.op=="dash"&&(phase==2||phase==4)&&p.hp>0)Dash(p);
+            if(phase==2||phase==4){
+                if(Math.Abs(p.dx)+Math.Abs(p.dy)>=.1){p.lastX=p.dx;p.lastY=p.dy;}
+                if(cmd.op=="dash"){
+                    if(p.lastX==0&&p.lastY==0)peer.notice="Укажите направление рывка";
+                    else if(p.frozen>0)peer.notice="Герой заморожен";
+                    else if(p.dash>0)peer.notice="Рывок перезаряжается";
+                    else Dash(p);
+                }
+            }
         }
         if((phase==2||phase==3)&&p.cards.Length>0&&cmd.offer==p.offer&&cmd.level==p.picks){
             if(cmd.op=="pick"&&p.cards.Contains(cmd.choice))Pick(p,cmd.choice);
@@ -311,7 +384,7 @@ partial class Game{
             mobs.Add(NewMob(kind,x,y));return;
         }
     }
-    void Hit(Fighter f,Body target,double damage,bool pure=false){
+    void Hit(Fighter f,Body target,double damage,bool pure=false,string cause=null){
         if(target.hp<=0||(!pure&&target.guard>0))return;
         if(f!=null&&(f.away||Ally(f,target)||phase!=4&&target is Fighter))return;
         if(f!=null&&target is Mob&&((Mob)target).type==Balance.Herald&&f.Radius>Balance.BossRange)return;
@@ -361,6 +434,10 @@ partial class Game{
         }else{
             if(f!=null)f.frags++;
             var dead=(Fighter)target;
+            if(phase==4){
+                if(firstElimination<0)firstElimination=elapsed;
+                dead.defeat=(f==null?"":f.name+" · ")+(cause??(f==null?"Опасность арены":"Атака"));
+            }
             dead.ClearCombat();
             dead.deaths++;dead.haste=0;
             if(phase==2)DeathMark(dead);
@@ -370,7 +447,7 @@ partial class Game{
     // Only physical contact enters here. Reflections, waves and zone damage use Hit directly.
     void Contact(Body attacker,Fighter victim,double damage){
         double hp=victim.hp;
-        Hit(attacker as Fighter,victim,damage);
+        Hit(attacker as Fighter,victim,damage,false,attacker is Mob?"Монстр":"Клинки");
         double loss=hp-victim.hp;
         var mob=attacker as Mob;
         if(loss>0&&victim.hp>0&&mob!=null&&mob.type==Balance.Parasite&&victim.parasiteImmunity<=0){
@@ -378,7 +455,7 @@ partial class Game{
             victim.parasiteImmunity=Balance.ParasiteGrace;
         }
         if(loss<=0||victim.rank[Balance.Thorns]==0)return;
-        Hit(victim,attacker,loss*Balance.ReflectRank*victim.rank[Balance.Thorns]);
+        Hit(victim,attacker,loss*Balance.ReflectRank*victim.rank[Balance.Thorns],false,"Шипы");
         if(victim.hp>0&&victim.revengeTime<=0&&victim.evolutions.Contains(Balance.Revenge)){
             victim.revengeTime=Balance.RevengeTime;
             Pulse(victim,victim,EffectKind.Revenge,Balance.RevengeRadius,Balance.RevengeDamage);
@@ -391,7 +468,7 @@ partial class Game{
             if(t.tick<=0&&t.source!=null){
                 t.tick+=.5;
                 int rank=t.source.PoisonRank;
-                Hit(t.source,t,rank*(phase==4?Balance.ArenaPoisonRank:Balance.PoisonRank)*t.poisonScale);
+                Hit(t.source,t,rank*(phase==4?Balance.ArenaPoisonRank:Balance.PoisonRank)*t.poisonScale,false,"Яд");
             }
         }
         if(t.burn>0){
@@ -399,7 +476,7 @@ partial class Game{
             if(t.burnTick<=1e-8&&t.burner!=null){
                 t.burnTick+=Balance.EffectTick;
                 double fire=(t.burner.hero==1?Balance.BurnDamage:0)+t.burner.rank[Balance.Flame]*Balance.FlameDamage;
-                Hit(t.burner,t,fire*(phase==4?Balance.ArenaAttack:1));
+                Hit(t.burner,t,fire*(phase==4?Balance.ArenaAttack:1),false,"Горение");
             }
         }
     }
@@ -649,7 +726,7 @@ partial class Game{
                 if(b.enemy){Hit(null,t,b.power);t.guard=.22;b.life=0;break;}
                 b.hits.Add(t.id);
                 if(b.secondary){
-                    Hit(f,t,b.power);
+                    Hit(f,t,b.power,false,"Снаряд");
                     if(!Bounce(b,targets))b.life=0;
                     break;
                 }
@@ -657,7 +734,7 @@ partial class Game{
                 if(f.hero==3&&t.venom>0)damage*=1+Balance.WeakSpot;
                 if(b.attack&&b.crit&&t.hp<=t.max*Balance.ExecuteHP&&f.evolutions.Contains(Balance.Execute))
                     damage*=1+Balance.ExecuteBonus;
-                Hit(f,t,damage);
+                Hit(f,t,damage,false,"Снаряд");
                 if(f.hp>0&&f.hero==5&&++f.directHits>=Balance.OverloadHits){
                     f.directHits=0;
                     Pulse(f,t,EffectKind.Pulse,Balance.OverloadRadius,Balance.OverloadDamage);
@@ -732,11 +809,11 @@ partial class Game{
     void SaveStats(double arenaSeconds){
         // Local, opt-in JSON lines. No player names or network addresses.
         var record=new {
-            seed, duration, arenaTime, arenaSeconds, winner, relativeHP, timedOut,
+            seed, duration, arenaTime, arenaSeconds, firstElimination, quick, practice, winner, relativeHP, timedOut,
             mode,field,winningTeam,success,wave,bosses,density,mapSize,frequency,curses,supplies,bossEnabled,moonEnabled,
             players=party.Select(p=>new {
                 p.id,p.hero,p.team,p.bot,p.away,p.level,p.kills,p.frags,p.deaths,
-                p.arenaHP,p.hp,p.max,p.rank,p.damageDone,p.damageTaken,
+                p.arenaHP,p.autoPicks,p.hp,p.max,p.rank,p.damageDone,p.damageTaken,
                 p.rerolled,p.quickCast,p.strongCast,p.longCast,p.evolutions,p.marks,p.itemsUsed,p.cleansed,p.pact,p.usedShrine,p.bossDamage,p.bossXP,
                 meanPickSeconds=p.huntPicks>1?(double?)(p.choiceIntervals/(p.huntPicks-1)):null
             }).ToArray()
@@ -774,7 +851,7 @@ partial class Game{
                 phase=4;time=test?9:arenaTime;
                 foreach(var p in party){
                     if(p.away)continue;
-                    while(p.cards.Length>0)Pick(p,p.cards[0]);
+                    while(p.cards.Length>0){p.autoPicks++;Pick(p,p.cards[0]);}
                 }
             }
             return;
@@ -839,7 +916,7 @@ partial class Game{
             if(duel&&f.Dist(center)>zone){
                 double limit=(zone+64)/f.Dist(center);
                 if(limit<1){f.x=center.x+(f.x-center.x)*limit;f.y=center.y+(f.y-center.y)*limit;}
-                Hit(null,f,dt*(30+Math.Max(0,12-time)*4),true);
+                Hit(null,f,dt*(30+Math.Max(0,12-time)*4),true,"Круг");
             }
             if(f.hp>0&&f.frozen<=0&&!f.Hidden)Attack(f,dt);
         }
@@ -912,6 +989,14 @@ partial class Game{
         foreach(var peer in peers){
             var p=peer.player;
             string own=p!=null&&p.Hidden?",\"pos\":["+(int)p.x+","+(int)p.y+"]":"";
+            if(p!=null){
+                Body target=null;
+                if((phase==2||phase==4)&&p.hp>0&&!p.Hidden&&p.frozen<=0)
+                    target=Nearest(p,phase==4?1180:490);
+                own+=",\"session\":\""+p.session+"\",\"target\":"+(target==null?0:target.id)
+                    +",\"autoPicks\":"+p.autoPicks+",\"arenaHP\":"+(int)Math.Ceiling(p.arenaHP)
+                    +",\"defeat\":\""+p.defeat+"\",\"practice\":"+(practice?1:0);
+            }
             own+=PrivateRole(p);
             string layout=land==null?null:land.layout;
             if(layout!=null&&peer.sentLayout!=layout)

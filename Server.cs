@@ -16,8 +16,8 @@ using System.Drawing;
 [assembly: AssemblyTitle("Багровая луна II")]
 [assembly: AssemblyProduct("BloodMoon II")]
 [assembly: AssemblyVersion("2.0.0.0")]
-[assembly: AssemblyFileVersion("2.0.0.1")]
-[assembly: AssemblyInformationalVersion("2.0.0-rc.1")]
+[assembly: AssemblyFileVersion("2.0.0.2")]
+[assembly: AssemblyInformationalVersion("2.0.0-rc.2")]
 
 class Peer {
     public bool remote;
@@ -155,7 +155,7 @@ class Server {
             if(!files.TryGetValue(path,out data)){Write(s,"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n");return;}
             Write(s,"HTTP/1.1 200 OK\r\nContent-Type: "+(path.EndsWith(".js")?"text/javascript":"text/html")+"; charset=utf-8\r\nX-Frame-Options: DENY\r\nConnection: close\r\nCache-Control: no-store\r\nContent-Length: "+data.Length+"\r\n\r\n");
             s.Write(data,0,data.Length);
-        }catch{}finally{p.Close();lock(game)game.Leave(p);Interlocked.Decrement(ref open);}
+        }catch{}finally{p.Close();lock(game)game.Disconnect(p);Interlocked.Decrement(ref open);}
     }
     static void Accept(TcpListener listener,IPAddress mask){
         for(;;){
@@ -228,6 +228,7 @@ class Server {
             if(now-next>250)next=now;
             next+=1000.0/40;
             lock(game){
+                game.CheckConnections(.025);
                 game.Update(.025);
                 if(++frame%2==0 && game.peers.Count>0 && (game.Battle||frame%10==0))game.Broadcast();
             }

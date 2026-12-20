@@ -92,7 +92,7 @@ partial class Game {
                 }
             }
             if(lavaTime<=Balance.LavaPeriod-Balance.WarningTime&&lavaTime>Balance.LavaPeriod-Balance.WarningTime-2)
-                foreach(var f in party)if(f.hp>0&&lava.Any(l=>l.Dist(f)<Balance.LavaRadius))Hit(null,f,dt*Balance.LavaDps);
+                foreach(var f in party)if(f.hp>0&&lava.Any(l=>l.Dist(f)<Balance.LavaRadius))Hit(null,f,dt*Balance.LavaDps,false,"Лава");
         }
         if(field==Field.Cemetery&&(graveTime-=dt)<=0&&zone>145){
             graveTime=Balance.GravePeriod;

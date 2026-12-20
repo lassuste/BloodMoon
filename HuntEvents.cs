@@ -62,9 +62,17 @@ partial class Game {
             int count=duration<300?3:duration<480?5:7;
             times=Enumerable.Range(0,count).Select(i=>.26+.46*i/(count-1)).ToArray();
         }
+        if(quick&&times.Length>0){
+            times[0]=38.0/duration;
+            // Keep at least two open approaches to the contested chest.
+            int index=sites.FindIndex(c=>new[]{c-1,c+1,c-Terrain.Width,c+Terrain.Width}
+                .Count(n=>!land.Blocked(n))>=2);
+            if(index>0){int swap=sites[0];sites[0]=sites[index];sites[index]=swap;}
+        }
         var early=new[]{HuntEvent.Gold,HuntEvent.Invasion,HuntEvent.Meteors}.OrderBy(k=>random.Next()).ToArray();
         for(int i=0;i<times.Length;i++){
             var kind=i==times.Length-1&&times.Length>1?HuntEvent.Chest:early[i%early.Length];
+            if(quick)kind=i==0?HuntEvent.Chest:early[(i-1)%early.Length];
             timeline.Add(new HuntCue{kind=kind,start=times[i]*seconds,cell=sites[i]});
         }
         if(moonEnabled)timeline.Add(new HuntCue{kind=HuntEvent.Moon,start=Balance.MoonStart*seconds,cell=Terrain.Cell(0,0)});

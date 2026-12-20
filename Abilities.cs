@@ -33,7 +33,7 @@ partial class Game {
         foreach(var t in Targets){
             if(Ally(f,t)||!Visible(t))continue;
             double d=t.Dist(f);
-            if(d<=range&&Sight(f,t)){range=d;best=t;}
+            if(d<range&&Sight(f,t)){range=d;best=t;}
         }
         return best;
     }
@@ -74,7 +74,7 @@ partial class Game {
         if(f.dash>0||f.frozen>0||f.hp<=0||f.away)return;
         if(f.Hidden)f.active=0;
         double a=Math.Atan2(f.dy,f.dx);
-        if(Math.Abs(f.dx)+Math.Abs(f.dy)<.1)a=Math.Atan2(-f.y,-f.x);
+        if(Math.Abs(f.dx)+Math.Abs(f.dy)<.1)a=Math.Atan2(f.lastY,f.lastX);
         f.boost=Balance.DashTime;
         f.guard=Math.Max(f.guard,Balance.DashGuard);
         f.dash=f.Cool;

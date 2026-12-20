@@ -974,7 +974,62 @@ partial class Game {
         Tick((int)(Balance.BarrierTime*40)+2);
         Close(f.shield,f.ShieldMax,"only ordinary barrier recharges");
     }
+    void QuickCycle(){
+        var host=Add(1);var guest=Add(2);
+        var owner=peers[0];var other=peers[1];
+        Input(owner,new Command{op="quick"});
+        Tick(125);
+        Check(phase==2&&duration==180&&arenaTime==60&&quick,"quick start");
+        var chest=timeline.Single(c=>c.kind==HuntEvent.Chest);
+        Close(chest.start,38,"early chest");Close(WarningLead,8,"warning");
+        BeginEvent(chest);
+        guest.x=host.x=Terrain.X(chest.cell);guest.y=host.y=Terrain.Y(chest.cell);
+        int before=gems.Count;
+        Interact(host,chest.cell);Interact(guest,chest.cell);
+        Check(gems.Count==before+8,"one chest reward");
+        Input(owner,new Command{op="dash"});
+        Check(host.dash==0&&owner.notice!="","no blind dash");
+        Input(owner,new Command{op="move",x=-1});
+        Input(owner,new Command{op="move"});
+        Input(owner,new Command{op="dash"});
+        Check(host.dash>0&&host.vx<0,"last direction");
+        guest.hp=37;guest.dx=1;
+        string token=guest.session;
+        Disconnect(other);CheckConnections(1);
+        Check(guest.dx==0&&guest.reconnectLeft==19,"held seat");
+        var back=new Peer();peers.Add(back);
+        Input(back,new Command{op="resume",name=token});
+        Input(other,new Command{op="resume",name=token});
+        Check(back.player==guest&&other.player==null&&guest.hp==37&&party.Count==2,"single owner");
+        BeginArena();
+        Check(host.lastX==0&&guest.arenaHP==37,"arena reset");
+        time=0;Tick(1);
+        Input(owner,new Command{op="ability"});
+        Hit(host,guest,1000,true,"Снаряд");
+        Check(guest.defeat==host.name+" · Снаряд"&&firstElimination==0,"defeat");
+        Tick(1);
+        Check(phase==5,"finished");
+        var again=new Command{op="rematch",round=round};
+        Input(owner,again);Input(owner,again);
+        Check(phase==1&&round==2&&quick&&guest.defeat==""&&host.cooldown==0&&guest.hp==guest.max,"clean rematch");
+        Disconnect(back);CheckConnections(20);
+        Input(other,new Command{op="resume",name=token});
+        Check(other.player==null&&guest.away&&phase==5,"expired seat");
+    }
+    void Training(){
+        var peer=new Peer();peers.Add(peer);
+        Input(peer,new Command{op="practice",hero=3});
+        Tick(125);
+        Check(practice&&duration==60&&party.Count==2&&party[1].bot&&peer.player.hero==3,"training");
+        Disconnect(peer);CheckConnections(20);
+        Check(phase==0&&party.Count==0,"abandoned training");
+        Add(1);frequency=0;
+        Input(peers[0],new Command{op="quick"});Tick(125);
+        Check(phase==2&&!timeline.Any(c=>c.kind==HuntEvent.Chest),"events off");
+    }
     public static void Main(){
+        new Game().QuickCycle();
+        new Game().Training();
         new Game().TraitorProjectiles();
         new Game().TraitorBarrier();
         new Game().MatchSettings();
