@@ -977,6 +977,7 @@ partial class Game {
     void QuickCycle(){
         var host=Add(1);var guest=Add(2);
         var owner=peers[0];var other=peers[1];
+        mode=Mode.Teams;duration=480;arenaTime=300;selectedField=Field.Rift;density=2;mapSize=1;relativeHP=false;
         Input(owner,new Command{op="quick"});
         Tick(125);
         Check(phase==2&&duration==180&&arenaTime==60&&quick,"quick start");
@@ -1017,6 +1018,8 @@ partial class Game {
         Disconnect(back);CheckConnections(20);
         Input(other,new Command{op="resume",name=token});
         Check(other.player==null&&guest.away&&phase==5,"expired seat");
+        Input(owner,new Command{op="back"});
+        Check(mode==Mode.Teams&&duration==480&&arenaTime==300&&selectedField==Field.Rift&&density==2&&mapSize==1&&!relativeHP,"restore manual rules");
     }
     void Training(){
         var peer=new Peer();peers.Add(peer);

@@ -54,6 +54,10 @@ function matchLobby(s,host){
  $('note').hidden=!$('note').textContent;
  $('note').classList.toggle('warn',!!problem);
  $('quick').hidden=!host;
+ const extras=[!o.frequency?'без сундука и малых событий':o.frequency===2?'сундук на 38-й секунде · частые события':'сундук на 38-й секунде',
+  !o.curses&&'без меток',!o.supplies&&'без предметов',!o.moon&&'без Луны'].filter(Boolean);
+ $('presetNote').hidden=!host;
+ $('presetNote').textContent='Кровавый круг · '+extras.join(' · ');
  $('lobbyLink').textContent=host?s.url:'';
  $('start').disabled=!host||!!problem;
  $('start').innerHTML=icon('swords')+(host?(n===1?'Играть с ботом':'Начать бой'):'Ждём старта…')

@@ -399,15 +399,28 @@ body.play{touch-action:none}
 .skill.guided{box-shadow:0 0 0 3px #ffd873,0 0 18px #ffa34c}
 #lesson button{min-width:44px}
 @media(max-width:500px){#lesson{gap:7px;max-width:96vw;font-size:12px}#lesson button{font-size:12px}}
+.goal{font-size:14px;line-height:1.35;color:#f4dbbb;margin:6px 0 12px;text-align:center}
+#toolsMenu{display:none}
+@media(pointer:coarse),(max-width:680px){
+ nav .icon,.play nav .icon{min-width:44px;min-height:44px}
+ .play #toolsMenu{display:block}
+ .play nav{top:5px;right:5px;gap:4px;display:grid;grid-template-columns:repeat(2,44px)}
+ .play nav:not(.open) :is(#controls,#sound,#info){display:none}
+ .play nav.open{background:#160f1df5;padding:4px;border-radius:8px}
+ .play nav.open #info{grid-column:2}
+ body:not(.play) #status{max-width:120px;font-size:11px}
+}
+@media(max-width:680px){body:not(.play) #menu{padding-top:66px}}
 </style></head>
 <body>
 <canvas class="full" id="scene"></canvas><canvas class="full" id="sparks"></canvas>
 <button id="retry" hidden>Проверьте Wi-Fi и окно сервера · Повторить подключение</button>
 <div id="status" class="off"><i></i><span id="network">Подключение…</span></div>
-<nav><button class="icon" id="book" title="Эволюции" aria-label="Эволюции" disabled></button><button class="icon" id="controls" aria-label="Управление" title="Управление"></button><button class="icon" id="sound" aria-label="Звук"></button><button class="icon" id="info" aria-label="Как играть"></button></nav>
+<nav><button id="toolsMenu" class="icon" aria-label="Меню боя" aria-expanded="false">•••</button><button class="icon" id="book" title="Эволюции" aria-label="Эволюции" disabled></button><button class="icon" id="controls" aria-label="Управление" title="Управление"></button><button class="icon" id="sound" aria-label="Звук"></button><button class="icon" id="info" aria-label="Как играть"></button></nav>
 <section id="menu"><main>
 <div class="logo"><span>БАГРОВАЯ</span><strong><span>ЛУНА</span></strong></div>
 <div id="setup">
+<p class="goal">Усильте героя на охоте. На арену вы выйдете с оставшимся здоровьем.</p>
 <label class="field"><span id="pen"></span><input id="nick" aria-label="Имя героя" placeholder="Имя героя" maxlength="14" autocomplete="off" spellcheck="false"><button id="dice" aria-label="Случайное имя"></button></label>
 <div class="heroes"></div>
 <div id="desc"></div><div id="kit"></div>
@@ -417,6 +430,7 @@ body.play{touch-action:none}
 <div id="lobby" hidden><h2>Лобби <small id="count"></small></h2>
 <div id="lobbyLink"></div>
 <button class="secondary" id="quick" hidden>Быстрая партия · Классика · 3 + 1 мин</button>
+<p id="presetNote" class="goal" hidden></p>
 <div id="roster"></div><p id="note"></p>
 <div class="timing" id="coreRules">
 <label class="rule">Режим<select id="mode" data-rule="mode"></select></label>

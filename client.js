@@ -364,6 +364,13 @@ function saveBindings(next){
  drawBindings(stored?'Настройки сохранены на этом устройстве.':'Настройки действуют до закрытия страницы.');
  choose(hero);lastCards='';resetKeys()
 }
+const toolsMenu=$('toolsMenu');
+function expandTools(open){
+ toolsMenu.parentElement.classList.toggle('open',open);
+ toolsMenu.setAttribute('aria-expanded',String(open))
+}
+toolsMenu.onclick=()=>expandTools(toolsMenu.getAttribute('aria-expanded')!=='true');
+document.addEventListener('click',e=>{if(!toolsMenu.contains(e.target))expandTools(false)});
 $('controls').innerHTML=icon('controls');
 $('controls').onclick=()=>{modal();$('rules').hidden=true;$('settings').hidden=false;drawBindings()};
 $('defaults').onclick=()=>saveBindings(defaults);

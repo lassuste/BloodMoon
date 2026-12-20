@@ -139,6 +139,19 @@ partial class Game{
     int Host{get{var h=party.FirstOrDefault(p=>!p.bot&&!p.away);return h==null?0:h.id;}}
     static double Clamp(double x,double min,double max){return Math.Max(min,Math.Min(max,x));}
     bool quick,practice;
+    Action restoreLobby;
+    void ApplyPreset(bool training){
+        var oldMode=mode;var oldField=selectedField;var oldRule=relativeHP;
+        int hunt=duration,arena=arenaTime,size=mapSize,rate=density;
+        restoreLobby=delegate {
+            mode=oldMode;selectedField=oldField;relativeHP=oldRule;
+            duration=hunt;arenaTime=arena;mapSize=size;density=rate;
+        };
+        practice=training;quick=!training;
+        mode=Mode.Classic;selectedField=Field.Circle;
+        duration=training?60:180;arenaTime=60;mapSize=0;
+        density=1;relativeHP=true;
+    }
     double firstElimination=-1,firstContact=-1;
     public void Disconnect(Peer peer){
         var f=peer.player;
@@ -195,6 +208,7 @@ partial class Game{
             Sides&&party.Where(f=>!f.away).Select(f=>f.team).Distinct().Count()<2))Finish(true);
     }
     void Reset(){
+        if(restoreLobby!=null){restoreLobby();restoreLobby=null;}
         quick=practice=false;
         foreach(var f in party)if(f.reconnectLeft>0)f.away=true;
         ClearMap();ResetRules();
@@ -256,9 +270,9 @@ partial class Game{
             if(party.Any(f=>f.reconnectLeft>0)){peer.notice="Ждём переподключения игрока";return;}
             bool repeatQuick=quick,repeatPractice=practice;
             Reset();
+            if(repeatQuick||repeatPractice)ApplyPreset(repeatPractice);
             peer.notice=InvalidStart();
             if(peer.notice!="")return;
-            quick=repeatQuick;practice=repeatPractice;
             StartRound();return;
         }
         if(cmd.op=="back"&&p.id==Host&&(phase==5||party.Any(f=>f.bot))){Reset();return;}
@@ -268,11 +282,7 @@ partial class Game{
             if(cmd.op=="arena"&&new int[]{60,120,180,300}.Contains(cmd.time))arenaTime=cmd.time;
             if(cmd.op=="rule"&&(cmd.rule==0||cmd.rule==1))relativeHP=cmd.rule==1;
             if(cmd.op=="quick"||cmd.op=="practice"){
-                practice=cmd.op=="practice";
-                quick=!practice;
-                mode=Mode.Classic;selectedField=Field.Circle;
-                duration=practice?60:180;arenaTime=60;mapSize=0;
-                density=1;relativeHP=true;
+                ApplyPreset(cmd.op=="practice");
                 StartRound();return;
             }
             if(cmd.op=="start"){
