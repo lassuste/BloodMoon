@@ -1121,8 +1121,8 @@ partial class Game {
         Check(peer.replies.Count==4&&peers[1].replies.Count==0,"private replies");
         Tick(82);Check(peer.replies.Count==0,"expire replies");
     }
-    void LastTick(Mode kind,int early){
-        for(int i=0;i<4;i++)Add(i);
+    void LastTick(Mode kind,int early,int count=4){
+        for(int i=0;i<count;i++)Add(i);
         mode=kind;BeginMatch();if(phase!=3)BeginArena();
         time=.01;Tick(1);
         var outFirst=party[early];
@@ -1134,7 +1134,7 @@ partial class Game {
         foreach(var f in party)if(f.hp>0){f.x=900;f.hp=.1;}
         Tick(1);
         Check(phase==5&&outcome=="draw"&&winner==0&&winningTeam==0&&!timedOut,"draw");
-        Check(finalists.Length==3&&!finalists.Contains(outFirst.id)&&places.Last()==outFirst.id,"finalists only");
+        Check(finalists.Length==count-1&&!finalists.Contains(outFirst.id)&&places.Last()==outFirst.id,"finalists only");
         Finish();Check(outcome=="draw","finish once");
         Input(peers[0],new Command{op="rematch",round=round});
         Check(outcome=="playing"&&finalists.Length==0,"reset draw");
@@ -1147,6 +1147,7 @@ partial class Game {
         new Game().ActionChecks();
         new Game().LastTick(Mode.Duel,0);
         new Game().LastTick(Mode.Classic,3);
+        new Game().LastTick(Mode.Classic,0,3);
         new Game().LastTick(Mode.Teams,0);
         new Game().LastTick(Mode.Traitor,0);
         new Game().QuickCycle();
