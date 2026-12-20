@@ -23,7 +23,7 @@ const moonBranches=[
  ['Громовой рывок','Прыжок с разрядом','Усиление удара','Сброс рывка','Ускорение при приземлении']
 ];
 const moonSlots=['Оружие','Вторая рука','Шлем','Корпус','Перчатки','Сапоги','Амулет','Кольцо I','Кольцо II','Зелье'];
-const moonWeapons=['Короткий лук','Огненный жезл','Меч','Кинжалы','Ледяной посох','Грозовой молот'];
+const moonWeapons=['Короткий лук','Огненный жезл','Меч','Парные кинжалы','Ледяной посох','Грозовой молот'];
 const moonSets=['Лёгкая кожа','Мантия ученицы','Кольчуга','Тёмная кожа','Тёплая мантия','Походная броня'];
 const moonOptions={};
 let pane='',chosen=0,dragID=0,moonAim=[0,0],moonCamera={x:0,y:0,k:1},moonVersion=0,moonCache='',moonHudCache='';
@@ -80,7 +80,7 @@ function moonAction(id){
  if(['map','bag','tree','shop','tower','help',''].includes(id))moonOpen(id);
  else if(id==='aim'){
   moonSet(pane?'paneAim':'aim',+!manualAim());moonWalk();moonUI()
- }else if(id==='focus')moonFocus();
+ }else if(id==='focus'&&!manualAim())moonFocus();
  else if(id==='interact'){
   const n=moonNearby();
   if(!n)return toast(me.room<0?'Подойдите к двери или торговцу':'Нет объектов рядом');
@@ -130,6 +130,7 @@ function acceptRealm(s){
  if(!me)return;
  moonVersion=me.revision;
  const old=prev?.self;
+ if(s.phase===5&&prev?.phase!==5)$('close').click();
  if(!me.hp||s.phase===5||old&&old.room!==me.room){
   pane='';moonAim=[0,0];dragID=0
  }
@@ -137,7 +138,7 @@ function acceptRealm(s){
  moonSound(s,prev);moonUI()
 }
 function moonItem(i){
- if(!i.slot)return (i.heavy?'Двуручное · ':'')+moonWeapons[i.hero];
+ if(!i.slot)return i.heavy?['Длинный лук','Посох пламени','Двуручный клинок','Глефа','Кристальный посох','Боевой молот'][i.hero]:moonWeapons[i.hero];
  if(i.slot===1)return i.hero===3?'Кинжал':'Щит';
  return moonSlots[i.slot]+(i.slot<6?' · '+moonSets[i.hero]:'')
 }
@@ -178,7 +179,7 @@ moonPanel.ondrop=e=>{
  e.preventDefault();
  const i=me.bag.find(v=>v.id===dragID),d=e.target.dataset;dragID=0;
  if(!i)return;
- if(d.cell!==undefined)moonCmd(i.place===-1?'remove':'move',i.id,+d.cell);
+ if(d.cell!==undefined)moonCmd(i.place===-1?'removeAt':'move',i.id,+d.cell);
  if(+d.slot===i.slot&&i.place>=0)moonCmd('equip',i.id)
 };
 function moonTree(){
@@ -187,7 +188,8 @@ function moonTree(){
  me.ranks.map((n,k)=>{
   const [name,first,second,third,last]=moonBranches[me.hero*3+k],active=me.active===k,cost=n===4?2:1;
   return `<article class="${active?'on':''}"><b>${name}</b> · ${n}/5 ${active?'· '+keyFor('ability'):''} ${me.enchanted===k?'☾':''}
-  <small>${[first,second,third,'Быстрее восстановление',last].map((s,j)=>(n>j?'✓ ':j+1+'. ')+s).join(' → ')}</small>
+  <ol class="moonNodes">${[first,second,third,'Быстрее восстановление',last].map((s,j)=>
+   '<li class="'+(n>j?'owned':n===j?'next':'')+'"><span>'+(n>j?'✓':j+1)+'</span>'+s+'</li>').join('')}</ol>
   ${n<5?mb('learn','Открыть '+(n+1)+' · '+cost+' оч.',k,lock||me.points<cost):''}
   ${n&&!active?mb('select','Выбрать',k,lock):''}
   ${n&&me.enchanted!==k?mb('rune','Руна +20% · 6 ☾',k,lock||me.coins<6):''}</article>`

@@ -1,0 +1,64 @@
+"""Exercise desktop movement and input on an empty --test server."""
+import os
+from playwright.sync_api import sync_playwright
+
+url = os.getenv('BLOODMOON_URL', 'http://127.0.0.1:9734')
+with sync_playwright() as pw:
+    with pw.chromium.launch(executable_path=os.getenv('CHROMIUM')) as browser:
+        p = browser.new_page(viewport=dict(width=1366, height=768))
+        errors = []
+        p.on('pageerror', lambda e: errors.append(str(e)))
+        p.set_default_timeout(12000)
+        p.goto(url)
+        p.click('#join')
+        p.locator('#domStart:visible, #start:visible').first.click()
+        wait = p.wait_for_function
+        wait('state?.realm && me?.hp > 0')
+        p.click('#controls')
+        mouse = p.context.new_cdp_session(p)
+        def side(btn, mask):
+            for kind, bits in [('mousePressed', mask), ('mouseReleased', 0)]:
+                mouse.send('Input.dispatchMouseEvent', dict(type=kind, x=100, y=100, button=btn,
+                                                           buttons=bits, clickCount=1))
+        for key, btn, mask in [('I', 'back', 8), ('V', 'forward', 16)]:
+            p.locator('#bindings').get_by_text(key, exact=True).click()
+            side(btn, mask)
+        p.click('#done')
+        assert p.evaluate('[bindings.bag[0], bindings.aim[0]]') == ['Mouse4', 'Mouse5']
+        side('forward', 16)
+        wait('me.manual')
+        for action, panel in [('Tab', 'tree'), ('m', 'map'), (None, 'bag')]:
+            if action:
+                p.keyboard.press(action)
+            else:
+                side('back', 8)
+            wait("pane === '" + panel + "' && !me.manual")
+            x = p.evaluate('me.x')
+            p.keyboard.down('a')
+            wait('me.x < '+str(x-18))
+            p.keyboard.up('a')
+        p.drag_and_drop('[data-slot="0"]', '[data-cell="2"]')
+        wait('moonEquip(0) == null && me.bag.some(i=>i.place===2)')
+        p.click('.gridBag button')
+        p.click('[data-op="equip"]')
+        wait('!!moonEquip(0)')
+        p.keyboard.press('Escape')
+        wait('me.manual && !pane')
+        p.keyboard.down('a')
+        wait('me.x < -207')
+        p.keyboard.up('a')
+        p.keyboard.press('e')
+        wait('me.room>0')
+        p.mouse.move(350, 205)
+        p.keyboard.press('q')
+        wait('me.cast > 0 && me.aimed')
+        identity = p.evaluate('me.id')
+        p.reload()
+        wait('state?.realm && me?.room>0 && me.manual')
+        assert p.evaluate('me.id') == identity
+        p.evaluate("send('back')")
+        wait("state.phase===0 && !$('quick').hidden")
+        p.click('#leave')
+        wait("!me")
+        assert not errors, errors
+        print('Moon Hunt desktop controls, panels, gear and session passed')

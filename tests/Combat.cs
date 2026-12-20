@@ -1429,6 +1429,48 @@ partial class Dominion {
         game=Session(4,4);
         foreach(var b in game.towers)b.owner=game.players[2];
         game.Step(.025);Expect(game.result=="towers"&&game.winner==3,"conquest");
+        game=Session(2,15);
+        h=game.players[0];other=game.players[1];
+        game.Travel(other,0);other.x=h.home.x;other.y=h.home.y;
+        Expect(game.Sees(h,other)&&!game.Visible(other,h.room,h)&&!game.CanTarget(h,other),"cave window");
+        h.x=255;game.UseDoor(h);Expect(h.room==-h.id,"locked exit");
+        h.level=3;game.UseDoor(h);Expect(h.room==0,"exit");
+        h.target=other.id;Expect(game.Aim(h)==other,"explicit PvP target");
+        game.Damage(other,h,30);Expect(h.hp<h.max&&h.combat>0,"PvP");
+        var armor=h.Worn(3);
+        game.Inventory(h,new Command{name="remove",choice=armor.id});
+        Expect(armor.place==-1,"combat gear lock");
+        h.gold=80;h.ore=100;h.coins=12;
+        game.Damage(other,h,10000);
+        Expect(h.hearts==2&&h.gold==60&&h.ore==75&&h.coins==12&&other.frags==1,"PvP death");
+        var money=game.drops.Single();
+        game.Inventory(other,new Command{name="take",choice=money.id});
+        game.Inventory(other,new Command{name="take",choice=money.id});
+        Expect(other.gold==20&&other.ore==25&&game.drops.Count==0,"one pickup");
+        game.nextFind=200; // Keep ambient loot out of the three expiration samples.
+        game.ScatterGear(other,0,game.Create(1,9,1));
+        game.ScatterGear(other,0,game.Create(1,0,1));
+        game.ScatterGear(other,0,game.Create(1,0,1,true));
+        game.clock=45;game.Step(.025);Expect(game.drops.Count==2,"expire potion");
+        game.clock=75;game.Step(.025);Expect(game.drops.Count==1,"expire gear");
+        game.clock=120;game.Step(.025);Expect(game.drops.Count==0,"expire rare");
+        t=game.towers[0];var sentry=t.defenders[0];
+        other.x=t.x;other.y=t.y;game.Pursue(sentry);
+        Expect(sentry.anger==other,"guard attack");
+        other.x+=MoonRules.Leash+50;game.Pursue(sentry);
+        Expect(sentry.anger==null&&sentry.windup==0,"guard leash");
+        game=Session(2,17);h=game.players[0];
+        var stock=h.shop.First();h.gold=100;
+        game.Inventory(h,new Command{name="buy",choice=stock.id});
+        game.Inventory(h,new Command{name="buy",choice=stock.id});
+        Expect(h.gold==94&&h.bag.Contains(stock),"single purchase");
+        game.clock=180;game.Step(.025);Expect(h.shop.Count==5&&h.refresh==360,"merchant");
+        var previous=game.eventType;
+        for(int i=2;i<=16;i++){
+            game.clock=150*i;game.Step(.025);
+            Expect(game.site!=null&&previous!=game.eventType,"event rotation");
+            previous=game.eventType;
+        }
         Console.WriteLine("Dominion checks passed");
     }
 }

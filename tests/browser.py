@@ -59,6 +59,8 @@ def check_match(browser):
         page.click('#join')
         page.wait_for_function('!!me')
     desktop.wait_for_function('state.p.length===2')
+    desktop.select_option('#mode', '0')
+    desktop.wait_for_function('state.settings.mode===0')
     desktop.click('#moreRules summary')
     crypt = desktop.locator('[data-rule="crypt"]')
     desktop.select_option('#huntTime','300')

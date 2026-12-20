@@ -70,7 +70,19 @@ function moonGround(x,y,w,h,t){
    if(n%7===1)rect(a,b,48,40,'#00000012');
    const u=a+n%33,v=b+n%27;
    rect(u,v,8,3,'#b6d08437');rect(u+6,v-4,3,6,'#b4cd9430');
-   if(n%53===1)rect(u,v+4,4,4,'#e5bf7966')
+   if(n%53===1)rect(u,v+4,4,4,'#e5bf7966');
+   if(!farm&&n%17===2){
+    if(region===0){
+     for(let q=0;q<5;q++)rect(u+q*3,v+q%2*4,2,7+q,'#417050');
+     rect(u+9,v+3,4,4,'#ffb075')
+    }else if(region===1){
+     disk(u,v,17,'#274432');disk(u+5,v-2,4,'#96cc6555',1);rect(u-10,v+3,12,2,'#83ba77')
+    }else if(region===2){
+     for(let q=0;q<4;q++)rect(u+q*4,v+q%2*6,5,4,q===2?'#b77c50':'#69494a')
+    }else{
+     rect(u-7,v,17,5,'#443451');rect(u,v-8,4,19,'#443451');rect(u,v,4,4,'#af87db')
+    }
+   }
   }
  }
  if(base||farm){
@@ -157,9 +169,10 @@ function moonMini(){
 function renderRealm(now){
  const t=now/1000,base=me.room<0;
  moonShake=Math.max(0,moonShake-.016);
- const k=Math.min((H-155)/(base?500:700),(W-90)/(base?820:1100),1.25);
+ const viewport=pane?W-435:W;
+ const k=Math.max(.45,Math.min((H-155)/(base?500:700),(viewport-55)/(base?820:1100),1.25));
  const cx=me.room?0:me.x,cy=me.room?0:me.y;
- const x=Math.round(W/2-cx*k+(Math.random()-.5)*moonShake*moonOptions.shake),y=Math.round(H/2-cy*k+8);
+ const x=Math.round(viewport/2-cx*k+(Math.random()-.5)*moonShake*moonOptions.shake),y=Math.round(H/2-cy*k+8);
  moonCamera={x,y,k};
  rect(0,0,W,H,'#0e0b17');
  g.save();g.translate(x,y);g.scale(k,k);
@@ -213,12 +226,12 @@ function renderRealm(now){
  if(me.curse)label('Проклятие · −10% урона · '+me.curse+' с',26,137,'#ed92ff',15,'left');
  label(loc+'   ·   '+timeFmt(state.t),W/2,36,'#ffdd9e',22,'center',true);
  label('Башни '+me.held+' / '+state.count+'    ·    В игре '+state.alive,W/2,60);
- if(state.encounter)label(state.encounter.name+' · '+state.encounter.left+' с',W/2,84,'#e8a4ff');
+ if(state.encounter)label(state.encounter.name+' · '+moonRegions[state.encounter.district]+' · '+state.encounter.left+' с',W/2,84,'#e8a4ff');
  if(!pane&&me.room<=0)moonMini();
  else if(pane==='map'&&$('moonMap'))moonDrawMap($('moonMap').getContext('2d'),370);
  const n=moonNearby();
  const hint=base?me.level<3?'Идите влево к полигону · '+keyFor('interact')+' у двери':'Справа открыт выход в общий мир':me.room?
  (me.level<3?'Получите 3-й уровень · Дверь на базу внизу':'Выход открыт · Вернитесь на базу через нижнюю дверь'):
  'Уничтожьте гарнизон и удерживайте кольцо';
- label(n?'[ '+keyFor('interact')+' ]  '+n[1]:hint,W/2,H-87,n?'#98ffda':'#ffdfaa',16)
+ label(n?'[ '+keyFor('interact')+' ]  '+n[1]:hint,viewport/2,H-87,n?'#98ffda':'#ffdfaa',16)
 }

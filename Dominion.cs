@@ -5,9 +5,10 @@ using System.Web.Script.Serialization;
 
 static class MoonRules {
     public const int Edge=4100, Sight=680, Watch=780, DoorSight=365, Ring=144, ExitLevel=3;
+    public const int FarmDelay=14, CampDelay=55, Leash=575, LootPotion=45, LootNormal=75, LootRare=120, Combat=8;
     public const int Refill=90, Stock=180, Curse=45, Respawn=8, EventGap=150;
     public static readonly int[] Capture={0,12,18,24}, Income={0,6,10,16}, Cost={0,6,12};
-    public static int Need(int level){return 12+level*4;}
+    public static int Need(int level){return level==1?34:level==2?44:48+level*12;}
 }
 class Pawn:Body {
     // Negative room = personal cave, positive = personal farm, zero = overworld.
@@ -21,9 +22,12 @@ partial class Hunter:Pawn {
     public Body home;
     public int flag,hearts=3,level=1,xp,points,frags,captures,events,revision,target,active;
     public int[] ranks=new int[3];
-    public bool discount,outOfPlay,manual,aimed;
+    public bool outOfPlay,manual,aimed,castFromBranch;
     public double ax,ay,dir,stale,curse,revive,combat,cast,dash,boost,shoot,block,hidden,haste,counter,think;
-    public double dashAngle;
+    public double dashAngle,lastLife,eliminated;
+    public HashSet<Stronghold> discovered=new HashSet<Stronghold>();
+    public int route;
+    public List<int> spending=new List<int>(),claims=new List<int>();
     public string cause="",note="";
     public int notice;
     public int Hero{get{return seat.hero;}}
@@ -62,7 +66,7 @@ partial class Dominion {
     static int[] XY(Body p){return new[]{(int)p.x,(int)p.y};}
     static int Region(Body p){return (p.x>0?1:0)+(p.y>0?2:0);}
     public Dominion(List<Fighter> party,int seed){
-        rng=new Random(seed);
+        rng=new Random(seed);serial=Math.Max(serial,party.Max(p=>p.id));
         double turn=rng.NextDouble()*Math.PI*2;
         for(int i=0;i<party.Count;i++){
             double a=turn+Math.PI*2*i/party.Count;
@@ -81,7 +85,7 @@ partial class Dominion {
         for(int i=-4;i<=4;i++)for(int j=-4;j<=4;j++){
             var p=At(855*i+rng.Next(-170,171),855*j+rng.Next(-170,171));
             if(towers.All(t=>p.Dist(t)>550)&&players.All(h=>h.home.Dist(p)>380))
-                Camp(0,p.x,p.y,p.Radius<2100?rng.Next(8,13):rng.Next(4,7));
+                Camp(0,p.x,p.y,p.Radius<2100?rng.Next(8,11+party.Count/3):rng.Next(4,6+party.Count/6));
         }
         // Isolated outcrops cannot form walls or seal an entrance.
         for(int i=0;i<260;i++){
@@ -120,10 +124,12 @@ partial class Dominion {
     }
     static bool Alive(Hunter h){return !h.outOfPlay&&h.hp>0;}
     bool Sees(Hunter h,Body b){
-        return h!=null&&!h.outOfPlay&&(
+        if(h==null||h.outOfPlay)return false;
+        if(
             h.room==0&&h.hp>0&&h.Dist(b)<=MoonRules.Sight||
-            h.room<0&&h.hp>0&&h.home.Dist(b)<=MoonRules.DoorSight||
-            towers.Any(t=>t.owner==h&&t.Dist(b)<=MoonRules.Watch));
+            h.room<0&&h.hp>0&&h.home.Dist(b)<=MoonRules.DoorSight)return true;
+        foreach(var t in towers)if(t.owner==h&&t.Dist(b)<=MoonRules.Watch)return true;
+        return false;
     }
     bool Visible(Hunter h,int room,Body b){
         return room==0?Sees(h,b):room>0&&room==h.room&&Alive(h);
@@ -147,7 +153,7 @@ partial class Dominion {
             t.building=Math.Max(1,t.building-1);
             t.guardLevel=Math.Max(1,t.guardLevel-1);
         }
-        t.owner=t.claim;t.owner.captures++;
+        t.owner=t.claim;t.owner.captures++;t.owner.claims.Add((int)clock);
         t.owner.Say("Башня ваша · сундук в центре");
         t.claim=null;t.progress=0;
         Garrison(t);
@@ -156,7 +162,7 @@ partial class Dominion {
         Eliminate(players.First(h=>h.seat==seat));
     }
     void Eliminate(Hunter h){
-        h.outOfPlay=true;h.hp=0;
+        h.outOfPlay=true;h.hp=0;h.eliminated=clock;
         foreach(var t in towers.Where(t=>t.owner==h)){
             t.owner=null;t.claim=null;t.progress=0;t.contested=false;
             t.building=t.guardLevel=1;Garrison(t);
@@ -175,8 +181,8 @@ partial class Dominion {
         foreach(var e in effects)if(e.owner==h)e.end=0;
         h.room=room;h.target=0;h.aimed=false;
         h.x=room==0?h.home.x:0;h.y=room==0?h.home.y:room>0?225:0;
-        h.vx=h.vy=h.boost=h.hidden=h.block=h.counter=h.burnUntil=h.markUntil=h.stun=h.slow=0;
-        h.revision++;h.think=0;
+        h.vx=h.vy=h.boost=h.hidden=h.block=h.haste=h.counter=h.burnUntil=h.markUntil=h.stun=h.slow=0;
+        h.revision++;h.think=0;h.castFromBranch=false;
     }
     void UseDoor(Hunter h){
         if(h.room<0){
@@ -238,7 +244,7 @@ partial class Dominion {
             if(h.room==0&&!h.visits.Contains(Region(h)))h.visits.Add(Region(h));
             if(h.hp<=0){
                 h.revive-=dt;
-                if(h.revive<=1e-8){h.hp=h.max;h.revive=0;h.combat=0;h.Say(h.hearts==0?"Последняя жизнь":"Возрождение");}
+                if(h.revive<=1e-8){h.hp=h.max;h.revive=0;if(h.hearts==0)h.lastLife=clock;h.combat=0;h.Say(h.hearts==0?"Последняя жизнь":"Возрождение");}
                 continue;
             }
             HeroStep(h);
@@ -260,7 +266,7 @@ partial class Dominion {
     public void Log(string path,int seed){
         try{
             var data=new {mode="Dominion",seed,clock,winner,result,contacts,players=players.Select(h=>new {
-                h.flag,hero=h.Hero,h.levels,h.visits,h.buys,h.ranks,h.captures,h.events,h.frags,h.hearts,h.outOfPlay,
+                h.flag,hero=h.Hero,h.levels,h.visits,h.buys,h.spending,h.claims,h.eliminated,h.lastLife,h.ranks,h.captures,h.events,h.frags,h.hearts,h.outOfPlay,
                 gear=h.bag.Where(i=>i.place==-1).Select(ItemView)})};
             System.IO.File.AppendAllText(path,new JavaScriptSerializer().Serialize(data)+Environment.NewLine);
         }catch(System.IO.IOException){Game.statsFailed=true;}
@@ -274,7 +280,7 @@ partial class Dominion {
             t=(int)(clock*1000),winner,result,edge=Edge,count=towers.Count,alive=players.Count(p=>!p.outOfPlay),
             scores=phase==5?players.Select(Summary):null,
             self=new {h.id,h.flag,hero=h.Hero,h.room,x=(int)h.x,y=(int)h.y,home=XY(h.home),hp=Seconds(h.hp),max=(int)h.max,
-                h.hearts,h.level,h.xp,need=MoonRules.Need(h.level),h.points,h.active,h.ranks,h.revision,h.notice,h.note,
+                h.hearts,h.level,h.xp,need=MoonRules.Need(h.level),h.points,h.active,h.ranks,h.revision,h.notice,h.note,h.manual,h.aimed,
                 h.coins,h.gold,h.ore,h.bank,h.storedOre,h.forges,h.enchanted,h.outOfPlay,h.cause,h.target,held=towers.Count(b=>b.owner==h),
                 curse=Seconds(h.curse),revive=Seconds(h.revive),cast=Seconds(h.cast),dash=Seconds(h.dash),combat=Seconds(h.combat),
                 bag=h.bag.Select(ItemView),shop=h.room<0?h.shop.Select(ItemView):null,stock=Seconds(h.refresh-clock)},
@@ -284,7 +290,7 @@ partial class Dominion {
                 left=Seconds(t.next-clock),progress=(int)(100*t.progress/t.Required),t.contested,
                 guards=t.defenders.Count(m=>m.hp>0),need=t.Required}),
             units=players.Where(p=>Alive(p)&&(p==h||p.room==0&&p.hidden<=0&&Sees(h,p))).Cast<Pawn>()
-                .Concat(beasts.Where(m=>m.hp>0&&Visible(h,m.room,m))).Select(UnitView),
+                .Concat(beasts.Where(m=>m.hp>0&&Visible(h,m.room,m))).Select(p=>UnitView(p,h)),
             camps=camps.Where(c=>Visible(h,c.room,c)).Select(c=>new {at=XY(c),c.room,c.count,left=Seconds(c.due-clock)}),
             rocks=rocks.Where(o=>Sees(h,o)).Select(XY),
             loot=drops.Where(d=>Visible(h,d.room,d)).Select(d=>new {at=XY(d),d.room,d.id,d.gold,d.ore,gear=ItemView(d.item),left=Seconds(d.until-clock)}),
@@ -299,14 +305,19 @@ partial class Dominion {
 partial class Dominion {
     static readonly string[] Events={"Караван","Прорыв","Лунный осколок","Склеп","Странствующий торговец"};
     Body site;
-    double nextEvent=MoonRules.EventGap,started;
+    double nextFind=25,nextEvent=MoonRules.EventGap,started;
     int eventType=-1;
     readonly List<Beast> wave=new List<Beast>();
     readonly List<Hunter> customers=new List<Hunter>();
     void UpdateEvent(){
+        if(clock>=nextFind){
+            nextFind+=35;
+            var camp=camps[rng.Next(camps.Count)];
+            if(camp.room==0)ScatterGear(camp,0,Create(0,9,1));
+        }
         if(clock>=nextEvent){
             started=clock;nextEvent+=MoonRules.EventGap;
-            eventType=(eventType+1+rng.Next(Events.Length-1))%Events.Length;
+            eventType=eventType<0?rng.Next(Events.Length):(eventType+1+rng.Next(Events.Length-1))%Events.Length;
             site=At(rng.Next(-2600,2601),rng.Next(-2600,2601));
             while(rocks.Any(b=>site.Dist(b)<200)||towers.Any(t=>site.Dist(t)<350))
                 site=At(rng.Next(-2600,2601),rng.Next(-2600,2601));
@@ -333,7 +344,7 @@ partial class Dominion {
             if(eventType==0&&action==1){h.gold+=18;}
             else if(wave.Any(m=>m.hp>0)){h.Say("Добейте охрану");return;}
             else if(eventType==0){
-                h.discount=true;h.Say("Скидка 25% до обновления товаров");
+                h.Say("Скидка 25% до обновления товаров");
                 foreach(var g in h.shop)if(!g.lunar)g.price=g.price*3/4;
             }else ScatterGear(site,0,Create(h.Hero,rng.Next(9),h.level,true));
             EndEvent();
@@ -342,7 +353,7 @@ partial class Dominion {
     }
     object EventView(Hunter h){
         if(site==null)return null;
-        return new {name=Events[eventType],kind=eventType,left=Seconds(started+120-clock),
+        return new {name=Events[eventType],district=Region(site),kind=eventType,left=Seconds(started+120-clock),
             at=Sees(h,site)?XY(site):null,used=customers.Contains(h)};
     }
 }

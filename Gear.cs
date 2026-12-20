@@ -49,7 +49,7 @@ partial class Dominion {
         h.Recalculate();Refresh(h);
     }
     void Refresh(Hunter h){
-        h.shop.Clear();h.discount=false;
+        h.shop.Clear();
         int level=Math.Min(10,h.level);
         h.shop.Add(Create(h.Hero,9,1));
         h.shop.Add(Create(h.Hero,0,level,false,true));
@@ -90,11 +90,11 @@ partial class Dominion {
     void DropMoney(Hunter h){
         int gold=h.gold/4,ore=h.ore/4;
         if(gold+ore==0)return;
-        drops.Add(new Treasure{id=++serial,room=h.room,x=h.x,y=h.y,gold=gold,ore=ore,until=clock+75});
+        drops.Add(new Treasure{id=++serial,room=h.room,x=h.x,y=h.y,gold=gold,ore=ore,until=clock+MoonRules.LootNormal});
         h.gold-=gold;h.ore-=ore;
     }
     void ScatterGear(Body point,int room,Gear gear){
-        drops.Add(new Treasure{id=++serial,room=room,x=point.x,y=point.y,item=gear,until=clock+(gear.slot==9?45:gear.rare?120:75)});
+        drops.Add(new Treasure{id=++serial,room=room,x=point.x,y=point.y,item=gear,until=clock+(gear.slot==9?MoonRules.LootPotion:gear.rare?MoonRules.LootRare:MoonRules.LootNormal)});
     }
     void Reward(Hunter h,Beast m){
         bool farm=m.room>0,guard=m.tower!=null;
@@ -105,8 +105,9 @@ partial class Dominion {
         if(!guard&&rng.NextDouble()>(farm?.17:.38))return;
         int hero=rng.Next(4)==0?rng.Next(6):h.Hero;
         int slot=farm?rng.Next(2,6):rng.Next(10);
+        if(!farm&&Region(m)==2&&rng.Next(3)==0)slot=0;
         if(!farm&&Region(m)==1&&rng.Next(3)==0)slot=rng.Next(6,9);
-        ScatterGear(m,m.room,Create(hero,slot,farm?1:h.level,guard||!farm&&rng.Next(6)==0,rng.Next(2)==0));
+        ScatterGear(m,m.room,Create(hero,slot,farm?1:h.level,guard||!farm&&rng.Next(Region(m)==3?4:6)==0,Region(m)==2||rng.Next(2)==0));
     }
     void LevelUp(Hunter h){
         while(h.xp>=MoonRules.Need(h.level)){
@@ -129,7 +130,7 @@ partial class Dominion {
             if(n>=0&&n<3){
                 int cost=h.ranks[n]==4?2:1;
                 if(c.name=="learn"&&h.ranks[n]<5&&h.points>=cost&&c.slot==h.ranks[n]){
-                    h.ranks[n]++;h.points-=cost;h.active=n;h.buys.Add("skill"+n);return;
+                    h.ranks[n]++;h.points-=cost;h.active=n;h.spending.Add((int)clock);h.buys.Add("skill"+n);return;
                 }
                 if(c.name=="select"&&h.ranks[n]>0){h.active=n;return;}
                 if(c.name=="rune"&&h.ranks[n]>0&&n!=h.enchanted&&h.coins>=6){
@@ -166,6 +167,11 @@ partial class Dominion {
         }
         if(h.combat>0){h.Say("Смена снаряжения после боя");return;}
         if(c.name=="equip")h.Say(Equip(h,item));
+        if(c.name=="removeAt"&&item.place==-1){
+            if(Fits(h,item,c.slot)){item.place=c.slot;h.Recalculate();}
+            else h.Say("Здесь предмет не помещается");
+            return;
+        }
         if(c.name=="remove"&&item.place==-1){
             if(!Pack(h,item))h.Say("Рюкзак заполнен");
             h.Recalculate();

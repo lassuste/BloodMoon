@@ -447,6 +447,12 @@ body:has(#decision:not([hidden])):has(#veil:not([hidden])) #toast{display:none}
 #moonDock,.moonBox{position:absolute;padding:8px;text-align:center;left:50%;transform:translateX(-50%);bottom:14px;white-space:nowrap}
 .moonBox{bottom:50%;transform:translate(-50%,50%);max-width:620px;white-space:normal;max-height:80vh;overflow:auto;padding:22px}
 #moonDock kbd{color:#9df2d5}
+#moonPanel .moonNodes{display:flex;list-style:none;padding:0;gap:2px;margin:6px 0}
+#moonPanel .moonNodes li{position:relative;text-align:center;font-size:11px;width:20%;color:#c6a9a7;line-height:1.2;overflow-wrap:anywhere}
+#moonPanel .moonNodes li:before{content:"";position:absolute;top:11px;height:2px;background:#574253;left:-3px;right:-3px}
+#moonPanel .moonNodes span{position:relative;display:block;width:24px;line-height:22px;border-radius:50%;border:1px solid #806253;margin:0 auto 5px;background:#271c28}
+#moonPanel .moonNodes .next span{color:#ffdc94;border-color:#efb54f;box-shadow:0 0 9px #fab74b44}
+#moonPanel .moonNodes .owned span{color:#8cffde;border-color:#7edbc2;background:#203438}
 #moonPanel .gridBag{display:grid;grid-template:repeat(6,39px)/repeat(8,1fr);gap:2px;margin:9px 0}
 #moonPanel .gridBag>*{background:#241c2a;border:1px solid #473343;margin:0}
 #moonPanel .gridBag button{background:#462833;z-index:1;cursor:grab;padding:2px;font:20px Georgia}
