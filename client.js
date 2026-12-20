@@ -323,7 +323,7 @@ function drawBindings(message){
  $('keyHint').textContent=message||'Выберите действие и нажмите клавишу или боковую кнопку мыши М4 / М5.'
 }
 function bind(code){
- if(!validKey(code)){ $('keyHint').textContent='Выберите букву, цифру, стрелку, Shift или пробел.';return }
+ if(!validKey(code)){ $('keyHint').textContent='Нажмите клавишу или боковую кнопку М4 / М5.';return }
  const {id,index}=listening;
  const conflict=Object.keys(bindings).find(k=>bindings[k].includes(code));
  if(conflict&&bindings[id][index]!==code){
@@ -401,21 +401,39 @@ $('reroll').innerHTML=icon('dice')+'Сменить · 1';
 $('tieRule').onchange=e=>send('rule',{rule:+e.target.value});
 $('huntTime').onchange=e=>send('time',{time:+e.target.value});$('duelTime').onchange=e=>send('arena',{time:+e.target.value});
 const sessionKey='bloodmoon.seat';
-let resuming=false;
+let resuming=false,retryTimer,lastPacket=0;
+function disconnected(){
+ connected=false;resetKeys();lastUI='';
+ $('practice').disabled=$('join').disabled=true;
+ $('network').textContent='Переподключение…';
+ $('status').classList.add('off');
+ $('retry').hidden=false;
+ clearTimeout(retryTimer);retryTimer=setTimeout(connect,1100)
+}
+$('retry').onclick=()=>{clearTimeout(retryTimer);connect()};
+addEventListener('pagehide',()=>ws?.close());
 function connect(){
+ if(ws&&ws.readyState<2)return;
+ lastPacket=performance.now();
  ws=new WebSocket('ws://'+location.host+'/play');
  ws.onopen=()=>{
- const ticket=sessionStorage.getItem(sessionKey);
+ $('retry').hidden=true;
+ let ticket;
+ try{ticket=sessionStorage.getItem(sessionKey)}catch{}
  resuming=!!ticket;
  if(ticket)send('resume',{name:ticket});
  connected=true;$('network').textContent='Локальная сеть';$('status').classList.remove('off')};
- ws.onclose=()=>{connected=false;resetKeys();$('practice').disabled=true;$('network').textContent='Переподключение…';$('status').classList.add('off');$('join').disabled=true;lastUI='';setTimeout(connect,1100)};
+ ws.onclose=disconnected;
  ws.onmessage=e=>{
+ lastPacket=performance.now();
  let s=JSON.parse(e.data);
  if(resuming&&!s.me&&!s.msg)return;
  resuming=false;
- if(s.session)sessionStorage.setItem(sessionKey,s.session);
- else sessionStorage.removeItem(sessionKey);
+ try{
+  if(s.session){
+   if(sessionStorage.getItem(sessionKey)!==s.session)sessionStorage.setItem(sessionKey,s.session)
+  }else sessionStorage.removeItem(sessionKey)
+ }catch{}
  if(s.round!==state?.round){skipped=false;lessonStep=0}
  readTerrain(s,state);arrived=performance.now();
  prev=state&&s.phase==state.phase&&s.round==state.round?state:null;state=s;
@@ -524,7 +542,13 @@ function move(dash=false){
  let v=movement(),id=v.x+','+v.y;
  if(dash||id!=oldMove||performance.now()-lastMove>250){send(dash?'dash':'move',v);oldMove=id;lastMove=performance.now()}
 }
-setInterval(move,40);setInterval(()=>send('ping'),12000);
+setInterval(move,40);
+setInterval(()=>{
+ // A stalled TCP connection can outlive a short Wi-Fi outage.
+ if(ws&&ws.readyState<2&&performance.now()-lastPacket>9000){
+  ws.onopen=ws.onmessage=ws.onclose=null;ws.close();disconnected()
+ }else send('ping')
+},2000);
 function pressAction(e){
 
  if(e.ctrlKey||e.altKey||e.metaKey)return;
@@ -1059,7 +1083,7 @@ function hud(s,now){
  label(s.phase==1?introText(s):s.phase==3?(me[25]?'Успейте выбрать улучшения':fieldTips[s.field]):duel?'Наблюдаем за боем':me[32].length?'Метка · '+curses[me[32].at(-1)][0]:'Улучшения сохранятся',W/2,by+26,'#f1d8ce',compact?13:16);
  }else if(duel&&s.phase==4&&Math.hypot(me[3]-s.center[0],me[4]-s.center[1])>s.zone)label('Вернитесь в круг!',W/2,110,'#ff7864',20);
  if(!duel&&!coop(s)&&s.phase==2&&s.t<15500&&s.t>9500)label('Соберите сердца до арены!',W/2,compact?109:131,'#ffa481',compact?13:18);
- if(!connected)label('Связь прервана…',W/2,H/2,'#ff866e',20)
+ if(!connected)label('Возвращаемся в матч…',W/2,H/2,'#ff866e',20)
 }
 let embers=Array.from({length:65},()=>[Math.random(),Math.random(),.03+Math.random()*.07,Math.random()*5]);
 function render(now){

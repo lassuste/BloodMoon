@@ -45,7 +45,7 @@ class Peer {
     public void Close(){closed=true;try{socket.Close();}catch{}}
     int Read(){int b=stream.ReadByte();if(b<0)throw new EndOfStreamException();return b;}
     public void Listen(){
-        socket.ReceiveTimeout=45000;
+        socket.ReceiveTimeout=8000; // Client sends a heartbeat every two seconds.
         JavaScriptSerializer json=new JavaScriptSerializer(){MaxJsonLength=512,RecursionLimit=3};
         int count=0;var sw=Stopwatch.StartNew();
         while(!closed){

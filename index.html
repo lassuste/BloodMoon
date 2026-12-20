@@ -366,6 +366,7 @@ body.play{touch-action:none}
  #sabotage{top:62px;right:9px;padding:6px}
 }
 #watch{position:absolute;bottom:32px;left:50%;transform:translateX(-50%);white-space:nowrap}
+#retry{position:fixed;z-index:45;top:15%;left:50%;transform:translateX(-50%);background:#241624;color:#ffe0a2;min-height:44px;width:min(92vw,410px);padding:10px}
 #quick,#practice,#result .secondary{display:block;width:100%;margin-top:9px;min-height:44px}
 #quick{color:#ffe29e;border-color:#b7884c;background:#382332}
 #mapClose,#lesson{position:absolute;z-index:4;left:50%;transform:translateX(-50%);background:#201320f5;color:#ffdd99;border:1px solid #aa7456;border-radius:6px}
@@ -381,7 +382,7 @@ body.play{touch-action:none}
  #ability{margin:0}
  #inventory{left:54%;bottom:12px}
  #cards{bottom:163px}
- #interact{left:8px;bottom:109px}
+ #interact{left:8px;bottom:4px}
  #replace{top:74px}
 }
 @media (orientation:landscape) and (max-height:510px){
@@ -395,6 +396,7 @@ body.play{touch-action:none}
 </style></head>
 <body>
 <canvas class="full" id="scene"></canvas><canvas class="full" id="sparks"></canvas>
+<button id="retry" hidden>Проверьте Wi-Fi и окно сервера · Повторить подключение</button>
 <div id="status" class="off"><i></i><span id="network">Подключение…</span></div>
 <nav><button class="icon" id="book" title="Эволюции" aria-label="Эволюции" disabled></button><button class="icon" id="controls" aria-label="Управление" title="Управление"></button><button class="icon" id="sound" aria-label="Звук"></button><button class="icon" id="info" aria-label="Как играть"></button></nav>
 <section id="menu"><main>
@@ -468,9 +470,10 @@ body.play{touch-action:none}
 <div id="share"><h2>Пригласить друзей</h2><p>Подключитесь к одной сети Wi-Fi и откройте ссылку или отсканируйте код.</p>
 <canvas id="qr"></canvas><input id="url" aria-label="Ссылка на игру" readonly><button class="action" id="copy">Скопировать ссылку</button>
 </div>
-<div id="rules" hidden><h2>Как играть</h2><small>BloodMoon II · 2.0.0-rc.1</small>
+<div id="rules" hidden><h2>Как играть</h2><small>BloodMoon II · 2.0.0-rc.2</small>
 <div class="help">
-<p><b>1. Соберите отряд.</b> Войдите в лобби и пригласите до 7 друзей. Первый игрок выбирает длительность охоты и арены и начинает матч. Если вы один, выйдет бот.</p>
+<p><b>1. Соберите отряд.</b> Войдите в лобби и пригласите до 7 друзей. Первый игрок выбирает длительность охоты и арены и начинает матч. Если вы один, выйдет бот. «Быстрая партия» запускает 3 минуты охоты и минуту арены. В пустом лобби можно попробовать героя с подсказками.</p>
+<p><b>Управление.</b> Нажмите значок клавиатуры, выберите цифру и нажмите боковую кнопку мыши М4 или М5. Рывок без движения повторяет последнее направление. После появления героя сначала сделайте шаг. Светлое кольцо отмечает цель автоатаки.</p>
 <p><b>Режимы.</b> В классике за охотой следует арена. В «Чистой арене» бой начинается без охоты. Условия остальных режимов показаны в лобби. В командах союзники отмечены голубым. В «Предателе» тайная роль открывается на арене. Он получает одноразовый щит и выпускает по дополнительному снаряду в остальных видимых врагов. Уклоняйтесь рывком.</p>
 <p><b>Арены.</b> В Колизее стены блокируют снаряды, в Руинах их можно разбить. Когда круг сужается, стены исчезают. В Кузнице уходите от лавы, в Разломе следуйте за кругом. Нежить Могильника не оставляет добычи.</p>
 <p><b>2. Охотьтесь.</b> Оружие стреляет само. Собирайте кристаллы с монстров и выбирайте усиления нажатием или клавишами <b id="pickKeys"></b>. Повышения копятся. Раз за матч можно сменить набор карточек. На уровнях 10, 20 и 30 можно усилить способность. Нажмите на книгу, чтобы увидеть рецепты эволюций. За матч можно выбрать две. Игра продолжится, пока вы читаете. После охоты у вас ещё 7 секунд на выбор. Затем игра выберет первую карточку в каждом оставшемся наборе. Сердце с монстра даёт до 25 HP. После гибели вы вернётесь через 2 секунды с 35% здоровья. На миникарте золотом отмечены четыре стража. С каждого падают три сердца и 20 опыта. Нажмите <b id="mapKey"></b> или коснитесь карты, чтобы увеличить её.</p>
