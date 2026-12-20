@@ -16,7 +16,7 @@ partial class Dominion {
             for(int j=0;j<40*1500&&d.result=="";j++)d.Step(.025);
             Console.WriteLine(string.Format(CultureInfo.InvariantCulture,
                 "{0},{1},{2:F2},{3},{4},{5},{6},{7},{8}",
-                i,map,d.clock,d.result,d.winner,h.levels.FirstOrDefault(),h.level,h.captures,h.hearts));
+                i,map,d.clock,d.result==""?"ongoing":d.result,d.winner,h.levels.FirstOrDefault(),h.level,h.captures,h.hearts));
         }
     }
 }

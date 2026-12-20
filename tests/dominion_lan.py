@@ -48,6 +48,8 @@ async def play(ws, survivor):
                 sent = h['revision']
         else:
             assert h['room'] == h['id']
+            if h['y'] > 40:
+                await send(ws, 'walk', y=-1, rule=1, round=s['round'])
 
 async def match(count):
     sockets = []

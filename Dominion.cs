@@ -4,11 +4,11 @@ using System.Linq;
 using System.Web.Script.Serialization;
 
 static class MoonRules {
-    public const int Edge=4100, Sight=680, Watch=780, DoorSight=365, Ring=144, ExitLevel=3;
-    public const int FarmDelay=14, CampDelay=55, Leash=575, LootPotion=45, LootNormal=75, LootRare=120, Combat=8;
-    public const int Refill=90, Stock=180, Curse=45, Respawn=8, EventGap=150;
+    public const int Edge=4100, Sight=570, Watch=780, DoorSight=365, Ring=144, ExitLevel=3;
+    public const int FarmX=1360, FarmY=930, FarmDoor=850, FarmCount=48, Nodes=20, Leash=575, LootPotion=45, LootNormal=75, LootRare=120, Combat=8;
+    public const int Refill=90, Stock=300, Curse=45, Respawn=8, EventGap=150;
     public static readonly int[] Capture={0,12,18,24}, Income={0,6,10,16}, Cost={0,6,12};
-    public static int Need(int level){return level==1?34:level==2?44:48+level*12;}
+    public static int Need(int level){return level==1?54:level==2?76:48+level*12;}
 }
 class Pawn:Body {
     // Negative room = personal cave, positive = personal farm, zero = overworld.
@@ -27,6 +27,7 @@ partial class Hunter:Pawn {
     public double dashAngle,lastLife,eliminated;
     public HashSet<Stronghold> discovered=new HashSet<Stronghold>();
     public int route;
+    public bool returning;
     public List<int> spending=new List<int>(),claims=new List<int>();
     public string cause="",note="";
     public int notice;
@@ -43,17 +44,16 @@ class Stronghold:Body {
     public List<Beast> defenders=new List<Beast>();
     public int Required{get{return MoonRules.Capture[building];}}
 }
-class SiteCamp:Body {
-    public int room,count;
-    public double due;
-    public List<Beast> pack=new List<Beast>();
+class SpawnZone:Body {
+    public int room,halfX,halfY;
+    public List<double> pending=new List<double>();
 }
 partial class Dominion {
     public List<Hunter> players=new List<Hunter>();
     public List<Stronghold> towers=new List<Stronghold>();
     public List<Beast> beasts=new List<Beast>();
     readonly List<Body> rocks=new List<Body>();
-    readonly List<SiteCamp> camps=new List<SiteCamp>();
+    readonly List<SpawnZone> zones=new List<SpawnZone>();
     readonly Random rng;
     int serial=10000;
     public double clock;
@@ -74,7 +74,7 @@ partial class Dominion {
             Fighter seat=party[i];
             var h=new Hunter{seat=seat,flag=i,id=seat.id,room=-seat.id,home=At(radius*Math.Cos(a),radius*Math.Sin(a))};
             players.Add(h);Outfit(h);h.hp=h.max;
-            Camp(h.id,-250,-115,4);Camp(h.id,250,-115,4);
+            zones.Add(new SpawnZone{room=h.id,halfX=MoonRules.FarmX-40,halfY=MoonRules.FarmY-40});
         }
         // A first objective on every approach, plus a contested central site.
         foreach(var h in players){
@@ -82,25 +82,19 @@ partial class Dominion {
             Tower(h.home.x+Math.Cos(a)*1350,h.home.y+Math.Sin(a)*1350);
         }
         Tower(rng.Next(-550,551),rng.Next(-550,551));
-        for(int i=-4;i<=4;i++)for(int j=-4;j<=4;j++){
-            var p=At(855*i+rng.Next(-170,171),855*j+rng.Next(-170,171));
-            if(towers.All(t=>p.Dist(t)>550)&&players.All(h=>h.home.Dist(p)>380))
-                Camp(0,p.x,p.y,p.Radius<2100?rng.Next(8,11+party.Count/3):rng.Next(4,6+party.Count/6));
-        }
+        for(int i=-5;i<=5;i++)for(int j=-5;j<=5;j++)
+            zones.Add(new SpawnZone{x=740*i,y=740*j,halfX=360,halfY=360});
         // Isolated outcrops cannot form walls or seal an entrance.
         for(int i=0;i<260;i++){
             var b=At(rng.Next(-3850,3851),rng.Next(-3850,3851));
             if(rocks.All(o=>o.Dist(b)>225)&&towers.All(t=>t.Dist(b)>450)&&
-               players.All(h=>h.home.Dist(b)>300)&&camps.All(c=>c.Dist(b)>230))rocks.Add(b);
+               players.All(h=>h.home.Dist(b)>300))rocks.Add(b);
         }
+        foreach(var zone in zones)Populate(zone);
     }
     void Tower(double x,double y){
         var t=new Stronghold{x=x,y=y,id=++serial};
         towers.Add(t);Garrison(t);
-    }
-    void Camp(int room,double x,double y,int count){
-        var c=new SiteCamp{room=room,x=x,y=y,count=count};
-        camps.Add(c);SpawnPack(c);
     }
     void Garrison(Stronghold t){
         foreach(var m in t.defenders)m.hp=0;
@@ -132,7 +126,7 @@ partial class Dominion {
         return false;
     }
     bool Visible(Hunter h,int room,Body b){
-        return room==0?Sees(h,b):room>0&&room==h.room&&Alive(h);
+        return room==0?Sees(h,b):room>0&&room==h.room&&Alive(h)&&h.Dist(b)<=MoonRules.Sight;
     }
     void Control(Stronghold t){
         if(clock+1e-7>=t.next){
@@ -180,7 +174,7 @@ partial class Dominion {
         foreach(var b in bolts)if(b.shooter==h)b.end=0;
         foreach(var e in effects)if(e.owner==h)e.end=0;
         h.room=room;h.target=0;h.aimed=false;
-        h.x=room==0?h.home.x:0;h.y=room==0?h.home.y:room>0?225:0;
+        h.x=room==0?h.home.x:0;h.y=room==0?h.home.y:room>0?MoonRules.FarmDoor-65:0;
         h.vx=h.vy=h.boost=h.hidden=h.block=h.haste=h.counter=h.burnUntil=h.markUntil=h.stun=h.slow=0;
         h.revision++;h.think=0;h.castFromBranch=false;
     }
@@ -191,7 +185,7 @@ partial class Dominion {
                 if(h.level<MoonRules.ExitLevel)h.Say("Для выхода нужен 3-й уровень");
                 else Travel(h,0);
             }else h.Say("Слева полигон · справа общий мир");
-        }else if(h.room>0?h.Dist(At(0,260))<105:h.Dist(h.home)<105)Travel(h,-h.id);
+        }else if(h.room>0?h.Dist(At(0,MoonRules.FarmDoor))<105:h.Dist(h.home)<105)Travel(h,-h.id);
         else h.Say("Подойдите ко входу");
     }
     public void Input(Fighter seat,Command c){
@@ -277,12 +271,13 @@ partial class Dominion {
         var h=players.First(p=>p.seat==seat);
         var data=new {
             realm=true,solo=players.Any(p=>p.seat.bot),host,round,phase,me=h.id,session=seat.session,url=Server.link,msg,
-            t=(int)(clock*1000),winner,result,edge=Edge,count=towers.Count,alive=players.Count(p=>!p.outOfPlay),
+            t=(int)(clock*1000),winner,result,edge=Edge,sight=MoonRules.Sight,farm=new[]{MoonRules.FarmX,MoonRules.FarmY,MoonRules.FarmDoor},count=towers.Count,alive=players.Count(p=>!p.outOfPlay),
             scores=phase==5?players.Select(Summary):null,
             self=new {h.id,h.flag,hero=h.Hero,h.room,x=(int)h.x,y=(int)h.y,home=XY(h.home),hp=Seconds(h.hp),max=(int)h.max,
                 h.hearts,h.level,h.xp,need=MoonRules.Need(h.level),h.points,h.active,h.ranks,h.revision,h.notice,h.note,h.manual,h.aimed,
                 h.coins,h.gold,h.ore,h.bank,h.storedOre,h.forges,h.enchanted,h.outOfPlay,h.cause,h.target,held=towers.Count(b=>b.owner==h),
                 curse=Seconds(h.curse),revive=Seconds(h.revive),cast=Seconds(h.cast),dash=Seconds(h.dash),combat=Seconds(h.combat),
+                stats=new {h.Attack,h.Speed,h.Interval,h.Reduction,h.Cooldown},
                 bag=h.bag.Select(ItemView),shop=h.room<0?h.shop.Select(ItemView):null,stock=Seconds(h.refresh-clock)},
             bases=players.Where(p=>Sees(h,p.home)).Select(p=>new {p.flag,at=XY(p.home)}),
             towers=towers.Where(t=>Sees(h,t)).Select(t=>new {at=XY(t),owner=t.owner==null?-1:t.owner.flag,
@@ -291,7 +286,6 @@ partial class Dominion {
                 guards=t.defenders.Count(m=>m.hp>0),need=t.Required}),
             units=players.Where(p=>Alive(p)&&(p==h||p.room==0&&p.hidden<=0&&Sees(h,p))).Cast<Pawn>()
                 .Concat(beasts.Where(m=>m.hp>0&&Visible(h,m.room,m))).Select(p=>UnitView(p,h)),
-            camps=camps.Where(c=>Visible(h,c.room,c)).Select(c=>new {at=XY(c),c.room,c.count,left=Seconds(c.due-clock)}),
             rocks=rocks.Where(o=>Sees(h,o)).Select(XY),
             loot=drops.Where(d=>Visible(h,d.room,d)).Select(d=>new {at=XY(d),d.room,d.id,d.gold,d.ore,gear=ItemView(d.item),left=Seconds(d.until-clock)}),
             fx=effects.Where(e=>Visible(h,e.room,e)).Select(e=>new {at=XY(e),e.room,e.type,e.size,left=Seconds(e.end-clock),e.id}),
@@ -312,8 +306,8 @@ partial class Dominion {
     void UpdateEvent(){
         if(clock>=nextFind){
             nextFind+=35;
-            var camp=camps[rng.Next(camps.Count)];
-            if(camp.room==0)ScatterGear(camp,0,Create(0,9,1));
+            var spot=At(rng.Next(-3800,3801),rng.Next(-3800,3801));
+            if(rocks.All(b=>b.Dist(spot)>60))ScatterGear(spot,0,Create(0,9,1));
         }
         if(clock>=nextEvent){
             started=clock;nextEvent+=MoonRules.EventGap;

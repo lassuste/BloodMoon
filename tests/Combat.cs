@@ -1370,14 +1370,24 @@ partial class Dominion {
                 r.towers.All(v=>b==v||b.Dist(v)>700)&&Math.Max(Math.Abs(b.x),Math.Abs(b.y))<3900,"layout");
         }
         var game=Session(8,1);
+        Expect(MoonRules.FarmX*MoonRules.FarmY==510*310*8,"farm area");
+        Expect(game.beasts.Count(m=>m.room==1)==48,"farm population");
+        var wild=game.beasts.Where(m=>m.room==0&&m.zone!=null).ToList();
+        Expect(wild.Select(m=>m.kind).Distinct().Count()==10,"wild species");
+        Expect(wild.Count(m=>m.Radius<1000)>wild.Count(m=>m.Radius>3000&&m.Radius<3160),"central density");
+        var farmMob=game.beasts.First(m=>m.room==1);
+        farmMob.hp=0;game.Replenish();
+        Expect(farmMob.zone.pending.Count==1,"independent spawn");
+        game.clock=14;game.Replenish();
+        Expect(game.beasts.Count(m=>m.room==1)==48,"farm repopulation");
         foreach(var p in game.players){
             Expect(Enumerable.Range(0,6).All(s=>s==1||p.Power(s)==1)&&p.Power(6)+p.Power(7)+p.Power(8)==0,"starter");
             for(int i=0;i<3;i++){
-                p.points=6;
-                for(int n=0;n<5;n++){
+                p.points=20;
+                for(int n=0;n<20;n++){
                     var action=new Command{op="moon",version=p.revision,name="learn",choice=i,slot=n};
                     game.Input(p.seat,action);game.Input(p.seat,action);
-                    Expect(p.ranks[i]==n+1&&p.points==Math.Max(0,5-n-(n==4?1:0)),"rank");
+                    Expect(p.ranks[i]==n+1&&p.points==19-n,"rank");
                 }
                 game.Travel(p,p.id);p.cast=0;game.Spell(p);Expect(p.cast>0,"cast");
                 game.Travel(p,-p.id);
@@ -1392,6 +1402,8 @@ partial class Dominion {
         var one=h.bag.Find(g=>g.place>=0&&g.slot==0);
         for(int i=0;i<44;i++){var ring=game.Create(2,6,1);Expect(Pack(h,ring),"fill");h.bag.Add(ring);}
         Equip(h,one);Expect(h.Heavy&&one.place>=0,"atomic swap");
+        SortBag(h);
+        Expect(h.Heavy&&h.bag.Where(i=>i.place>=0).All(i=>Fits(h,i,i.place)),"sort full pack");
         game=Session(2,18);
         h=game.players[0];var other=game.players[1];
         var t=game.towers[0];
@@ -1464,9 +1476,10 @@ partial class Dominion {
         game.Inventory(h,new Command{name="buy",choice=stock.id});
         game.Inventory(h,new Command{name="buy",choice=stock.id});
         Expect(h.gold==94&&h.bag.Contains(stock),"single purchase");
-        game.clock=180;game.Step(.025);Expect(h.shop.Count==5&&h.refresh==360,"merchant");
+        game.clock=299;game.Step(.025);Expect(h.shop.Count==4,"stock before refresh");
+        game.clock=300;game.Step(.025);Expect(h.shop.Count==5&&h.refresh==600,"merchant");
         var previous=game.eventType;
-        for(int i=2;i<=16;i++){
+        for(int i=3;i<=16;i++){
             game.clock=150*i;game.Step(.025);
             Expect(game.site!=null&&previous!=game.eventType,"event rotation");
             previous=game.eventType;

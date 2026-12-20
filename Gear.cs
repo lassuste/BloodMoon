@@ -23,10 +23,26 @@ partial class Hunter {
     public int Power(int slot){var i=Worn(slot);return i==null?0:i.Power;}
     public bool Heavy{get{var i=Worn(0);return i!=null&&i.heavy;}}
     public int Skill{get{return Hero*3+active;}}
-    public int Rank{get{return ranks[active];}}
-    public double Strength{get{return (1+Rank*.12)*(active==enchanted?1.2:1);}}
+    public int Rank{
+        get{
+            int n=ranks[active];
+            return n==0?0:1+n/5;
+        }
+    }
+    // Within each group of five, nodes 2, 3 and 4 give permanent bonuses.
+    public int NodesAt(int step){
+        int sum=0;
+        foreach(int n in ranks)sum+=(n+5-step)/5;
+        return sum;
+    }
+    public double Cooldown{get{return 12-Math.Min(4,Power(8)*.25+ranks[active]*.11);}}
+    public double Attack{get{return (Balance.Damage[Hero]+Power(0)*2+Power(4)+Power(7)+NodesAt(2))*(Heavy?1.25:1);}}
+    public double Interval{get{return Balance.Interval[Hero]*(Heavy?1.18:1);}}
+    public double Speed{get{return Balance.Speed[Hero]+Power(5)*4+NodesAt(4)*3;}}
+    public double Reduction{get{return Math.Min(.48,.015*(Power(1)+Power(2)+Power(3)+Power(4)+Power(5)));}}
+    public double Strength{get{return (1+ranks[active]*.03)*(active==enchanted?1.2:1);}}
     public void Recalculate(){
-        max=Balance.HP[Hero]+Power(3)*9+Power(2)*4+Power(6)*6;
+        max=Balance.HP[Hero]+Power(3)*9+Power(2)*4+Power(6)*6+NodesAt(3)*4;
         hp=Math.Min(hp,max);
     }
 }
@@ -100,9 +116,10 @@ partial class Dominion {
         bool farm=m.room>0,guard=m.tower!=null;
         h.gold+=farm?1:guard?5:3;
         h.ore+=farm?0:Region(m)==2?3:1;
-        h.xp+=farm?(h.level<3?1:0):guard?5:2;
+        h.xp+=farm?(h.level<3?1:0):guard?5:2+(int)(m.danger*5);
         LevelUp(h);
-        if(!guard&&rng.NextDouble()>(farm?.17:.38))return;
+        if(!farm&&rng.NextDouble()<.15)ScatterGear(m,0,Create(0,9,1));
+        if(!guard&&rng.NextDouble()>(farm?.11:.32))return;
         int hero=rng.Next(4)==0?rng.Next(6):h.Hero;
         int slot=farm?rng.Next(2,6):rng.Next(10);
         if(!farm&&Region(m)==2&&rng.Next(3)==0)slot=0;
@@ -111,11 +128,25 @@ partial class Dominion {
     }
     void LevelUp(Hunter h){
         while(h.xp>=MoonRules.Need(h.level)){
-            h.xp-=MoonRules.Need(h.level);h.level++;h.points++;h.levels.Add((int)clock);
-            h.Say("Уровень "+h.level+" · +1 очко навыка");h.revision++;
+            h.xp-=MoonRules.Need(h.level);h.level++;h.points+=3;h.levels.Add((int)clock);
+            h.Say("Уровень "+h.level+" · +3 очка навыков");h.revision++;
+        }
+    }
+    static void SortBag(Hunter h){
+        var ordered=h.bag.Where(i=>i.place>=0).OrderByDescending(i=>i.Height)
+            .ThenByDescending(i=>i.Width).ThenBy(i=>i.slot)
+            .ThenByDescending(i=>i.Power).ThenBy(i=>i.id).ToArray();
+        var original=ordered.Select(i=>i.place).ToArray();
+        foreach(var i in ordered)i.place=-3;
+        foreach(var i in ordered){
+            if(Pack(h,i))continue;
+            for(int j=0;j<ordered.Length;j++)ordered[j].place=original[j];
+            h.Say("Не удалось разложить вещи");
+            return;
         }
     }
     void Inventory(Hunter h,Command c){
+        if(c.name=="sort"){SortBag(h);return;}
         int n=c.choice;
         if(c.name=="take"){
             var d=drops.Find(t=>t.id==n&&t.room==h.room&&t.until>clock&&h.Dist(t)<=95);
@@ -128,9 +159,9 @@ partial class Dominion {
         }
         if(h.room<0){
             if(n>=0&&n<3){
-                int cost=h.ranks[n]==4?2:1;
-                if(c.name=="learn"&&h.ranks[n]<5&&h.points>=cost&&c.slot==h.ranks[n]){
-                    h.ranks[n]++;h.points-=cost;h.active=n;h.spending.Add((int)clock);h.buys.Add("skill"+n);return;
+                const int cost=1;
+                if(c.name=="learn"&&h.ranks[n]<MoonRules.Nodes&&h.points>=cost&&c.slot==h.ranks[n]){
+                    h.ranks[n]++;h.points-=cost;h.active=n;h.Recalculate();h.spending.Add((int)clock);h.buys.Add("skill"+n);return;
                 }
                 if(c.name=="select"&&h.ranks[n]>0){h.active=n;return;}
                 if(c.name=="rune"&&h.ranks[n]>0&&n!=h.enchanted&&h.coins>=6){
