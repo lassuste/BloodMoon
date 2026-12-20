@@ -1200,7 +1200,9 @@ function hud(s,now){
  rect(0,by-45,W,95,'#0c0715d9');label(title,W/2,by,'#ffd692',compact?22:34,'center',true);
  label(s.phase==1?introText(s):s.phase==3?(me[25]?'Успейте выбрать улучшения':fieldTips[s.field]):duel?'Наблюдаем за боем':me[32].length?'Метка · '+curses[me[32].at(-1)][0]:'Улучшения сохранятся',W/2,by+26,'#f1d8ce',compact?13:16);
  }else if(duel&&s.phase==4&&Math.hypot(me[3]-s.center[0],me[4]-s.center[1])>s.zone)label('Вернитесь в круг!',W/2,110,'#ff7864',20);
- if(!duel&&!coop(s)&&s.phase==2&&s.t<15500&&s.t>9500)label('Соберите сердца до арены!',W/2,compact?109:131,'#ffa481',compact?13:18);
+ if(s.phase===2&&s.settings.mode===0&&s.settings.lateDeathCap&&s.t<=10000)
+  label(s.reviveHP?'Возврат · '+s.reviveHP+' HP':'Смерть не прибавит HP',W/2,compact?109:131,'#ffa481',compact?13:18);
+ else if(!duel&&!coop(s)&&s.phase==2&&s.t<15500&&s.t>9500)label('Соберите сердца до арены!',W/2,compact?109:131,'#ffa481',compact?13:18);
  if(!connected)label('Возвращаемся в матч…',W/2,H/2,'#ff866e',20)
 }
 let embers=Array.from({length:65},()=>[Math.random(),Math.random(),.03+Math.random()*.07,Math.random()*5]);

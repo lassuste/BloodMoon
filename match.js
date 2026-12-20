@@ -32,6 +32,7 @@ function matchLobby(s,host){
   const key=el.dataset.rule;
   el.disabled=!host;
   if(el.type==='checkbox')el.checked=!!o[key];else el.value=o[key];
+  if(key==='lateDeathCap')el.parentElement.hidden=o.mode!==0;
   if(key==='boss'){
    el.disabled=!host||!o.moon||s.duration<300||o.mode===3;
    el.checked=o.mode===3||!!(o.moon&&s.duration>=300&&o.boss)
@@ -55,7 +56,7 @@ function matchLobby(s,host){
  $('note').classList.toggle('warn',!!problem);
  $('quick').hidden=!host;
  const extras=[!o.frequency?'без сундука и малых событий':o.frequency===2?'сундук на 38-й секунде · частые события':'сундук на 38-й секунде',
-  !o.curses&&'без меток',!o.supplies&&'без предметов',!o.moon&&'без Луны'].filter(Boolean);
+  o.lateDeathCap&&'ограничение HP в конце охоты',!o.curses&&'без меток',!o.supplies&&'без предметов',!o.moon&&'без Луны'].filter(Boolean);
  $('presetNote').hidden=!host;
  $('presetNote').textContent='Кровавый круг · '+extras.join(' · ');
  $('lobbyLink').textContent=host?s.url:'';

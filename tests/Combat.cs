@@ -1045,6 +1045,22 @@ partial class Game {
     void Act(Peer peer,string op){
         Input(peer,new Command{op=op,seq=peer.lastAction+1,round=round});
     }
+    void LateRevival(){
+        var f=Add(0);Add(1);curses=false;
+        Option("lateDeathCap",1);
+        phase=2;time=10.01;f.hp=1;Hit(null,f,10,true);f.Revive();
+        Check(f.hp==39&&!f.limitedRevival,"outside window");
+        time=10;f.hp=8;Hit(null,f,20,true);f.respawn=.01;Tick(1);
+        Check(f.hp==8&&f.deathCap==0&&f.limitedRevival,"normal return cap");
+        f.Heal(25);Check(f.hp==33,"heart after revival");
+        f.hp=.3;time=.01;Hit(null,f,20,true);Tick(1);
+        Check(phase==3&&f.arenaHP==1&&f.deathCap==0,"boundary return cap");
+        Reset();Check(!f.limitedRevival,"revive reset");
+        phase=2;time=1;f.hp=70;Hit(null,f,100,true);f.Revive();
+        Check(f.hp==39,"normal maximum");
+        lateDeathCap=false;f.hp=1;Hit(null,f,100,true);f.Revive();
+        Check(f.hp==39,"original rules");
+    }
     void ArenaReport(){
         var f=Add(0);var t=Add(1);
         phase=4;t.shield=10;
@@ -1111,6 +1127,7 @@ partial class Game {
         Check(outcome=="playing"&&finalists.Length==0,"reset draw");
     }
     public static void Main(){
+        new Game().LateRevival();
         new Game().ArenaReport();
         new Game().CardForecast();
         new Game().ActionChecks();

@@ -14,6 +14,7 @@ partial class Game {
     Mode mode;
     Field field,selectedField;
     int density=1,mapSize,frequency=1;
+    bool lateDeathCap;
     bool curses=true,supplies=true,bossEnabled=true,moonEnabled=true;
     int wave,bosses,winningTeam;
     double nextWave,bossAt,sabotage;
@@ -36,6 +37,7 @@ partial class Game {
             case "density":if(value<=2)density=value;break;
             case "size":if(value<=3)mapSize=value;break;
             case "frequency":if(value<=2)frequency=value;break;
+            case "lateDeathCap":if(value<=1)lateDeathCap=value==1;break;
             case "curses":if(value<=1)curses=value==1;break;
             case "supplies":if(value<=1)supplies=value==1;break;
             case "boss":if(value<=1)bossEnabled=value==1;break;
@@ -75,7 +77,7 @@ partial class Game {
         StartMap();Position(155);
     }
     void BeginArena(){
-        foreach(var p in party)if(!p.away&&p.hp<=0)p.hp=Math.Ceiling(p.max*.35);
+        foreach(var p in party)if(!p.away&&p.hp<=0)p.Revive();
         ClearMap();
         phase=3;time=test?.5:Balance.Preparation;zone=Arena;elapsed=0;Position(395);
         foreach(var p in party){p.ResetArenaStats();p.ResetInventory(true);p.arenaHP=p.hp;}
@@ -133,6 +135,7 @@ partial class Game {
     void RulesState(StringBuilder sb){
         sb.Append(",\"settings\":{\"mode\":").Append((int)mode).Append(",\"field\":").Append((int)selectedField)
           .Append(",\"density\":").Append(density).Append(",\"size\":").Append(mapSize)
+          .Append(",\"lateDeathCap\":").Append(lateDeathCap?1:0)
           .Append(",\"frequency\":").Append(frequency).Append(",\"curses\":").Append(curses?1:0)
           .Append(",\"supplies\":").Append(supplies?1:0).Append(",\"moon\":").Append(moonEnabled?1:0)
           .Append(",\"boss\":").Append(bossEnabled?1:0).Append("},\"field\":").Append((int)field)

@@ -33,6 +33,19 @@ partial class Fighter:Body{
     public int hero,level,xp,kills,frags,picks,deaths;
     public double damageDone,damageTaken,arenaHP,arenaDone,arenaTaken,circleTaken,absorbed;
     public double neutralDamage;
+    public double deathCap;
+    public bool limitedRevival;
+    public double RespawnHP{
+        get{
+            double normal=Math.Ceiling(max*.35);
+            return deathCap>0?Math.Min(normal,deathCap):normal;
+        }
+    }
+    public void Revive(){
+        hp=RespawnHP;
+        if(hp<Math.Ceiling(max*.35))limitedRevival=true;
+        deathCap=0;
+    }
     public readonly Queue<string> recentHits=new Queue<string>(3);
     public void ResetArenaStats(){
         recentHits.Clear();
@@ -137,7 +150,7 @@ partial class Fighter:Body{
         return "["+string.Join(",",values)+"]";
     }
     public void Reset(){
-        lesson=0;walked=0;autoPicks=0;defeat="";firstAbility=firstDash=-1;
+        deathCap=0;limitedRevival=false;lesson=0;walked=0;autoPicks=0;defeat="";firstAbility=firstDash=-1;
         ResetArenaStats();ResetHunt();ResetInventory(false);
         evolutions.Clear();nextRecipe=0;
         offer=0;rerolled=canReroll=quickCast=strongCast=longCast=false;
@@ -530,6 +543,8 @@ partial class Game{
         if(phase==4&&f!=null&&target is Mob)f.neutralDamage+=actual;
         if(f!=null&&target is Mob&&((Mob)target).type==Balance.Herald)f.bossDamage+=actual;
         if(target is Fighter)((Fighter)target).damageTaken+=actual;
+        if(phase==2&&lateDeathCap&&mode==Mode.Classic&&time<=10+1e-8&&target is Fighter&&damage>=target.hp)
+            ((Fighter)target).deathCap=Math.Max(1,Math.Ceiling(target.hp));
         target.hp-=damage;if(damage>=1)target.flash=.105;
         if(target.hp>0)return;
         target.hp=0;
@@ -935,11 +950,11 @@ partial class Game{
     void SaveStats(double arenaSeconds){
         // Local, opt-in JSON lines. No player names or network addresses.
         var record=new {
-            seed, duration, arenaTime, arenaSeconds, firstContact, firstElimination, quick, practice, outcome, finalists, winner, relativeHP, timedOut,
+            seed, duration, arenaTime, arenaSeconds, firstContact, firstElimination, quick, practice, lateDeathCap, outcome, finalists, winner, relativeHP, timedOut,
             mode,field,winningTeam,success,wave,bosses,density,mapSize,frequency,curses,supplies,bossEnabled,moonEnabled,
             players=party.Select(p=>new {
                 p.id,p.hero,p.team,p.bot,p.away,p.level,p.kills,p.frags,p.deaths,
-                p.arenaHP,p.autoPicks,p.firstAbility,p.firstDash,p.hp,p.max,p.rank,p.damageDone,p.damageTaken,p.arenaDone,p.arenaTaken,p.circleTaken,p.absorbed,
+                p.arenaHP,p.limitedRevival,p.autoPicks,p.firstAbility,p.firstDash,p.hp,p.max,p.rank,p.damageDone,p.damageTaken,p.arenaDone,p.arenaTaken,p.circleTaken,p.absorbed,
                 p.rerolled,p.quickCast,p.strongCast,p.longCast,p.evolutions,p.marks,p.itemsUsed,p.cleansed,p.pact,p.usedShrine,p.bossDamage,p.bossXP,
                 meanPickSeconds=p.huntPicks>1?(double?)(p.choiceIntervals/(p.huntPicks-1)):null
             }).ToArray()
@@ -1008,7 +1023,7 @@ partial class Game{
         foreach(var f in party){
             if(f.away)continue;
             if(f.hp<=0){
-                if(!duel&&(f.respawn-=dt)<=1e-8){f.hp=Math.Ceiling(f.max*.35);f.x=f.y=0;f.guard=2;f.ClearCombat();f.shield=f.ShieldMax;}
+                if(!duel&&(f.respawn-=dt)<=1e-8){f.Revive();f.x=f.y=0;f.guard=2;f.ClearCombat();f.shield=f.ShieldMax;}
                 continue;
             }
             f.parasiteImmunity=Countdown(f.parasiteImmunity,dt);
@@ -1139,6 +1154,7 @@ partial class Game{
                     +",\"defeat\":\""+p.defeat+"\",\"practice\":"+(practice?1:0);
             }
             if(p!=null&&p.cards.Length>0&&(phase==2||phase==3))own+=",\"forecast\":"+p.Forecast(phase==3);
+            if(p!=null&&p.deathCap>0)own+=",\"reviveHP\":"+p.RespawnHP;
             if(p!=null&&phase==5)own+=",\"recentHits\":["+string.Join(",",p.recentHits)+"]";
             if(p!=null&&practice)own+=",\"lesson\":"+p.lesson;
             if(p!=null&&peer.replies.Count>0)
