@@ -175,6 +175,7 @@ const kits=[
  {icon:'bolt',name:'Грозовой шторм',cd:18,ability:'Молнии 4 с бьют ближайшего врага в радиусе шторма.',passive:'Перегрузка',trait:'Каждое пятое попадание вызывает импульс',dash:'Разряд',move:'В конце рывка бьёт током вокруг'}
 ];
 const actions={
+ tree:['Навыки','Tab'],bag:['Рюкзак','KeyI'],aim:['Наведение','KeyV'],focus:['Цель PvP','KeyF'],
  up:['Вверх','KeyW','ArrowUp'],left:['Влево','KeyA','ArrowLeft'],
  down:['Вниз','KeyS','ArrowDown'],right:['Вправо','KeyD','ArrowRight'],
  dash:['Рывок','Space'],ability:['Способность','KeyQ'],map:['Карта','KeyM'],
@@ -184,7 +185,7 @@ const actions={
 const defaults=Object.fromEntries(Object.entries(actions).map(([id,row])=>[id,row.slice(1)]));
 const pickIds=['first','second','third'];
 const keyNames={Mouse4:'М4',Mouse5:'М5',Space:'Пробел',ArrowUp:'↑',ArrowLeft:'←',ArrowDown:'↓',ArrowRight:'→',ShiftLeft:'L Shift',ShiftRight:'R Shift',Minus:'−',Equal:'=',Comma:',',Period:'.',Slash:'/'};
-const validKey=code=>typeof code==='string'&&/^(Mouse[45]|Key[A-Z]|Digit[0-9]|Numpad[0-9]|Arrow(Left|Right|Down|Up)|Space|Shift(Left|Right)|Minus|Equal|Comma|Period|Slash|BracketLeft|BracketRight)$/.test(code);
+const validKey=code=>typeof code==='string'&&/^(Tab|Mouse[45]|Key[A-Z]|Digit[0-9]|Numpad[0-9]|Arrow(Left|Right|Down|Up)|Space|Shift(Left|Right)|Minus|Equal|Comma|Period|Slash|BracketLeft|BracketRight)$/.test(code);
 const keyName=code=>keyNames[code]||code.replace(/^(Key|Digit)/,'').replace('Numpad','Num ').replace('BracketLeft','[').replace('BracketRight',']');
 function storedBindings(){
  try{
@@ -203,6 +204,10 @@ function storedBindings(){
   if(saved&&!saved.interact){
    const taken=Object.values(saved).flat();
    saved.interact=[Array.from('EFRZXCGBVTHYUIOPKL',v=>'Key'+v).find(v=>!taken.includes(v))]
+  }
+  for(const id of ['tree','bag','aim','focus'])if(saved&&!saved[id]){
+   const taken=Object.values(saved).flat();
+   saved[id]=[[defaults[id][0],...Array.from('IVFRZXCGBTHYUJOPKL',v=>'Key'+v)].find(v=>!taken.includes(v))]
   }
   const all=Object.values(saved).flat();
   if(Object.keys(saved).length===Object.keys(defaults).length&&Object.keys(defaults).every(id=>Array.isArray(saved[id])&&saved[id].length===defaults[id].length)
@@ -400,7 +405,7 @@ function choose(i){
 choose(hero);
 function modal(share=false){
  $('decision').hidden=true;$('altar').hidden=true;$('recipes').hidden=true;
- if(me){
+ if(me&&!state?.realm){
   const bonuses=[0,1,2].filter(i=>me[27]&(1<<i)).map(i=>upgradeText(i,me[2]));
   const alt=me[46]?.path===2?pathsByHero[me[2]]:null;
   $('abilityKey').textContent=castName(me)+' ('+keyFor('ability')+')';
@@ -408,10 +413,10 @@ function modal(share=false){
    ...(alt&&me[2]===2?alt:[])].join(' · ')
  }
  resetKeys();listening=null;$('settings').hidden=true;$('veil').hidden=false;$('share').hidden=!share;$('rules').hidden=share;
- $('quit').hidden=!me||!state.phase||!state.p.some(f=>f[13]==1);
+ $('quit').hidden=!me||!state.phase||(state.realm?!state.solo:!state.p.some(f=>f[13]==1));
  if(share){$('url').value=state.url;drawQR($('qr'),state.url)}
 }
-$('info').onclick=()=>modal();$('invite').onclick=()=>state?modal(true):toast('Подключение к серверу…');
+$('info').onclick=()=>state?.realm&&me?moonOpen('help'):modal();$('invite').onclick=()=>state?modal(true):toast('Подключение к серверу…');
 $('quit').onclick=()=>{send('back');$('close').click()};
 $('ok').onclick=$('close').onclick=()=>{listening=null;$('veil').hidden=true};
 $('veil').onclick=e=>{if(e.target==$('veil'))$('close').click()};
@@ -528,6 +533,8 @@ function connect(){
  if(resuming&&!s.me&&!s.msg)return;
  resuming=false;
  seat.set(sessionKey,s.session||null);
+ if(s.realm){acceptRealm(s);return}
+ if(state?.realm)leaveRealm();
  if(s.round!==state?.round)shown.clear();
  acknowledge(s);
  readTerrain(s,state);arrived=performance.now();
@@ -659,6 +666,7 @@ function movement(){
  return{x:held('right')-held('left'),y:held('down')-held('up')}
 }
 function move(dash=false){
+ if(state?.realm)return moonWalk();
  if(!me||!state.phase||state.phase==5||!me[5])return;
  let v=movement(),id=v.x+','+v.y;
  if(dash||id!=oldMove||performance.now()-lastMove>250){send(dash?'dash':'move',v);oldMove=id;lastMove=performance.now()}
@@ -681,6 +689,7 @@ function pressAction(e){
   }
   return
  }
+ if(state?.realm&&me)return moonKey(e);
  if(!me||!state.phase||state.phase==5||e.target.matches?.('input,select,textarea'))return;
  const id=Object.keys(bindings).find(k=>bindings[k].includes(e.code));
  if(!id)return;
@@ -733,7 +742,7 @@ for(const op of ['dash','ability'])$(op).onpointerdown=e=>{
  if(op==='dash')move(true);else send('ability')
 };
 let arena=$('arena'),g=arena.getContext('2d');
-arena.onpointerdown=e=>{if(e.button!==0)return;if(bigMap||(e.clientX>=mini.x-5&&e.clientY>=mini.y-5&&e.clientY<=mini.y+mini.size+5)){bigMap=!bigMap;return}if(!me?.[5]||joy||e.clientX>W*.75)return;arena.setPointerCapture(e.pointerId);joy={id:e.pointerId,x:e.clientX,y:e.clientY,dx:0,dy:0}};
+arena.onpointerdown=e=>{if(state?.realm)return moonClick(e);if(e.button!==0)return;if(bigMap||(e.clientX>=mini.x-5&&e.clientY>=mini.y-5&&e.clientY<=mini.y+mini.size+5)){bigMap=!bigMap;return}if(!me?.[5]||joy||e.clientX>W*.75)return;arena.setPointerCapture(e.pointerId);joy={id:e.pointerId,x:e.clientX,y:e.clientY,dx:0,dy:0}};
 arena.onpointermove=e=>{if(joy?.id!=e.pointerId)return;let x=e.clientX-joy.x,y=e.clientY-joy.y,k=Math.max(1,Math.hypot(x,y)/40);joy.dx=x/k;joy.dy=y/k};
 arena.onpointerup=arena.onpointercancel=arena.onlostpointercapture=e=>{if(joy?.id==e.pointerId){joy=null;move()}};
 function resize(){
@@ -1231,6 +1240,7 @@ function render(now){
  for(let a of embers){let t=now/1000,y=(1-(a[1]+a[2]*t)%1);c.fillStyle='rgba(255,116,50,'+(Math.sin(a[3]+t*2)*.32+.34)+')';c.fillRect(W*(.42+.59*a[0])+Math.sin(t+a[1]*9)*24,y*H,2,3)}
  return
  }
+ if(state.realm)return renderRealm(now);
  world(state,dt,now);if(state.moon)moonlight(state.elapsed/1000);hud(state,now)
 }
 resize();connect();requestAnimationFrame(render);

@@ -430,6 +430,32 @@ body.play{touch-action:none}
 @media(max-width:620px),(max-height:520px){#special{top:73px;padding:4px 7px;font-size:12px;max-width:38vw}}
 .play #toast{pointer-events:none;bottom:auto;top:24%}
 body:has(#decision:not([hidden])):has(#veil:not([hidden])) #toast{display:none}
+.dominion #match>:not(#arena,#moonHud,#moonPanel),.dominion #book{display:none!important}
+#moonSettings{display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:13px;margin:12px 0}
+#moonSettings :is(select,input){display:block;width:100%;margin:5px 0;accent-color:#e8a464}
+#moonPanel,.moonBox,#moonDock{background:linear-gradient(125deg,#211927f7,#0e0a17fa);border:1px solid #916343;box-shadow:0 6px 25px #07020ca1,inset 0 0 0 3px #100c14;border-radius:6px;pointer-events:auto}
+#moonPanel{position:absolute;top:60px;right:15px;width:414px;max-height:calc(100vh - 145px);overflow:auto;padding:16px;scrollbar-color:#77513f #160f1d;line-height:1.45}
+:is(#moonPanel,#moonHud){font:14px/1.45 'Segoe UI',sans-serif;color:#f0d7b6}
+:is(#moonPanel,#moonHud) button{font:600 13px 'Segoe UI',sans-serif;min-height:32px;padding:7px 10px;background:#332333;border:1px solid #755044;border-radius:4px;gap:5px;margin:2px;color:#ffdda0}
+:is(#moonPanel,#moonHud) button:hover{border-color:#f9b763}
+:is(#moonPanel,#moonHud) button.on{background:#703133;border-color:#e29d5e;color:#ffe4a8}
+:is(#moonPanel,#moonHud) small{display:block;color:#c9b3b0;font-size:13px}
+#moonPanel h3,.moonBox h3{margin:4px 0 12px;color:#ffda8f;font: bold 22px Georgia}
+#moonPanel article,.moonBox article{margin:9px 0;padding:10px;background:#09091491;border-left:2px solid #805044}
+#moonPanel article.on{border-color:#f8bc6f;background:#45232b99}
+#moonPanel b{color:#ffdc95}
+#moonDock,.moonBox{position:absolute;padding:8px;text-align:center;left:50%;transform:translateX(-50%);bottom:14px;white-space:nowrap}
+.moonBox{bottom:50%;transform:translate(-50%,50%);max-width:620px;white-space:normal;max-height:80vh;overflow:auto;padding:22px}
+#moonDock kbd{color:#9df2d5}
+#moonPanel .gridBag{display:grid;grid-template:repeat(6,39px)/repeat(8,1fr);gap:2px;margin:9px 0}
+#moonPanel .gridBag>*{background:#241c2a;border:1px solid #473343;margin:0}
+#moonPanel .gridBag button{background:#462833;z-index:1;cursor:grab;padding:2px;font:20px Georgia}
+#moonPanel button.rare{color:#91d5ff;border-color:#6390ad}
+#moonPanel button.chosen{box-shadow:inset 0 0 0 2px #ffc268}
+#moonPanel .worn{display:grid;grid-template-columns:repeat(3,1fr)}
+#moonPanel .worn button{min-width:0;font-size:12px;padding:7px 3px}
+#moonPanel .worn button:disabled{opacity:.57}
+#moonPanel canvas{width:100%;border:1px solid #795141}
 </style></head>
 <body>
 <canvas class="full" id="scene"></canvas><canvas class="full" id="sparks"></canvas>
@@ -439,7 +465,7 @@ body:has(#decision:not([hidden])):has(#veil:not([hidden])) #toast{display:none}
 <section id="menu"><main>
 <div class="logo"><span>БАГРОВАЯ</span><strong><span>ЛУНА</span></strong></div>
 <div id="setup">
-<p class="goal">Усильте героя на охоте. На арену вы выйдете с оставшимся здоровьем.</p>
+<p class="goal">Выберите героя и войдите в лобби. Играйте за башни или выберите Классику.</p>
 <label class="field"><span id="pen"></span><input id="nick" aria-label="Имя героя" placeholder="Имя героя" maxlength="14" autocomplete="off" spellcheck="false"><button id="dice" aria-label="Случайное имя"></button></label>
 <div class="heroes"></div>
 <div id="desc"></div><div id="kit"></div>
@@ -448,6 +474,7 @@ body:has(#decision:not([hidden])):has(#veil:not([hidden])) #toast{display:none}
 </div>
 <div id="lobby" hidden><h2>Лобби <small id="count"></small></h2>
 <div id="lobbyLink"></div>
+<button class="action" id="domStart" hidden>Охота под Луной · PvPvE</button>
 <button class="secondary" id="quick" hidden>Быстрая партия · Классика · 3 + 1 мин</button>
 <p id="presetNote" class="goal" hidden></p>
 <div id="roster"></div><p id="note"></p>
@@ -480,6 +507,7 @@ body:has(#decision:not([hidden])):has(#veil:not([hidden])) #toast{display:none}
 <button class="invite" id="invite">Пригласить друзей</button>
 </main></section>
 <div id="match" class="full" hidden><canvas id="arena"></canvas>
+<div id="moonHud" hidden></div><aside id="moonPanel" hidden></aside>
 <button id="mapClose" hidden>Закрыть карту · бой продолжается</button>
 <div id="lesson" hidden><span id="tip"></span><button id="nextTip">Дальше</button><button id="skip">Завершить</button></div>
 <button id="watch" class="secondary" hidden>Следующий герой ›</button>
@@ -510,7 +538,7 @@ body:has(#decision:not([hidden])):has(#veil:not([hidden])) #toast{display:none}
 <p>Повысьте оба навыка до 3-го ранга. На следующем уровне появится золотая карточка. За матч можно выбрать две эволюции.</p>
 <div id="recipeList"></div>
 <button class="secondary" id="bookClose">Закрыть</button></div>
-<div id="settings" hidden><h2>Управление</h2>
+<div id="settings" hidden><h2>Управление</h2><div id="moonSettings"></div>
 <label class="guide"><input id="tutorialOn" type="checkbox" checked> Подсказки в тренировке</label><div id="bindings"></div>
 <p id="keyHint" role="status"></p>
 <button class="secondary" id="defaults">Вернуть стандартные</button>
@@ -518,7 +546,7 @@ body:has(#decision:not([hidden])):has(#veil:not([hidden])) #toast{display:none}
 <div id="share"><h2>Пригласить друзей</h2><p>Подключитесь к одной сети Wi-Fi и откройте ссылку или отсканируйте код.</p>
 <canvas id="qr"></canvas><input id="url" aria-label="Ссылка на игру" readonly><button class="action" id="copy">Скопировать ссылку</button>
 </div>
-<div id="rules" hidden><h2>Как играть</h2><small>BloodMoon II · 2.1.0-classic.1</small>
+<div id="rules" hidden><h2>Как играть</h2><small>BloodMoon II · 3.0.0-pvpve.1</small>
 <div class="help">
 <p><b>1. Соберите отряд.</b> Войдите в лобби и пригласите до 7 друзей. Первый игрок выбирает длительность охоты и арены и начинает матч. Если вы один, выйдет бот. «Быстрая партия» запускает 3 минуты охоты и минуту арены. В пустом лобби можно попробовать героя с подсказками.</p>
 <p><b>Управление.</b> Нажмите значок клавиатуры, выберите цифру и нажмите боковую кнопку мыши М4 или М5. Рывок без движения повторяет последнее направление. После появления героя сначала сделайте шаг. Светлое кольцо отмечает цель автоатаки.</p>
@@ -541,5 +569,5 @@ body:has(#decision:not([hidden])):has(#veil:not([hidden])) #toast{display:none}
 </div>
 <button id="ok" class="action">Понятно</button><button id="quit" hidden>Вернуться в лобби</button></div></div></div>
 <div id="toast" hidden></div>
-<script src="art.js"></script><script src="qr.js"></script><script src="terrain.js"></script><script src="hunt.js"></script><script src="match.js"></script><script src="classic.js"></script><script src="client.js"></script>
+<script src="art.js"></script><script src="qr.js"></script><script src="terrain.js"></script><script src="hunt.js"></script><script src="match.js"></script><script src="classic.js"></script><script src="client.js"></script><script src="dominion.js"></script><script src="world.js"></script>
 </body></html>
