@@ -217,7 +217,7 @@ partial class Game{
         outcome="playing";winner=winningTeam=aliveMask=0;timedOut=false;
         finalists=new int[0];places=null;
     }
-    int serial,phase,winner,round,duration=300,arenaTime=120;
+    int serial,phase,winner,round,duration=Balance.CryptMinimum,arenaTime=120;
     int Edge=Terrain.Edge;
     const int Arena=760;
     List<Mob> children=new List<Mob>();
@@ -896,7 +896,7 @@ partial class Game{
                     b.vx=speed*Math.Cos(angle);b.vy=speed*Math.Sin(angle);
                 }
             }
-            if(!Projectile(b,dt)){b.life=0;continue;}
+            if(!Projectile(b,b.fan?Math.Min(dt,b.life):dt)){b.life=0;continue;}
             b.life-=dt;
             IEnumerable<Body> pool=b.enemy?(IEnumerable<Body>)party:targets;
             foreach(var t in pool){
@@ -976,6 +976,7 @@ partial class Game{
     }
     void Finish(bool abandoned=false){
         if(phase==5)return;
+        CloseRooms();
         int lastPhase=phase;
         bool draw=phase==4&&!abandoned&&!party.Any(p=>p.hp>0&&!p.away);
         timedOut=phase==4&&time<=0&&party.Count(p=>p.hp>0)>1;

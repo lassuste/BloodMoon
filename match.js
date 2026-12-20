@@ -85,6 +85,7 @@ function introText(s){
   case 5:return 'Ваш герой — '+names[me[2]];
   case 6:return s.traitor?'Вы предатель. Вызовите метеор':'Среди охотников есть предатель'
  }
+ if(!s.practice&&s.classic&&s.settings.armory)return 'Найдите ✦ и отнесите в ⌂ за оружием';
  return 'Собирайте кристаллы и выбирайте усиления'
 }
 function modeHud(s,duel){
@@ -211,7 +212,8 @@ function results(s,host){
  if(s.arenaHP){
   const summary=[s.defeat,'Старт · '+s.arenaHP+' HP',zoneShare>=0?'Урон круга · '+zoneShare+'%':'',
    shield?'Щит поглотил '+shield:'Урон героям · '+dealt].filter(Boolean);
-  resultPart(panel,'p','personalRecap',summary.join('  /  '))
+  resultPart(panel,'p','personalRecap',summary.join('  /  '));
+  if(me[46]?.relic)resultPart(panel,'p','',relicText(me[46]))
  }
  if(s.autoPicks)resultPart(panel,'p','','Автовыбор улучшений · '+s.autoPicks);
  if(s.timedOut)resultPart(panel,'p','', 'Время вышло. '+$('tieHelp').textContent);

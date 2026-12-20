@@ -106,6 +106,7 @@ partial class Game {
         if(phase!=2||refuge<0||cmd.slot!=refuge||Nearby(p)!=refuge)return "Подойдите к убежищу";
         if(p.interactWait>0)return "Дождитесь взаимодействия";
         if(cmd.version!=p.inventoryVersion)return "Запасы изменились · проверьте выбор";
+        if(p.visited<0)p.visited=elapsed;
         if(cmd.name=="crypt")return EnterTrial(p);
         if(cmd.name=="weapon"){
             if(!Arms||p.weapon!=0)return "Покупка недоступна";
@@ -126,8 +127,8 @@ partial class Game {
         if(PathOpen(f))BotChoice(f,"path",(seed^f.id)%3==0?1:2);
         if(f.trial==Trial.Won&&f.relic==0)BotChoice(f,"relic",f.hero%2+1);
         if(refuge<0||time<2)return null;
-        bool attempt=CanEnter(f)&&f.level>=Balance.PathLevel&&f.hp>=f.max*.72;
-        int trade=f.marks.Count>0&&Trade(f,2,false)==""?2:f.hp>f.max*.7&&Trade(f,1,false)==""?1:0;
+        bool attempt=CanEnter(f)&&f.level>=Balance.PathLevel&&f.hp>=f.max*Balance.BotTrialHP;
+        int trade=f.marks.Count>0&&Trade(f,2,false)==""?2:f.hp>f.max*Balance.BotSupplyHP&&Trade(f,1,false)==""?1:0;
         if(f.Seal||trade!=0||attempt){
             if(Nearby(f)==refuge){
                 if(f.Seal)BotChoice(f,"weapon",f.hero==1||f.hero==2?1:2);
@@ -136,7 +137,7 @@ partial class Game {
             }
             return Site(refuge);
         }
-        if(f.sealAt<0&&f.hp>f.max*.55&&time>10)return seals.OrderBy(s=>s.Dist(f)).FirstOrDefault();
+        if(f.sealAt<0&&f.hp>f.max*Balance.BotSealHP&&time>10)return seals.OrderBy(s=>s.Dist(f)).FirstOrDefault();
         return null;
     }
     void ClassicState(StringBuilder sb){

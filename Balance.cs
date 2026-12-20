@@ -20,6 +20,7 @@ static class Balance {
     };
     public const double InterceptLength=520,InterceptWidth=55,FireLength=335,FireWidth=48,FireLineTime=2.5;
     public const double VeilRange=145,VeilTime=3.5,StormMark=185,MarkAhead=245,RetreatRank=.15;
+    public const double BotTrialHP=.72,BotSupplyHP=.70,BotSealHP=.55;
     // Arena-only coefficients for the primary attack, in lobby hero order.
     public static readonly double[] ArenaPower={1.10,1.18,.79,.96,1.15,.84};
     public static readonly double[] ArenaVelocity={1,1.15,1,1,1.15,1};

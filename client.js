@@ -402,7 +402,10 @@ function modal(share=false){
  $('decision').hidden=true;$('altar').hidden=true;$('recipes').hidden=true;
  if(me){
   const bonuses=[0,1,2].filter(i=>me[27]&(1<<i)).map(i=>upgradeText(i,me[2]));
-  $('abilityHelp').textContent=[kits[me[2]].ability,...bonuses].join(' · ')
+  const alt=me[46]?.path===2?pathsByHero[me[2]]:null;
+  $('abilityKey').textContent=castName(me)+' ('+keyFor('ability')+')';
+  $('abilityHelp').textContent=[...(alt&&me[2]!==2?alt.slice(1):[kits[me[2]].ability]),...bonuses,
+   ...(alt&&me[2]===2?alt:[])].join(' · ')
  }
  resetKeys();listening=null;$('settings').hidden=true;$('veil').hidden=false;$('share').hidden=!share;$('rules').hidden=share;
  $('quit').hidden=!me||!state.phase||!state.p.some(f=>f[13]==1);
@@ -1058,8 +1061,12 @@ function heart(x,y,size){
  rect(-3,-2,2,1,'#fff6d8');g.restore()
 }
 
+function rosterHeight(s){
+ if(!s.classic)return 23;
+ return Math.min(37,Math.max(31,Math.floor((H-62)/(s.p.length+1))))
+}
 function roster(s,x,y,width){
- const row=s.classic?37:23,headings=['Герой','Ур.','HP','Смерти','Убито','Метки'];
+ const row=rosterHeight(s),headings=['Герой','Ур.','HP','Смерти','Убито','Метки'];
  const columns=[8,width-194,width-156,width-112,width-67,width-23];
  function cell(value,i,line,color){
   label(value,x+columns[i],y+line*row+16,color,11,i?'center':'left')
@@ -1073,7 +1080,7 @@ function roster(s,x,y,width){
   const limit=Math.floor((width-219)/8);
   const name=p[1].length>limit?p[1].slice(0,limit-1)+'…':p[1];
   [name,p[7],Math.round(p[28]/100)+'%',p[33],p[9]].forEach((v,i)=>cell(v,i,line,color));
-  if(p[46])label(pathName(p),x+8,top+31,'#ebc593',11,'left');
+  if(p[46])label(pathName(p),x+8,top+row-4,'#ebc593',11,'left');
   if(!p[32].length)cell('—',5,line,'#a6939b');
   p[32].forEach((id,j)=>{
    g.save();g.translate(x+width-39+17*j,top+4);g.scale(.6,.6);
@@ -1085,7 +1092,7 @@ function drawMap(s,duel,now){
  if(s.phase==5)return;
  const short=mobile||H<550,side=W>=530&&W>H;
  const tableWidth=Math.min(W-20,side?Math.max(300,W*.35):W*.94,390);
- const tableHeight=(s.classic?37:23)*(s.p.length+1);
+ const tableHeight=rosterHeight(s)*(s.p.length+1);
  let sz=short?Math.min(96,Math.floor(W*.225),Math.floor(H*.19)):Math.min(175,Math.floor(H*.218));
  let x=W-sz-(short?11:21),y=W<620?80:H<500?96:105;
  if(bigMap){
@@ -1110,7 +1117,7 @@ function drawMap(s,duel,now){
  }
  for(let i=1;i<4;i++){rect(i*sz/4,0,1,sz,'#ffeaaa24');rect(0,i*sz/4,sz,1,'#ffeaaa24')}
  mapFeatures(s,mid,k,bigMap);
- if(bigMap){
+ if(bigMap&&!s.room){
   for(let i=0;i<4;i++)label(regions[s.regions[i]],(i%2+.5)*mid,(i<2?.45:1.55)*mid,'#ffe9c6',sz>400?14:11);
   disk(mid,mid,sz*.04,'#f3d99680',1.5)
  }
@@ -1145,9 +1152,9 @@ function drawMap(s,duel,now){
  g.restore();
  if(bigMap){
  const tableX=side?x+sz+18:(W-tableWidth)/2;
- const tableY=side?Math.max(55,(H-tableHeight)/2):y+sz+12;
+ const tableY=side?Math.max(10,(H-tableHeight)/2):y+sz+12;
  roster(s,tableX,tableY,tableWidth);
- label(duel?fieldNames[s.field]:'Карта · '+s.seed,x+mid,y-14,'#ffe9bf',18,'center',true);
+ label(duel?fieldNames[s.field]:s.room?'Склеп':'Карта · '+s.seed,x+mid,y-14,'#ffe9bf',18,'center',true);
  const bottom=side?Math.max(y+sz,tableY+tableHeight):tableY+tableHeight;
  label(duel?'Зелёный — вы    ·    Красные — соперники':s.classic?.site>=0?'⌂ Убежище   ·   ✦ Печать   ·   ◆ Алтарь':'◆ Алтарь  ·  + Очищение  ·  ▣ Сундук',W/2,bottom+20,'#ffd9a8',13);
  label('Коснитесь карты или нажмите '+keyFor('map'),W/2,bottom+39,'#e1cdd3',12)

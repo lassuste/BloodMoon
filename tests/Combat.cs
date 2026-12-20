@@ -1268,7 +1268,36 @@ partial class Game {
         if(hero==3)Check(other.venom>0,"arena veil");
         if(hero!=2&&hero!=3&&hero!=4)Check(other.hp<other.max&&other.hp>other.max*.7,"arena scaling");
     }
+    void ClassicSwitches(){
+        var f=Add(4);var other=Add(5);
+        for(int bit=0;bit<4;bit++){
+            int index=0;
+            foreach(string k in new[]{"armory","workshop","crypt","paths"})
+                Option(k,bit==index++?1:0);
+            duration=300;BeginMatch();time=.01;Tick(1);f.level=8;
+            Check((refuge>=0)==(bit!=3)&&(seals.Count>0)==(bit==0),"independent placement");
+            Check(Forge==(bit==1)&&CryptEnabled==(bit==2)&&PathOpen(f)==(bit==3),"independent settings");
+            Reset();
+        }
+        foreach(Mode variant in Enum.GetValues(typeof(Mode))){
+            if(variant==Mode.Classic)continue;
+            mode=variant;armory=workshop=paths=crypt=true;f.level=8;
+            PlaceClassic();
+            Check(refuge<0&&!PathOpen(f)&&!Forge&&!Arms&&!CryptEnabled,"classic only");
+        }
+        mode=Mode.Classic;BeginMatch();time=.01;Tick(1);
+        f.x=Terrain.X(refuge);f.y=Terrain.Y(refuge);f.slots[0]=Item.Health;f.charges[0]=2;
+        var cmd=new Command{op="classic",round=round-1,slot=refuge,version=f.inventoryVersion,name="trade",choice=1};
+        var seat=peers[0];Input(seat,cmd);Check(f.exchange==0,"old round");
+        cmd.round=round;Input(seat,cmd);Disconnect(seat);Resume(seat,f.session);peers.Add(seat);
+        f.interactWait=0;Input(seat,cmd);
+        Check(f.charges[0]==1&&f.charges[1]==1&&f.exchange==1,"replay after reconnect");
+        BotChoice(f,"crypt",1);Check(f.room!=null,"enter before abandonment");
+        Leave(peers.First(p=>p.player==other));
+        Check(phase==5&&f.room==null&&f.trial==Trial.Interrupted,"no stuck room on leave");
+    }
     public static void Main(){
+        new Game().ClassicSwitches();
         for(int h=0;h<6;h++)for(int w=1;w<=2;w++)new Game().ClassCombination(h,w);
         new Game().TrialChecks();
         new Game().RefugeChecks();

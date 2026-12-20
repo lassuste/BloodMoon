@@ -5,6 +5,8 @@ try {
     & .\build.ps1 -Test
     $matchesCsv = @(& .\build.ps1 -Balance | ConvertFrom-Csv)
     if ($matchesCsv.Count -ne 444) { throw 'Incomplete simulation run' }
+    $classicCsv = @(& .\build.ps1 -Classic | ConvertFrom-Csv)
+    if ($classicCsv.Count -ne 24) { throw 'Incomplete Classic run' }
     & .\build.ps1 -Package
     $hostProcess = Start-Process -FilePath (Resolve-Path .\BloodMoon-II.exe).Path -ArgumentList '--test' -PassThru
     try {
@@ -17,7 +19,7 @@ try {
         }
         if (!$endpoint) { throw 'No loopback listener' }
         $root = "http://127.0.0.1:$($endpoint.LocalPort)"
-        foreach ($resource in '/','/client.js','/art.js','/terrain.js','/hunt.js','/match.js','/qr.js','/status') {
+        foreach ($resource in '/','/client.js','/art.js','/terrain.js','/hunt.js','/match.js','/classic.js','/qr.js','/status') {
             $response = Invoke-WebRequest -UseBasicParsing -Uri "$root$resource" -TimeoutSec 5
             if ($response.StatusCode -ne 200 -or !$response.RawContentLength) { throw "Cannot read $resource" }
         }

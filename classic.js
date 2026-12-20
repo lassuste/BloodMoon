@@ -43,9 +43,9 @@ function classicUI(s){
   b.textContent=prize?'Выбрать реликвию':'Выбрать путь';b.onclick=()=>openDecision(prize?'relic':'path')
  }
  const before=prev?.p.find(p=>p[0]===s.me)?.[46];
- if(c?.trial>=2&&before?.trial===1)toast(trialNames[c.trial]);
- if(c?.used&&!before?.used)toast(relicText(c),1400);
- if(c?.seal&&!before?.seal)toast('Печать получена · идите к ⌂ в руинах');
+ if(s.phase===2&&c?.trial>=2&&before?.trial===1)toast(trialNames[c.trial]);
+ if(s.phase===4&&c?.used&&!before?.used)toast(relicText(c),1400);
+ if(s.phase===2&&c?.seal&&!before?.seal)toast('Печать получена · идите к ⌂ в руинах');
  if(panel.hidden||$('veil').hidden)return;
  const type=panel.dataset.type;
  if(!c||!me[5]||![2,3].includes(s.phase)||(type==='site'?!c.quote:type==='relic'?!prize:type==='exit'?!s.room:!c.ready)){
@@ -87,11 +87,11 @@ function classicUI(s){
    if(c.weapon)add(panel,'small','Куплено · '+weaponNames[c.weapon]);
    else{
     const price=!c.seal?'Нужна 1 печать ✦':wait;
-    option('weapon',1,'Ближний веер · 1 печать','Автоатака · '+(count+2)+' снар. широким веером, '+hits+' — лимит целей на линии.',
-     'Дальность '+range+' → '+short+' · '+base/1000+' с. Одно попадание на цель за залп.',price);
+    option('weapon',1,'Ближний веер · 1 печать','Автоатака · веер из '+(count+2)+' снар. Целей на линии — '+hits+'.',
+     'Дальность '+range+' → '+short+' · '+base/1000+' с. Одно попадание на цель, включая цепь и взрыв.',price);
     option('weapon',2,'Тяжёлый пробой · 1 печать','Автоатака · '+count+' снар. Центр пробивает '+hits+' → '+(hits+1)+' целей.',
      'Интервал '+base/1000+' → '+delay/1000+' с · дальность '+range+'.',price);
-    add(panel,'small','Ранги действуют · отскок '+me[14][23]+' · молния '+(me[14][15]+(me[2]===5?1:0))+' · яд '+(me[14][14]+(me[2]===3?1:0)))
+    add(panel,'small','Совместимы · отскок '+me[14][23]+' · молния '+(me[14][15]+(me[2]===5?1:0))+' · яд '+(me[14][14]+(me[2]===3?1:0))+' · холод '+me[14][13]+' · огонь '+me[14][20]+'. Навыки героя сохраняются.')
    }
   }
   if(s.settings.workshop&&s.settings.supplies){

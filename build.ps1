@@ -1,6 +1,7 @@
 [CmdletBinding(DefaultParameterSetName='Game')]
 param(
     [Parameter(ParameterSetName='Tests')][switch]$Test,
+    [Parameter(ParameterSetName='Classic')][switch]$Classic,
     [Parameter(ParameterSetName='Simulation')][switch]$Balance,
     [Parameter(ParameterSetName='Simulation')][int]$SeedOffset=0,
     [Parameter(ParameterSetName='Game')][switch]$Package
@@ -11,6 +12,8 @@ $cs="$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 $target=@('/target:winexe','/out:BloodMoon-II.exe')
 if ($Test) {
     $target=@('/target:exe','/out:CombatTests.exe','/main:Game','tests/Combat.cs')
+} elseif ($Classic) {
+    $target=@('/target:exe','/out:ClassicRuns.exe','/main:Game','tests/ClassicRuns.cs')
 } elseif ($Balance) {
     $target=@('/target:exe','/out:BalanceRuns.exe','/main:Game','tests/BalanceRuns.cs')
 }
@@ -19,6 +22,9 @@ if($LASTEXITCODE){throw 'Compilation failed'}
 if ($Test) {
     & .\CombatTests.exe
     if ($LASTEXITCODE) {throw 'Combat tests failed'}
+} elseif ($Classic) {
+    & .\ClassicRuns.exe
+    if ($LASTEXITCODE) {throw 'Classic runs failed'}
 } elseif ($Balance) {
     & .\BalanceRuns.exe $SeedOffset
     if ($LASTEXITCODE) {throw 'Balance run failed'}
