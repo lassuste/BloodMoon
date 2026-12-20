@@ -65,8 +65,8 @@ p{font-size:15px;color:#e0cacc;line-height:1.47;margin:12px 0}
 #quit{margin-top:16px}
 #veil{background:#08040bc9;z-index:20;display:grid;place-items:center;pointer-events:auto;backdrop-filter:blur(4px)}
 .frame{position:relative;width:min(420px,92vw);text-align:center;border:1px solid #c18b59;box-shadow:0 18px 60px #000,inset 0 0 0 4px #160e1b,inset 0 0 0 5px #633833;background:linear-gradient(166deg,#271521,#0f0c16);padding:30px 24px;border-radius:4px}
-.frame:after{top:auto;bottom:-5px}
-#modal{max-height:95dvh;overflow:auto}
+.frame:after{top:auto;bottom:-5px}.frame:before,.frame:after{pointer-events:none}
+#modal{max-height:95dvh;overflow:auto;scroll-padding-block:24px}
 #close{position:absolute;right:9px;top:10px;padding:6px;color:#eac092}
 #qr{width:min(214px,51vw,41vh);border:5px solid white;margin:4px auto;display:block}
 #url{font-family:Consolas,monospace;text-align:center;padding:9px 0;margin:6px auto 10px;font-size:17px}
@@ -494,7 +494,7 @@ body.play{touch-action:none}
 <div id="share"><h2>Пригласить друзей</h2><p>Подключитесь к одной сети Wi-Fi и откройте ссылку или отсканируйте код.</p>
 <canvas id="qr"></canvas><input id="url" aria-label="Ссылка на игру" readonly><button class="action" id="copy">Скопировать ссылку</button>
 </div>
-<div id="rules" hidden><h2>Как играть</h2><small>BloodMoon II · 2.0.0-rc.2</small>
+<div id="rules" hidden><h2>Как играть</h2><small>BloodMoon II · 2.0.0-rc.3</small>
 <div class="help">
 <p><b>1. Соберите отряд.</b> Войдите в лобби и пригласите до 7 друзей. Первый игрок выбирает длительность охоты и арены и начинает матч. Если вы один, выйдет бот. «Быстрая партия» запускает 3 минуты охоты и минуту арены. В пустом лобби можно попробовать героя с подсказками.</p>
 <p><b>Управление.</b> Нажмите значок клавиатуры, выберите цифру и нажмите боковую кнопку мыши М4 или М5. Рывок без движения повторяет последнее направление. После появления героя сначала сделайте шаг. Светлое кольцо отмечает цель автоатаки.</p>
