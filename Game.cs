@@ -90,7 +90,7 @@ class Mob:Body{
     public MonsterRole Role{get{return Balance.Roles[type];}}
     public bool Heavy{get{return Role==MonsterRole.Guardian||Role==MonsterRole.Boss;}}
 }
-class Bolt:Body{public Fighter owner;public double life,power; public int pierce,bounces;public bool enemy,crit,secondary,attack;public HashSet<int> hits=new HashSet<int>();}
+class Bolt:Body{public Fighter owner,exclusiveTarget;public double life,power; public int pierce,bounces;public bool enemy,crit,secondary,attack;public HashSet<int> hits=new HashSet<int>();}
 class Gem:Body{public int value;}
 partial class Game{
     public static bool test;
@@ -468,6 +468,11 @@ partial class Game{
         }
         if(f.Hidden&&target!=null&&inCircle)a=f.Angle(target)+Math.PI;
         bool charge=inCircle&&f.dash<=0&&(f.hero==2&&range<155||duel&&f.hero==1&&range<210);
+        if(duel&&inCircle&&lavaTime>Balance.LavaPeriod-Balance.WarningTime-2){
+            foreach(var pool in lava)if(pool.Dist(f)<Balance.LavaRadius+28){
+                a=pool.Angle(f);charge=false;break;
+            }
+        }
         if(charge)a=f.Angle(target);
         f.dx=Math.Cos(a)*.89;f.dy=Math.Sin(a)*.89;
         if(!f.Hidden&&(charge||rng.NextDouble()<.055))Dash(f);
@@ -506,14 +511,16 @@ partial class Game{
         if(f.shoot>0)return;
         f.shoot=f.Delay;
         double speed=Balance.ShotSpeed[f.hero]*(1+Balance.BallisticsRank*f.rank[12]);
+        if(duel)speed*=Balance.ArenaVelocity[f.hero];
         double lead=duel?Math.Min(.41,range/speed)*.85:0;
         double aim=Math.Atan2(near.y-f.y+near.vy*lead,near.x-f.x+near.vx*lead);
         for(int i=0;i<=f.rank[3];i++){
             double a=aim+(i==0?0:((i+1)/2)*.185*(i%2==1?-1:1));
             bool crit=rng.NextDouble()<Balance.CritChance+Balance.CritRank*f.rank[8];
             double rage=f.hp<=f.max*Balance.RageThreshold?1+Balance.RageRank*f.rank[18]:1;
-            double power=Balance.Damage[f.hero]*(1+Balance.DamageRank*f.rank[0])*(crit?Balance.CritDamage:1)*(duel?Balance.ArenaAttack:1)*(i==0?1:Balance.VolleyScale)*rage;
+            double power=Balance.Damage[f.hero]*(1+Balance.DamageRank*f.rank[0])*(crit?Balance.CritDamage:1)*(duel?Balance.ArenaAttack*Balance.ArenaPower[f.hero]:1)*(i==0?1:Balance.VolleyScale)*rage;
             shots.Add(new Bolt(){owner=f,id=++serial,x=f.x,y=f.y,vx=Math.Cos(a)*speed,vy=Math.Sin(a)*speed,life=duel?3.2:1.42,power=power,crit=crit,attack=true,bounces=f.rank[Balance.Bounce],pierce=f.rank[6]+(f.hero==1?1:0)});
+            if(i==0&&duel&&f==traitor)TraitorVolley(f,near,speed,power);
         }
     }
     void MobAI(Mob m,double dt){
@@ -637,6 +644,7 @@ partial class Game{
             b.life-=dt;
             IEnumerable<Body> pool=b.enemy?(IEnumerable<Body>)party:targets;
             foreach(var t in pool){
+                if(b.exclusiveTarget!=null&&t!=b.exclusiveTarget)continue;
                 if(Ally(f,t)||t.hp<=0||t.guard>0||Math.Abs(t.x-b.x)>40||b.hits.Contains(t.id)||t.Dist(b)>(t is Mob&&((Mob)t).Heavy?37:b.enemy?18:23))continue;
                 if(b.enemy){Hit(null,t,b.power);t.guard=.22;b.life=0;break;}
                 b.hits.Add(t.id);
@@ -853,7 +861,14 @@ partial class Game{
             .Append(",\"recipes\":").Append(Balance.RecipeJson)
             .Append(",\"caps\":[").Append(string.Join(",",Balance.Caps)).Append("]");
         ItemState(sb);MapState(sb);EventState(sb);RulesState(sb);
-        if(phase==5)sb.Append(",\"places\":[").Append(string.Join(",",places)).Append("]");
+        if(phase==5){
+            sb.Append(",\"places\":[").Append(string.Join(",",places)).Append("],\"totals\":{");
+            foreach(var p in party)sb.Append('"').Append(p.id).Append("\":[")
+                .Append((int)Math.Round(p.damageDone)).Append(',').Append((int)Math.Round(p.damageTaken))
+                .Append(',').Append((int)Math.Ceiling(p.arenaHP)).Append(',').Append(p.itemsUsed)
+                .Append(',').Append((int)Math.Round(p.bossDamage)).Append("],");
+            Trim(sb);sb.Append('}');
+        }
         sb.Append(",\"phase\":").Append(phase).Append(",\"t\":").Append((int)(time*1000)).Append(",\"elapsed\":").Append((int)(elapsed*1000)).Append(",\"zone\":").Append((int)zone).Append(",\"host\":").Append(Host).Append(",\"round\":").Append(round).Append(",\"win\":").Append(winner).Append(",\"duration\":").Append(duration).Append(",\"arenaTime\":").Append(arenaTime).Append(",\"edge\":").Append(Edge).Append(",\"arenaRadius\":").Append(Arena).Append(",\"p\":[");
         foreach(var p in party){
             sb.Append("[").Append(p.id).Append(",\"").Append(p.name).Append("\",").Append(p.hero).Append(',').Append(p.Hidden?"null,null":(int)p.x+","+(int)p.y).Append(',').Append((int)Math.Ceiling(p.hp)).Append(',').Append((int)p.max).Append(',').Append(p.level).Append(',').Append(p.xp).Append(',').Append(p.kills).Append(',').Append(p.frags).Append(',').Append(Math.Max(0,(int)(p.dash*1000))).Append(',').Append(p.boost>0?2:p.flash>0?1:p.guard>0?3:0).Append(',').Append(p.bot?1:p.away?2:0).Append(",[").Append(string.Join(",",p.rank)).Append("],[").Append(string.Join(",",p.cards)).Append("],").Append(p.picks).Append(',').Append((int)(p.nova*1000)).Append(',').Append((int)Math.Ceiling(p.respawn)).Append(',').Append(p.StatusFlags)

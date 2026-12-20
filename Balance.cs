@@ -8,7 +8,11 @@ static class Balance {
     public static readonly double[] Interval = {.41,.59,.77,.31,.52,.65};
     public static readonly int[] ShotSpeed = {490,380,415,555,445,480};
 
-    public const int TraitorShield=45, BossCount=3, BossPause=10, WaveInterval=12, SabotageWait=24;
+    // Arena-only coefficients for the primary attack, in lobby hero order.
+    public static readonly double[] ArenaPower={1.10,1.18,.79,.96,1.15,.84};
+    public static readonly double[] ArenaVelocity={1,1.15,1,1,1.15,1};
+    public const double TraitorVolley=.8;
+    public const int TraitorShield=115, ExtraShield=60, BossCount=3, BossPause=10, WaveInterval=12, SabotageWait=24;
     public const int WallHealth=80, LavaRadius=87, LavaDps=19, LavaPeriod=6, GravePeriod=7;
     public const int Shaman=9,Parasite=10,Herald=11;
     public const int BossMinimum=300, BossRange=680, BossShot=14, SummonLimit=15, BreakLimit=2;

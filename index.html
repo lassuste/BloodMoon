@@ -316,6 +316,56 @@ body.play{touch-action:none}
 #sabotage:disabled{opacity:.85}
 @media(max-height:700px){#menu:has(#lobby:not([hidden])) .logo{display:none}#lobby{padding:10px 12px}}
 @media(max-width:620px){#sabotage{right:10px;top:185px;font-size:12px}#huntOptions{gap:9px}#huntOptions label{font-size:13px}}
+/* Match report and compact controls */
+#result{width:min(514px,94vw);padding:24px;touch-action:pan-y;overscroll-behavior:contain;scrollbar-color:#95604b #180f1e;z-index:6}
+#result h2{margin:10px 0 5px;font-size:clamp(22px,5.6vw,30px);overflow-wrap:anywhere}
+.roundLine{color:#edc894;font-size:13px;font-variant-numeric:tabular-nums}
+#result .expandHint{color:#cfb7c1;margin:13px 0 9px}
+.summaryPlayer{border-block-start:1px solid #ffbd801f;text-align:left;background:#130b1599}
+.summaryPlayer.personal{background:#15302d;border-left:2px solid #68eabd}
+.summaryPlayer summary{display:grid;align-items:center;gap:8px;grid-template-columns:22px 33px minmax(0,1fr) max-content 13px;cursor:pointer;padding:9px 10px 9px 5px;list-style:none}
+.summaryPlayer summary::-webkit-details-marker{display:none}
+.summaryPlayer summary:after{content:'';border-bottom:2px solid #e5bf8f;border-right:2px solid #e5bf8f;width:6px;height:6px;transform:rotate(45deg);justify-self:center}
+.summaryPlayer[open] summary:after{transform:rotate(225deg)}
+.summaryPlayer summary:hover{background:#ffcf890c}
+.summaryPlayer canvas{height:39px;justify-self:center}
+.summaryPlayer .medal{color:#efbd76;font:18px Georgia,serif;text-align:center}
+.summaryPlayer .score{text-align:right;font-size:14px;font-variant-numeric:tabular-nums}
+.summaryPlayer small{display:block;color:#ccaeb8;font-size:12px;margin-top:3px}
+.personal small{color:#9bcfc1}
+.identity b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.breakdown{padding:0 10px 12px}
+.resultStats{display:grid;grid-template-columns:repeat(3,1fr);gap:2px}
+.resultStats div{background:#09091170;text-align:center;padding:5px 1px}
+.resultStats b{display:block;margin-top:3px;font-size:14px}
+.resultTags{display:flex;gap:4px;flex-wrap:wrap;margin-top:9px}
+.resultTags span{font-size:12px;background:#ffffff0a;border:1px solid #ffffff20;border-radius:4px;padding:3px 6px}
+.resultTags .gold{color:#ffdc93;border-color:#95603d}
+.resultTags .curse{color:#ff96a8}
+.resultTags .magic{color:#90ffff}
+.play:has(#result:not([hidden])) nav{visibility:hidden}
+.play:has(#result:not([hidden])) #arena{filter:brightness(.48);pointer-events:none}
+@media(max-width:450px),(max-height:460px){
+ #result{padding:16px 10px;max-height:94dvh}
+ .summaryPlayer summary{gap:5px;grid-template-columns:16px 26px minmax(0,1fr) max-content 10px;padding:8px 6px 8px 2px}
+ .summaryPlayer small{font-size:11px}
+ .summaryPlayer canvas{height:32px}
+ .summaryPlayer b,.summaryPlayer .score{font-size:13px}
+ #result .expandHint{font-size:12px}
+ #result .action{margin-top:12px}
+}
+@media(max-width:360px){
+ .play nav .icon{width:29px;height:31px}
+ nav .icon{width:35px;height:35px}
+ #status{font-size:10px}
+ #lobby{padding:9px}
+ #huntOptions label:has(input){font-size:12px;gap:4px}
+ #huntOptions input{width:16px;height:16px}
+}
+@media(max-height:460px) and (orientation:landscape){
+ #sabotage{top:62px;right:9px;padding:6px}
+}
+#watch{position:absolute;bottom:32px;left:50%;transform:translateX(-50%);white-space:nowrap}
 </style></head>
 <body>
 <canvas class="full" id="scene"></canvas><canvas class="full" id="sparks"></canvas>
@@ -354,6 +404,7 @@ body.play{touch-action:none}
 <button class="invite" id="invite">Пригласить друзей</button>
 </main></section>
 <div id="match" class="full" hidden><canvas id="arena"></canvas>
+<button id="watch" class="secondary" hidden>Следующий герой ›</button>
 <button id="sabotage" title="Вызвать метеор над ближайшим видимым героем" hidden></button>
 <button id="interact" hidden></button>
 <div id="inventory" hidden><button class="slot" id="item1"></button><button class="slot" id="item2"></button></div>
@@ -363,7 +414,7 @@ body.play{touch-action:none}
 <button id="dash" class="skill" aria-label="Рывок"></button></div><div id="cards" hidden>
 <div id="choiceBar"><span id="pending" aria-live="polite"></span><button id="reroll" title="Один раз за матч"></button></div>
 <div id="choices"></div></div>
-<div id="result" class="frame" hidden></div></div>
+<div id="result" role="region" aria-label="Итоги матча" class="frame" hidden></div></div>
 <div id="veil" class="full" hidden><div id="modal" class="frame">
 <button id="close" aria-label="Закрыть"></button>
 <div id="altar" hidden>
@@ -386,10 +437,10 @@ body.play{touch-action:none}
 <div id="share"><h2>Пригласить друзей</h2><p>Подключитесь к одной сети Wi-Fi и откройте ссылку или отсканируйте код.</p>
 <canvas id="qr"></canvas><input id="url" aria-label="Ссылка на игру" readonly><button class="action" id="copy">Скопировать ссылку</button>
 </div>
-<div id="rules" hidden><h2>Как играть</h2>
+<div id="rules" hidden><h2>Как играть</h2><small>BloodMoon II · 2.0.0-rc.1</small>
 <div class="help">
 <p><b>1. Соберите отряд.</b> Войдите в лобби и пригласите до 7 друзей. Первый игрок выбирает длительность охоты и арены и начинает матч. Если вы один, выйдет бот.</p>
-<p><b>Режимы.</b> В классике за охотой следует арена. В «Чистой арене» бой начинается без охоты. Условия остальных режимов показаны в лобби. В командах союзники отмечены голубым. В «Предателе» тайная роль открывается на арене. Там предатель получает одноразовый щит на 45 за каждого соперника сверх первого.</p>
+<p><b>Режимы.</b> В классике за охотой следует арена. В «Чистой арене» бой начинается без охоты. Условия остальных режимов показаны в лобби. В командах союзники отмечены голубым. В «Предателе» тайная роль открывается на арене. Он получает одноразовый щит и выпускает по дополнительному снаряду в остальных видимых врагов. Уклоняйтесь рывком.</p>
 <p><b>Арены.</b> В Колизее стены блокируют снаряды, в Руинах их можно разбить. Когда круг сужается, стены исчезают. В Кузнице уходите от лавы, в Разломе следуйте за кругом. Нежить Могильника не оставляет добычи.</p>
 <p><b>2. Охотьтесь.</b> Оружие стреляет само. Собирайте кристаллы с монстров и выбирайте усиления нажатием или клавишами <b id="pickKeys"></b>. Повышения копятся. Раз за матч можно сменить набор карточек. На уровнях 10, 20 и 30 можно усилить способность. Нажмите на книгу, чтобы увидеть рецепты эволюций. За матч можно выбрать две. Игра продолжится, пока вы читаете. После охоты у вас ещё 7 секунд на выбор. Затем игра выберет первую карточку в каждом оставшемся наборе. Сердце с монстра даёт до 25 HP. После гибели вы вернётесь через 2 секунды с 35% здоровья. На миникарте золотом отмечены четыре стража. С каждого падают три сердца и 20 опыта. Нажмите <b id="mapKey"></b> или коснитесь карты, чтобы увеличить её.</p>
 <p><b>Окружение.</b> Подойдите к объекту и нажмите <b id="interactKey"></b> или кнопку с его названием. Следопыт действует издалека. Кристаллы дают опыт, порталы ведут в противоположную область. Красный круг предупреждает об опасности для всех. Выйдите за его границу до конца отсчёта.</p>

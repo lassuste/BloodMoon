@@ -80,7 +80,8 @@ partial class Game {
         foreach(var p in party){p.ResetInventory(true);p.arenaHP=p.hp;}
         mobs.Clear();gems.Clear();shots.Clear();children.Clear();effects.Clear();arcs.Clear();drops.Clear();lures.Clear();
         if(traitor!=null){
-            traitor.roleShield=Balance.TraitorShield*Math.Max(0,party.Count(p=>!p.away)-2);
+            int opponents=party.Count(p=>!p.away&&p!=traitor);
+            traitor.roleShield=Balance.TraitorShield*Math.Max(0,opponents-1)+Balance.ExtraShield*Math.Max(0,opponents-3);
             traitor.shield+=traitor.roleShield;
         }
         SetupField();
@@ -92,6 +93,16 @@ partial class Game {
     bool ArenaDecided(){
         var alive=party.Where(f=>!f.away&&f.hp>0);
         return Sides?alive.Select(f=>f.team).Distinct().Count()<=1:alive.Count()<=1;
+    }
+    // One dodgeable shot per other opponent. It cannot proc effects or stack on one target.
+    void TraitorVolley(Fighter f,Body primary,double speed,double power){
+        foreach(var p in party){
+            if(p==f||p==primary||!Visible(p)||f.Dist(p)>1180||!Sight(f,p))continue;
+            double lead=Math.Min(.41,f.Dist(p)/speed)*.85;
+            double a=Math.Atan2(p.y-f.y+p.vy*lead,p.x-f.x+p.vx*lead);
+            shots.Add(new Bolt{owner=f,exclusiveTarget=p,secondary=true,id=++serial,x=f.x,y=f.y,
+                vx=Math.Cos(a)*speed,vy=Math.Sin(a)*speed,life=3.2,power=power*Balance.TraitorVolley});
+        }
     }
     void Sabotage(Fighter f){
         if(phase!=2||f!=traitor||sabotage>0||Progress<.2||f.frozen>0)return;

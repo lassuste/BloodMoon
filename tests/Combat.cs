@@ -934,7 +934,49 @@ partial class Game {
         }
         Check(phase==5&&success,"boss series win");
     }
+    void TraitorProjectiles(){
+        var f=Add(5);var a=Add(0);var b=Add(0);var c=Add(0);var hidden=Add(3);
+        mode=Mode.Traitor;phase=4;traitor=f;
+        foreach(var p in party){p.team=1;p.x=100;p.y=0;}
+        f.team=2;f.x=0;f.rank[3]=3;f.rank[Balance.Bounce]=2;
+        hidden.active=3;a.x=80;
+        Attack(f,.025);
+        var main=shots.First();
+        Check(shots.Count==6&&shots.Count(s=>s.exclusiveTarget==b)==1&&shots.Count(s=>s.exclusiveTarget==c)==1,
+            "one extra bolt per visible secondary target");
+        shots.RemoveAll(s=>s.exclusiveTarget==null);
+        a.x=100;
+        foreach(var shot in shots){
+            Close(shot.power,main.power*Balance.TraitorVolley,"secondary damage");
+            shot.x=100;shot.vx=shot.vy=0;
+        }
+        Shots(.025,true);
+        Close(a.hp,a.max,"primary cannot intercept");
+        Close(b.hp,b.max-main.power*Balance.TraitorVolley,"first overlap");
+        Close(c.hp,c.max-main.power*Balance.TraitorVolley,"second overlap");
+        Check(f.directHits==0&&effects.Count==0&&shots.Count==0,"no overload or bounce");
+        phase=2;f.shoot=0;f.hero=1;
+        mobs.Add(NewMob(0,40,0));Attack(f,.025);
+        Check(shots.Count==4&&shots.All(s=>s.exclusiveTarget==null),"no volley during hunt");
+        Close(shots[0].vx,Balance.ShotSpeed[f.hero],"unchanged hunt speed");
+    }
+    void TraitorBarrier(){
+        for(int i=0;i<8;i++)Add(0);
+        mode=Mode.Traitor;BeginMatch();
+        traitor.rank[Balance.Barrier]=1;BeginArena();
+        var f=traitor;
+        Close(f.shield,6*Balance.TraitorShield+4*Balance.ExtraShield+f.ShieldMax,"eight-player shield");
+        phase=4;time=60;
+        foreach(var p in party){p.guard=0;p.shoot=30;}
+        Hit(null,f,f.shield);
+        Close(f.hp,f.max,"absorption");
+        Close(f.shield,0,"depleted");
+        Tick((int)(Balance.BarrierTime*40)+2);
+        Close(f.shield,f.ShieldMax,"only ordinary barrier recharges");
+    }
     public static void Main(){
+        new Game().TraitorProjectiles();
+        new Game().TraitorBarrier();
         new Game().MatchSettings();
         new Game().VariantFields();
         new Game().TeamsAndRoles();

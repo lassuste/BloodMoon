@@ -13,6 +13,12 @@ using System.Web.Script.Serialization;
 using System.Windows.Forms;
 using System.Drawing;
 
+[assembly: AssemblyTitle("Багровая луна II")]
+[assembly: AssemblyProduct("BloodMoon II")]
+[assembly: AssemblyVersion("2.0.0.0")]
+[assembly: AssemblyFileVersion("2.0.0.1")]
+[assembly: AssemblyInformationalVersion("2.0.0-rc.1")]
+
 class Peer {
     public bool remote;
     public TcpClient socket;
@@ -82,7 +88,7 @@ class Server {
     static void ShowHost(){
         Application.EnableVisualStyles();
         using(var form=new Form()){
-            form.Text="Багровая луна II · Сервер";form.StartPosition=FormStartPosition.CenterScreen;
+            form.Text="Багровая луна II · Сервер · "+Application.ProductVersion;form.StartPosition=FormStartPosition.CenterScreen;
             form.ClientSize=new Size(508,332);form.FormBorderStyle=FormBorderStyle.FixedSingle;form.MaximizeBox=false;
             form.BackColor=Color.FromArgb(22,14,26);form.ForeColor=Color.Bisque;
             form.Font=new Font("Segoe UI",10);form.Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);

@@ -8,7 +8,7 @@ const modeText=[
  'Вместе убейте трёх Вестников в центре карты до конца охоты. Если весь отряд погибнет одновременно, вы проиграете.',
  'Сразу на арену. Все начинают с первого уровня и полным здоровьем, без усилений.',
  'Случайный герой, три случайных усиления и частые события. До 90 секунд действует лимит в одно событие.',
- 'Один тайный враг может вызвать метеор над ближайшим героем. На арене он получит щит и выступит против всех.'
+ 'Один тайный враг может вызвать метеор над ближайшим героем. На арене он получит щит и залп по всем противникам.'
 ];
 const fieldNames=['Кровавый круг','Колизей','Руины','Кузница','Могильник','Разлом','Случайная'];
 const fieldTips=['Оставайтесь внутри круга','Стены движутся и блокируют выстрелы','Ломайте стены выстрелами или тараном','Уходите от раскалённых кругов','Нежить не даёт опыта и сердец','Безопасный круг перемещается','Арена определится при старте'];
@@ -127,4 +127,69 @@ function fieldMap(s,mid,k){
  for(const [x,y,w,h] of s.walls)rect(mid+(x-w/2)*k,mid+(y-h/2)*k,Math.max(2,w*k),Math.max(2,h*k),s.field===2?'#ffc677':'#8de3ff');
  for(const [x,y,r,wait] of s.lava)disk(mid+x*k,mid+y*k,r*k,'#ff8845',wait?2:0);
  for(const m of s.m)disk(mid+m[1]*k,mid+m[2]*k,bigMap?3:2,'#de81ff');
+}
+
+// Results are sent only at the end of the round. Keep names in text nodes.
+function resultPart(parent,tag,style,text){
+ const el=document.createElement(tag);el.className=style;
+ if(text!==undefined)el.textContent=text;
+ parent.append(el);return el
+}
+function resultPlayer(panel,s,p,position){
+ const [id,player,hero]=p;
+ const [done,taken,hpIn,used,boss]=s.totals[id];
+ const left=position<0;
+ const details=resultPart(panel,'details','summaryPlayer'+(p===me?' personal':''));
+ details.name='players';details.dataset.player=id;
+ const line=resultPart(details,'summary','');
+ const winner=!left&&(coop(s)?s.success:s.teamWin?p[44]===s.teamWin:id===s.win);
+ resultPart(line,'span','medal',left?'–':winner?'♛':coop(s)?'·':position+1);
+ line.append(portrait(hero));
+ const info=resultPart(line,'div','identity');
+ resultPart(info,'b','',player+(p===me?' · вы':''));
+ resultPart(info,'small','',left?'Вышел из матча':(p[44]?sideName(s,p[44])+' · ':'')+names[hero]+' · ур. '+p[7]);
+ const score=resultPart(line,'div','score');
+ resultPart(score,'b','',left?'—':s.relativeHP?(p[28]/100).toLocaleString('ru-RU')+'% HP':p[5]+' HP');
+ resultPart(score,'small','',coop(s)?'Монстры '+p[9]:'PvP '+p[10]);
+ const inner=resultPart(details,'div','breakdown');
+ const stats=resultPart(inner,'div','resultStats');
+ function metric(caption,n){
+  const cell=resultPart(stats,'div','');
+  resultPart(cell,'small','',caption);
+  resultPart(cell,'b','',n.toLocaleString('ru-RU'))
+ }
+ metric('Нанёс урона',done);metric('Получил',taken);metric('Смерти',p[33]);
+ metric('Монстры',p[9]);metric('Предметы',used);
+ if(hpIn>0)metric('Старт арены',hpIn+' HP');else metric('Осталось',p[5]+' HP');
+ if(boss)metric('Вестнику',boss);
+ if(p[43])metric('За вклад','+'+p[43]+' опыта');
+ const tags=resultPart(inner,'div','resultTags');
+ function tag(name,style=''){resultPart(tags,'span',style,name)}
+ p[29].forEach(i=>tag(evolutions[i][0],'gold'));
+ if(p[41])tag(p[41]===1?'Берсерк':'Стеклянная пушка','curse');
+ for(let i=0;i<3;i++)if(p[27]&(1<<i))tag(upgradeText(i,hero),'magic');
+ p[14].forEach((rank,i)=>{if(rank)tag(perks[i][0]+' '+rank)});
+ p[32].forEach(i=>tag(curses[i][0],'curse'));
+ if(!tags.childElementCount)tag('Без усилений')
+}
+function results(s,host){
+ const panel=$('result'),same=panel.dataset.round===String(s.round);
+ const opened=same&&panel.querySelector('details[open]')?.dataset.player;
+ const top=same?panel.scrollTop:0;
+ panel.dataset.round=s.round;panel.replaceChildren();
+ const mode=modeNames[s.settings.mode].split(' · ')[0];
+ resultPart(panel,'div','divider',mode);
+ resultPart(panel,'h2','',matchResult(s,s.p.find(f=>f[0]===s.win)));
+ const subtitle=s.inHunt&&!coop(s)?'Охота':coop(s)?s.settings.mode===1?'Волна '+s.wave:'Вестники · '+s.bosses+' / 3':fieldNames[s.field];
+ resultPart(panel,'div','roundLine',subtitle+'  ·  '+timeFmt(s.elapsed)+'  ·  № '+s.seed);
+ if(s.timedOut)resultPart(panel,'p','', 'Время вышло. '+$('tieHelp').textContent);
+ resultPart(panel,'p','expandHint','Нажмите на героя, чтобы увидеть статистику и навыки');
+ for(const [rank,id] of s.places.entries())resultPlayer(panel,s,s.p.find(p=>p[0]===id),rank);
+ for(const p of s.p)if(!s.places.includes(p[0]))resultPlayer(panel,s,p,-1);
+ const back=resultPart(panel,'button','action',host?'Вернуться в лобби':'Выйти из матча');
+ back.onclick=()=>send(host?'back':'leave');
+ if(opened){
+  const entry=panel.querySelector('[data-player="'+opened+'"]');if(entry)entry.open=true
+ }
+ panel.scrollTop=top
 }

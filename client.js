@@ -224,7 +224,7 @@ function useSlot(slot){
  send('use',{slot:slot+1,version:me[35]})
 }
 function inventory(s){
- const visible=!!me&&s.phase>=2&&s.phase<=4&&s.settings.supplies&&s.settings.mode!==4;
+ const visible=!!me&&me[5]>0&&s.phase>=2&&s.phase<=4&&s.settings.supplies&&s.settings.mode!==4;
  $('inventory').hidden=!visible;
  if(!visible){$('replace').hidden=true;return}
  const [left,,right]=me[34],version=me[35];
@@ -401,8 +401,8 @@ function connect(){
  if(me&&me[2]!==hero)choose(me[2]);
  if(s.msg&&prev?.msg!=s.msg)toast(s.msg);
  if(lastPhase!=s.phase){
- resetKeys();bigMap=false;lastPhase=s.phase;particles=[];flashes=[];floats=[];if((s.phase==1||s.phase==3)&&me){$('veil').hidden=true;listening=null;tone(170,680,.7,'triangle',.13)}
- if(s.phase==5&&me)tone(victory(s)?395:210,victory(s)?960:63,1,'triangle',.16);
+ resetKeys();watchId=0;bigMap=false;lastPhase=s.phase;particles=[];flashes=[];floats=[];if((s.phase==1||s.phase==3)&&me){$('veil').hidden=true;listening=null;tone(170,680,.7,'triangle',.13)}
+ if(s.phase==5&&me){$('close').click();tone(victory(s)?395:210,victory(s)?960:63,1,'triangle',.16)}
  }
  if(prev&&s.phase>0)events(s,prev);
  let id=[s.me,s.phase,s.host,s.duration,s.arenaTime,s.relativeHP,s.win,JSON.stringify(s.settings),s.p.map(p=>[p[0],p[13]]).join('.')].join('|');
@@ -429,32 +429,16 @@ function interfaceUpdate(s){
  $('tieHelp').textContent=s.relativeHP
   ?'По таймеру решает процент оставшегося HP, затем число побед над героями и порядок входа.'
   :'По таймеру решает запас HP, затем число побед над героями, монстрами и порядок входа.';
- if(!me)return;
+ if(!me){$('result').hidden=true;return;}
  if(!play){
+ $('result').hidden=true;
  $('tieRule').disabled=!host;$('tieRule').value=s.relativeHP;
  $('count').textContent=s.p.length+' / 8';
  $('huntTime').disabled=$('duelTime').disabled=!host;$('huntTime').value=s.duration;$('duelTime').value=s.arenaTime;
  matchLobby(s,host);return
  }
  $('result').hidden=s.phase!=5;
- if(s.phase==5){
- let win=s.p.find(p=>p[0]==s.win);
- $('result').innerHTML='<div class="divider">Итоги боя</div><h2></h2>';
- $('result').querySelector('h2').textContent=matchResult(s,win);
- $('result').firstChild.textContent=coop(s)?s.settings.mode===1?'Волна '+s.wave:'Вестники · '+s.bosses+' / 3':fieldNames[s.field];
- if(s.timedOut){
-  const verdict=document.createElement('p');
-  verdict.textContent='Время вышло. '+$('tieHelp').textContent;
-  $('result').append(verdict)
- }
- for(const id of s.places){
-  const p=s.p.find(f=>f[0]===id);
-  const score=s.relativeHP?(p[28]/100).toLocaleString('ru-RU')+'% HP':p[5]+' HP';
-  $('result').append(row(p,(p[44]?sideName(s,p[44])+' · ':'')+'Ур. '+p[7]+' · '+score+' · ☠ '+p[9]+(coop(s)?'':' · PvP '+p[10])))
- }
- for(const p of s.p.filter(f=>!s.places.includes(f[0])))$('result').append(row(p,'Вышел из матча'));
- let b=document.createElement('button');b.className='action';b.textContent=host?'Вернуться в лобби':'Выйти из матча';b.onclick=()=>send(host?'back':'leave');$('result').append(b)
- }
+ if(s.phase===5)results(s,host);
 }
 // Appended player fields 24–28: offer ID, pending choices, reroll, active upgrades, HP in basis points.
 // Fields 29–31 hold acquired evolutions, remaining shield and seconds until recharge.
@@ -498,7 +482,7 @@ function movement(){
  return{x:held('right')-held('left'),y:held('down')-held('up')}
 }
 function move(dash=false){
- if(!me||!state.phase||state.phase==5)return;
+ if(!me||!state.phase||state.phase==5||!me[5])return;
  let v=movement(),id=v.x+','+v.y;
  if(dash||id!=oldMove||performance.now()-lastMove>250){send(dash?'dash':'move',v);oldMove=id;lastMove=performance.now()}
 }
@@ -519,6 +503,7 @@ addEventListener('keydown',e=>{
  e.preventDefault();if(e.repeat)return;
  keys[e.code]=true;
  if(id==='map')bigMap=!bigMap;
+ else if(!me[5])return;
  else if(id==='ability')send('ability');
  else if(id==='interact')interact();
  else if(itemIds.includes(id))useSlot(itemIds.indexOf(id));
@@ -531,7 +516,7 @@ $('interact').onclick=interact;
 $('dash').onpointerdown=e=>{e.preventDefault();move(true)};
 $('ability').onpointerdown=e=>{e.preventDefault();send('ability')};
 let arena=$('arena'),g=arena.getContext('2d');
-arena.onpointerdown=e=>{if(bigMap||(e.clientX>=mini.x-5&&e.clientY>=mini.y-5&&e.clientY<=mini.y+mini.size+5)){bigMap=!bigMap;return}if(joy||e.clientX>W*.75)return;arena.setPointerCapture(e.pointerId);joy={id:e.pointerId,x:e.clientX,y:e.clientY,dx:0,dy:0}};
+arena.onpointerdown=e=>{if(bigMap||(e.clientX>=mini.x-5&&e.clientY>=mini.y-5&&e.clientY<=mini.y+mini.size+5)){bigMap=!bigMap;return}if(!me?.[5]||joy||e.clientX>W*.75)return;arena.setPointerCapture(e.pointerId);joy={id:e.pointerId,x:e.clientX,y:e.clientY,dx:0,dy:0}};
 arena.onpointermove=e=>{if(joy?.id!=e.pointerId)return;let x=e.clientX-joy.x,y=e.clientY-joy.y,k=Math.max(1,Math.hypot(x,y)/40);joy.dx=x/k;joy.dy=y/k};
 arena.onpointerup=arena.onpointercancel=arena.onlostpointercapture=e=>{if(joy?.id==e.pointerId){joy=null;move()}};
 function resize(){
@@ -718,7 +703,7 @@ function world(s,dt,now){
  g.fillStyle='#100b17';g.fillRect(0,0,W,H);
  let old=new Map();if(prev)for(let a of [prev.p,prev.m,prev.b,prev.g])for(let f of a)old.set(f[0],f);
  function mix(f,i){let a=old.get(f[0]);return a&&a[i]!==null&&Math.abs(f[i]-a[i])<300?(f[i]-a[i])*ratio+a[i]:f[i]}
- let camera=duel&&me[5]==0?s.p.find(p=>p[5]>0&&p[3]!==null)||me:me;
+ let camera=duel&&me[5]===0?watched(s):me;
  let scale=Math.min(1.35,Math.max(.63,Math.min(W,H)/665));
  let cx=mix(camera,3),cy=mix(camera,4);
  if(duel){
@@ -840,6 +825,15 @@ function world(s,dt,now){
  let grad=g.createRadialGradient(W/2,H/2,Math.min(W,H)*.24,W/2,H/2,Math.hypot(W,H)*.56);
  grad.addColorStop(0,'#00000000');grad.addColorStop(1,me[12]==1?'#af0f1aae':'#070510aa');rect(0,0,W,H,grad);
 }
+let watchId=0;
+function watched(s){
+ const alive=s.p.filter(p=>p[5]>0&&p[3]!==null);
+ return alive.find(p=>p[0]===watchId)||alive.find(friendly)||alive[0]||me
+}
+$('watch').onclick=()=>{
+ const alive=state.p.filter(p=>p[5]>0&&p[3]!==null);
+ if(alive.length)watchId=alive[(alive.indexOf(watched(state))+1)%alive.length][0]
+};
 let bigMap=false,mini={x:9999,y:0,size:0};
 function heart(x,y,size){
  const lines=[[-3,2],[-4,4],[-4,4],[-3,3],[-2,2],[-1,1],[0,0]];
@@ -972,10 +966,11 @@ function hud(s,now){
  modeHud(s,duel);huntBanner(s);
  label(duel?'АРЕНА':s.settings.mode===1?'ВОЛНА '+s.wave:s.settings.mode===3?'БОСС '+s.bosses+'/3':s.moon?'ЛУНА':'ОХОТА',W/2,y+2,s.moon?'#ff6376':'#fabe73',compact?12:16,'center',true);
  label(timeFmt(s.t),W/2,y+(compact?27:33),s.t<10000?'#ff6859':'#ffedd2',compact?23:31,'center',true);
- if(W>810)label('Убито  '+me[9]+'     '+(duel?'В живых  '+s.p.filter(f=>f[5]>0).length:'Опыт  '+me[8]+' / '+need),W-200,33,'#f9dfbe',14,'right');
+ if(W>910)label('Убито  '+me[9]+'     '+(duel?'В живых  '+s.p.filter(f=>f[5]>0).length:'Опыт  '+me[8]+' / '+need),W-200,33,'#f9dfbe',14,'right');
  if(!mobile&&W>830)label(walkKeys()+'   Движение       '+keyFor('dash')+'   Рывок       '+keyFor('ability')+'   '+kits[me[2]].name+'       '+keyFor('map')+'   Карта',W/2,H-10,'#d3bfbb',12);
  skillButtons(s);interactionButton(s);
- if(mobile){
+ $('watch').hidden=s.phase!==4||me[5]>0||bigMap||s.p.filter(f=>f[5]>0&&f[3]!==null).length<2;
+ if(mobile&&s.phase!==5&&me[5]>0){
   let x=joy?.x??83,y=joy?.y??H-97;
   disk(x,y,49,'#130d1c66');disk(x,y,49,'#f9d1ab66',2);disk(x+(joy?.dx||0),y+(joy?.dy||0),19,'#ffdfb47d')
  }
@@ -983,6 +978,11 @@ function hud(s,now){
  $('match').classList.toggle('expanded',bigMap);
  drawMap(s,duel,now);
  if(bigMap)return;
+ if(s.phase===4&&me[5]===0){
+ const target=watched(s);
+ label(target===me?'Вы выбыли':'Наблюдаем · '+target[1],W/2,compact?104:121,'#ffe0a2',compact?13:16);
+ return
+ }
  if(s.phase==1||s.phase==3||me[5]<=0&&s.phase!=5){
  let title=s.phase==1?'Охота начнётся через '+Math.ceil(s.t/1000):s.phase==3?'Арена через '+Math.ceil(s.t/1000):duel?'Вы выбыли':'Возрождение через '+me[18];
  let by=s.phase==1||s.phase==3?H*.44:H*.34;
