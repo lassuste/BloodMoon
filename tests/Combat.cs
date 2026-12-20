@@ -1200,7 +1200,48 @@ partial class Game {
         Close(f.shoot,Balance.Interval[0]*1.25,"heavy delay");
         Check(shots.Count==4&&shots[0].pierce==2&&shots[1].pierce==1,"central pierce");
     }
+    void TrialChecks(){
+        var a=Add(2);var b=Add(4);var c=Add(5);var d=Add(0);
+        duration=180;BeginMatch();time=.01;Tick(1);
+        Check(!CryptEnabled,"short hunt");Reset();
+        duration=300;BeginMatch();time=.01;Tick(1);
+        foreach(var p in party){p.x=Terrain.X(refuge);p.y=Terrain.Y(refuge);}
+        time=24.99;BotChoice(a,"crypt",1);Check(a.room==null,"too late");
+        time=25;a.cooldown=8;a.dash=1;a.hp=86;a.slots[0]=Item.Health;a.charges[0]=1;
+        BotChoice(a,"crypt",1);BotChoice(b,"crypt",1);BotChoice(c,"crypt",1);
+        Check(a.room!=b.room&&a.room.party.Single()==a&&b.room.mobs.Count==7,"parallel trials");
+        Check(a.hp==86&&a.cooldown==8&&a.dash==1&&a.charges[0]==1,"carry into room");
+        Check(!a.room.land.Clear(a,new Body{y=-200},0),"cover");
+        Input(peers[1],new Command{op="ability",round=round,seq=1});
+        Check(b.room.effects.Count==1&&!effects.Any()&&!a.room.effects.Any(),"room command routing");
+        Hit(null,c,999,true);Tick(1);
+        Check(c.trial==Trial.Dead&&c.marks.Count==1&&c.deaths==1&&c.respawn>0,"normal death");
+        BotChoice(b,"exit",1);time=60;BotChoice(b,"crypt",1);BotChoice(b,"relic",1);
+        Check(b.trial==Trial.Exit&&b.relic==0&&b.room==null,"exit consumes attempt");
+        var room=a.room;
+        foreach(var m in room.mobs)room.Hit(a,m,999,true);
+        Check(!room.gems.Any()&&!room.drops.Any(),"no trial drops");
+        var peer=peers[0];Disconnect(peer);Tick(120);
+        Check(a.trialLeft<13&&a.room==room,"timer while away");
+        peers.Add(peer);Resume(peer,a.session);Check(peer.player==a&&a.room==room,"resume room");
+        Tick(479);Check(a.trial==Trial.Won&&a.room==null&&Cell(a)==refuge&&a.hp==86,"return after 15s");
+        BotChoice(a,"relic",1);BotChoice(a,"relic",2);Check(a.relic==1,"one relic");
+        d.x=Terrain.X(refuge);d.y=Terrain.Y(refuge);d.hp=d.max;BotChoice(d,"crypt",1);
+        BeginArena();Check(d.room==null&&d.trial==Trial.Interrupted&&d.relic==0,"phase change");
+        b.trial=Trial.Won;BotChoice(b,"relic",2);
+        phase=4;a.guard=0;a.shield=10;
+        Hit(null,a,5,true,"Круг");Hit(null,a,8);
+        Check(!a.relicUsed&&a.hp==81,"zone and shield");
+        Hit(null,a,22);Check(a.relicUsed&&a.hp==73&&a.saved==12,"shard after defense");
+        Hit(null,a,12);Check(a.hp==61,"single proc");
+        b.dx=1;b.dash=1;Dash(b);Check(!b.relicUsed,"failed dash");
+        b.dash=0;double speed=b.Speed;Dash(b);Close(b.Speed,speed,"unchanged dash");
+        Tick(7);Check(b.relicUsed&&b.sprint>0,"first dash");Close(b.Speed,speed*1.15,"moon sprint");
+        Tick(51);Close(b.Speed,speed,"speed reset");
+        Reset();Check(a.relic==0&&b.trial==Trial.None&&!a.relicUsed,"reset trials");
+    }
     public static void Main(){
+        new Game().TrialChecks();
         new Game().RefugeChecks();
         new Game().FirstPaths();
         new Game().WeaponChecks();

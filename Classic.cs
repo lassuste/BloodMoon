@@ -11,7 +11,7 @@ partial class Fighter {
     public bool Seal{get{return sealAt>=0&&weapon==0;}}
     public double WeaponDelay{get{return weapon==2?Balance.HeavyDelay:1;}}
     public void ResetClassic(){
-        visited=sealAt=spentAt=-1;weapon=exchange=path=0;retreat=0;retreatPending=false;
+        ResetTrial();visited=sealAt=spentAt=-1;weapon=exchange=path=0;retreat=0;retreatPending=false;
     }
 }
 
@@ -28,7 +28,7 @@ partial class Game {
     static Body Site(int c){return new Body{x=Terrain.X(c),y=Terrain.Y(c)};}
     void PlaceClassic(){
         ClearClassic();
-        if(!Arms&&!Forge)return;
+        if(!Arms&&!Forge&&!CryptEnabled)return;
         // Don't perturb scheduled hunts or the combat RNG in paired runs.
         var random=new Random(seed^0x62bd);
         var sites=Enumerable.Range(0,Terrain.Count).Where(c=>{
@@ -94,12 +94,19 @@ partial class Game {
     string ChooseClassic(Fighter p,Command cmd){
         int n=cmd.choice;
         if(mode!=Mode.Classic||cmd.round!=round||p.hp<=0||p.away||n<1||n>2)return "Выбор недоступен";
+        if(cmd.name=="exit"&&p.room!=null&&phase==2){
+            EndTrial(p,Trial.Exit);return "Попытка потрачена";
+        }
+        if(cmd.name=="relic"&&p.trial==Trial.Won&&p.relic==0&&(phase==2||phase==3)){
+            p.relic=n;return "Реликвия выбрана";
+        }
         if(cmd.name=="path"&&(phase==2||phase==3)&&PathOpen(p)){
             p.path=n;return "Направление выбрано";
         }
         if(phase!=2||refuge<0||cmd.slot!=refuge||Nearby(p)!=refuge)return "Подойдите к убежищу";
         if(p.interactWait>0)return "Дождитесь взаимодействия";
         if(cmd.version!=p.inventoryVersion)return "Запасы изменились · проверьте выбор";
+        if(cmd.name=="crypt")return EnterTrial(p);
         if(cmd.name=="weapon"){
             if(!Arms||p.weapon!=0)return "Покупка недоступна";
             if(!p.Seal)return "Нужна печать";
@@ -117,12 +124,15 @@ partial class Game {
     Body ClassicGoal(Fighter f){
         if(mode!=Mode.Classic)return null;
         if(PathOpen(f))BotChoice(f,"path",(seed^f.id)%3==0?1:2);
+        if(f.trial==Trial.Won&&f.relic==0)BotChoice(f,"relic",f.hero%2+1);
         if(refuge<0||time<2)return null;
+        bool attempt=CanEnter(f)&&f.level>=Balance.PathLevel&&f.hp>=f.max*.72;
         int trade=f.marks.Count>0&&Trade(f,2,false)==""?2:f.hp>f.max*.7&&Trade(f,1,false)==""?1:0;
-        if(f.Seal||trade!=0){
+        if(f.Seal||trade!=0||attempt){
             if(Nearby(f)==refuge){
                 if(f.Seal)BotChoice(f,"weapon",f.hero==1||f.hero==2?1:2);
-                else BotChoice(f,"trade",trade);
+                else if(trade!=0)BotChoice(f,"trade",trade);
+                else f.requestTrial=true;
             }
             return Site(refuge);
         }
@@ -131,7 +141,9 @@ partial class Game {
     }
     void ClassicState(StringBuilder sb){
         if(mode!=Mode.Classic)return;
-        sb.Append(",\"classic\":{\"site\":").Append(refuge).Append(",\"seals\":[");
+        sb.Append(",\"classic\":{\"site\":").Append(refuge).Append(",\"crypt\":").Append(CryptEnabled?1:0)
+            .Append(",\"gate\":").Append(Balance.CryptGate).Append(",\"seconds\":").Append(Balance.CryptSeconds)
+            .Append(",\"seals\":[");
         foreach(var s in seals)sb.Append(Cell(s)).Append(',');
         Trim(sb);sb.Append("],\"level\":").Append(Balance.PathLevel).Append('}');
     }
@@ -141,7 +153,10 @@ partial class Game {
         s.Append("{\"weapon\":").Append(f.weapon).Append(",\"trade\":").Append(f.exchange)
          .Append(",\"seal\":").Append(f.Seal?1:0).Append(",\"path\":").Append(f.path)
          .Append(",\"ready\":").Append(PathOpen(f)?1:0).Append(",\"guard\":").Append((int)(f.retreat*1000));
-        if(refuge>=0&&Nearby(f)==refuge){
+        s.Append(",\"trial\":").Append((int)f.trial).Append(",\"relic\":").Append(f.relic)
+         .Append(",\"left\":").Append((int)Math.Ceiling(f.trialLeft*1000)).Append(",\"used\":").Append(f.relicUsed?1:0)
+         .Append(",\"saved\":").Append((int)Math.Round(f.saved*100)).Append(",\"sprint\":").Append((int)(f.sprint*1000));
+        if(refuge>=0&&f.room==null&&Nearby(f)==refuge){
             double hunt=Balance.HuntRange;
             s.Append(",\"quote\":[\"").Append(Trade(f,1,false)).Append("\",\"").Append(Trade(f,2,false))
              .Append("\"],\"profile\":[").Append(Math.Round(f.Delay*1000)).Append(',').Append(Math.Round(f.Delay*Balance.HeavyDelay*1000))

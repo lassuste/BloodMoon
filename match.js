@@ -32,6 +32,7 @@ function matchLobby(s,host){
   const key=el.dataset.rule;
   el.disabled=!host;
   if(el.type==='checkbox')el.checked=!!o[key];else el.value=o[key];
+  if(key==='crypt'){el.disabled=!host||s.duration<300;el.checked=!!(s.duration>=300&&o.crypt)}
   if(key==='workshop'){el.disabled=!host||!o.supplies;el.checked=!!(o.supplies&&o.workshop)}
   if(key==='lateDeathCap')el.parentElement.hidden=o.mode!==0;
   if(key==='boss'){

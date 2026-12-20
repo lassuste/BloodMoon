@@ -542,7 +542,8 @@ function connect(){
  else tone(victory(s)?395:210,victory(s)?960:63,1,'triangle',.16)}
  }
  if(s.phase===4&&s.autoPicks&&prev?.phase!==4)toast('Автовыбор улучшений · '+s.autoPicks);
- if(prev&&s.phase>0)events(s,prev);
+ if(prev&&prev.room!==s.room){particles=[];flashes=[];floats=[];bigMap=false;resetKeys()}
+ else if(prev&&s.phase>0)events(s,prev);
  let id=[s.me,s.phase,s.host,s.duration,s.arenaTime,s.relativeHP,s.win,JSON.stringify(s.settings),s.p.map(p=>[p[0],p[13]]).join('.')].join('|');
  if(lastUI!=id){lastUI=id;interfaceUpdate(s)}
  let list=me&&me[5]>0&&(s.phase==2||s.phase==3)?me[15]:[],key=list.length?me[24]:'';
@@ -1144,7 +1145,7 @@ function drawMap(s,duel,now){
  label(duel?'Зелёный — вы    ·    Красные — соперники':s.classic?.site>=0?'⌂ Убежище   ·   ✦ Печать   ·   ◆ Алтарь':'◆ Алтарь  ·  + Очищение  ·  ▣ Сундук',W/2,bottom+20,'#ffd9a8',13);
  label('Коснитесь карты или нажмите '+keyFor('map'),W/2,bottom+39,'#e1cdd3',12)
  }else if(!short){
- let loc=duel?fieldNames[s.field]:Math.hypot(me[3],me[4])<380?'Святилище':regions[s.regions[(me[3]>0?1:0)+(me[4]>0?2:0)]];
+ let loc=s.room?'Склеп':duel?fieldNames[s.field]:Math.hypot(me[3],me[4])<380?'Святилище':regions[s.regions[(me[3]>0?1:0)+(me[4]>0?2:0)]];
  label(loc,x+mid,y+sz+19,'#eacd9e',13,'center',true);
  }
 }
@@ -1173,8 +1174,8 @@ function hud(s,now){
  me[14].forEach((n,i)=>badge(perks[i][2],n,false));
  drawCurses(pad,startY+Math.ceil(pos/perRow)*25+3);
  modeHud(s,duel);huntBanner(s);
- label(duel?'АРЕНА':s.settings.mode===1?'ВОЛНА '+s.wave:s.settings.mode===3?'БОСС '+s.bosses+'/3':s.moon?'ЛУНА':'ОХОТА',W/2,y+2,s.moon?'#ff6376':'#fabe73',compact?12:16,'center',true);
- label(timeFmt(s.t),W/2,y+(compact?27:33),s.t<10000?'#ff6859':'#ffedd2',compact?23:31,'center',true);
+ label(duel?'АРЕНА':s.room?'СКЛЕП':s.settings.mode===1?'ВОЛНА '+s.wave:s.settings.mode===3?'БОСС '+s.bosses+'/3':s.moon?'ЛУНА':'ОХОТА',W/2,y+2,s.moon?'#ff6376':'#fabe73',compact?12:16,'center',true);
+ label(timeFmt(s.room?me[46].left:s.t),W/2,y+(compact?27:33),s.t<10000?'#ff6859':'#ffedd2',compact?23:31,'center',true);
  if(W>910)label('Убито  '+me[9]+'     '+(duel?'В живых  '+s.p.filter(f=>f[5]>0).length:'Опыт  '+me[8]+' / '+need),W-200,33,'#f9dfbe',14,'right');
  if(!mobile&&W>830)label(walkKeys()+'   Движение       '+keyFor('dash')+'   Рывок       '+keyFor('ability')+'   '+kits[me[2]].name+'       '+keyFor('map')+'   Карта',W/2,H-10,'#d3bfbb',12);
  skillButtons(s);interactionButton(s);

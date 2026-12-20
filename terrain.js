@@ -10,7 +10,7 @@ const cellX=i=>i%50*80-1960,cellY=i=>Math.floor(i/50)*80-1960;
 function readTerrain(s,previous){
  if(!s.inHunt)return;
  if(s.tiles){
-  if(previous?.seed!==s.seed||previous?.round!==s.round||!previous.tiles)delete maps[false];
+  if(previous?.room!==s.room||previous?.seed!==s.seed||previous?.round!==s.round||!previous.tiles)delete maps[false];
   s.features=[];
   for(let i=0;i<s.tiles.length;i++)if(s.tiles[i]!=='.'&&Math.abs(cellX(i))<s.edge&&Math.abs(cellY(i))<s.edge)s.features.push(i)
  }else{

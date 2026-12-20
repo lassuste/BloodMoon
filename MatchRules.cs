@@ -32,6 +32,7 @@ partial class Game {
     void Option(string key,int value){
         if(value<0)return;
         switch(key){
+            case "crypt":crypt=value!=0;break;
             case "armory":armory=value!=0;break;
             case "workshop":workshop=value!=0;break;
             case "paths":paths=value!=0;break;
@@ -80,6 +81,7 @@ partial class Game {
         StartMap();Position(155);
     }
     void BeginArena(){
+        CloseRooms();
         foreach(var p in party)if(!p.away&&p.hp<=0)p.Revive();
         ClearMap();
         phase=3;time=test?.5:Balance.Preparation;zone=Arena;elapsed=0;Position(395);
@@ -138,6 +140,7 @@ partial class Game {
     void RulesState(StringBuilder sb){
         sb.Append(",\"settings\":{\"mode\":").Append((int)mode).Append(",\"field\":").Append((int)selectedField)
           .Append(",\"density\":").Append(density).Append(",\"size\":").Append(mapSize)
+          .Append(",\"crypt\":").Append(crypt?1:0)
           .Append(",\"armory\":").Append(armory?1:0).Append(",\"workshop\":").Append(workshop?1:0)
           .Append(",\"paths\":").Append(paths?1:0)
           .Append(",\"lateDeathCap\":").Append(lateDeathCap?1:0)

@@ -98,11 +98,11 @@ partial class Fighter:Body{
         dx=dy=lastX=lastY=0;
         ClearStatus();
         shield=shieldTime=revengeTime=parasiteImmunity=0;
-        retreat=0;active=running=boost=0;directHits=0;
+        retreatPending=false;retreat=0;active=running=boost=0;directHits=0;
     }
     public int Need{get{return Balance.Need(level);}}
     public double Speed{get{return (Balance.Speed[hero]+rank[1]*Balance.SpeedRank)
-        *(marks.Contains(Mark.Slow)?1-Balance.SlowMark:1)*(haste>0?1+Balance.HasteBonus:1);}}
+        *(marks.Contains(Mark.Slow)?1-Balance.SlowMark:1)*(haste>0?1+Balance.HasteBonus:1)*(sprint>0?1+Balance.MoonSpeed:1);}}
     public double Delay{get{return WeaponDelay*Balance.Interval[hero]/(1+Balance.RateRank*rank[2])/(pact==Pact.Glass?1+Balance.PactRate:1)/(Running?1+Balance.RunRate:1);}}
     public double Cool{get{return DashDelay(rank[7]);}}
     double DashDelay(int r){return Math.Max(Balance.DashMinimum,Balance.DashCooldown-Balance.DashRank*r);}
@@ -277,6 +277,7 @@ partial class Game{
     public void Leave(Peer peer){
         peers.Remove(peer);
         Fighter p=peer.player;if(p==null)return;
+        if(p.room!=null)EndTrial(p,Trial.Exit);
         peer.player=null;p.away=true;p.reconnectLeft=0;p.session="";
         if(phase==5){
             if(Host==0)Reset();
@@ -299,7 +300,7 @@ partial class Game{
         if(restoreLobby!=null){restoreLobby();restoreLobby=null;}
         quick=practice=false;
         foreach(var f in party)if(f.reconnectLeft>0)f.away=true;
-        ClearMap();ResetRules();
+        CloseRooms();ClearMap();ResetRules();
         ResetOutcome();phase=0;spawn=time=elapsed=zone=0;mobs.Clear();shots.Clear();gems.Clear();arcs.Clear();children.Clear();effects.Clear();drops.Clear();lures.Clear();
         party.RemoveAll(p=>p.away||p.bot);
         foreach(var p in party){p.Reset();p.x=p.y=0;}
@@ -378,6 +379,9 @@ partial class Game{
                 StartRound();
             }
             return;
+        }
+        if(p.room!=null&&!insideTrial&&cmd.op!="classic"){
+            p.room.Input(peer,cmd);return;
         }
         if(cmd.op=="dash"||cmd.op=="ability"){ActionInput(peer,cmd);return;}
         if(!Battle||p.away||p.hp<=0)return;
@@ -536,7 +540,7 @@ partial class Game{
             var player=(Fighter)target;
             if(player.pact==Pact.Glass)damage*=1+Balance.PactRisk;
             double reduction=Balance.ArmorRank*player.rank[10];
-            if(player.retreat>0)reduction+=Balance.RetreatDefense;
+            if(player.retreat>0&&cause!="Лава")reduction+=Balance.RetreatDefense;
             if(player.Tough)reduction+=Balance.Fortitude;
             if(player.Protected)reduction+=Balance.Bastion+(player.strongCast?Balance.ExtraDefense:0);
             damage*=1-Math.Min(phase==4?Balance.ArenaCap:.9,reduction);
@@ -548,6 +552,11 @@ partial class Game{
                 player.shield-=absorbed;
                 damage-=absorbed;
                 if(player.shieldTime<=0&&player.shield<player.ShieldMax)player.shieldTime=Balance.BarrierTime;
+            }
+            if(phase==4&&cause!="Лава"&&damage>0&&player.relic==1&&!player.relicUsed){
+                player.relicUsed=true;
+                player.saved=Math.Min(damage,Balance.Shard);
+                damage-=player.saved;
             }
         }
         double actual=Math.Min(damage,target.hp);
@@ -576,7 +585,7 @@ partial class Game{
         target.hp=0;
         if(target is Mob){
             var m=(Mob)target;
-            if(m.summoned||phase==4)return;
+            if(insideTrial||m.summoned||phase==4)return;
             if(f!=null)f.kills++;
             if(m.type==Balance.Herald){BossRewards(m);return;}
             int firstGem=gems.Count;
@@ -989,10 +998,10 @@ partial class Game{
         // Local, opt-in JSON lines. No player names or network addresses.
         var record=new {
             schema=Schema,round,measuredTicks,tickP95Ms=TickP95(),sentBytes,skippedSends,
-            seed, duration, armory,workshop,paths,arenaTime, arenaSeconds, firstContact, firstElimination, quick, practice, lateDeathCap, outcome, finalists, winner, relativeHP, timedOut,
+            seed, duration, armory,workshop,paths,crypt,arenaTime, arenaSeconds, firstContact, firstElimination, quick, practice, lateDeathCap, outcome, finalists, winner, relativeHP, timedOut,
             mode,field,winningTeam,success,wave,bosses,density,mapSize,frequency,curses,supplies,bossEnabled,moonEnabled,
             players=party.Select(p=>new {
-                p.id,p.hero,p.team,p.visited,p.sealAt,p.spentAt,p.weapon,p.exchange,p.path,p.bot,p.away,p.level,p.kills,p.frags,p.deaths,
+                p.id,p.hero,p.team,p.visited,p.sealAt,p.spentAt,p.weapon,p.exchange,p.path,p.trial,p.relic,p.relicUsed,p.saved,p.bot,p.away,p.level,p.kills,p.frags,p.deaths,
                 p.arenaHP,p.limitedRevival,p.pendingBeforeArena,p.autoPicks,p.firstAbility,p.firstDash,p.hp,p.max,p.rank,p.damageDone,p.damageTaken,p.arenaDone,p.arenaTaken,p.circleTaken,p.absorbed,
                 p.rerolled,p.quickCast,p.strongCast,p.longCast,p.evolutions,p.marks,p.itemsUsed,p.cleansed,p.pact,p.usedShrine,p.bossDamage,p.bossXP,
                 meanPickSeconds=p.huntPicks>1?(double?)(p.choiceIntervals/(p.huntPicks-1)):null
@@ -1016,7 +1025,7 @@ partial class Game{
         time-=dt;
         if(phase==1){
             if(time<=0){
-                phase=2;time=test?10:duration;elapsed=0;
+                phase=2;time=test?(CryptEnabled?32:10):duration;elapsed=0;
                 ScheduleHunt(time);PlaceClassic();
                 bossAt=Math.Min(35,time*.12);
                 foreach(int x in new[]{-1,1})foreach(int y in new[]{-1,1})mobs.Add(NewMob(8,x*1190,y*1190));
@@ -1041,6 +1050,14 @@ partial class Game{
             return;
         }
         elapsed+=dt;
+        if(phase==2&&party.Any(p=>p.room!=null)){
+            TickRooms(dt);
+        }else Simulate(dt);
+        if(phase==2)foreach(var p in party)if(p.requestTrial){
+            p.requestTrial=false;BotChoice(p,"crypt",1);
+        }
+    }
+    void Simulate(double dt){
         bool duel=phase==4;
         if(duel){
             double progress=Clamp((elapsed-(test?1:7))/(test?6:arenaTime-13),0,1);
@@ -1048,7 +1065,7 @@ partial class Game{
             if(time<=0||ArenaDecided()){Finish();return;}
             RememberContenders();
             FieldTick(dt);
-        }else{
+        }else if(!insideTrial){
             AdvanceHunt(dt);
             EnvironmentTick(dt);
             foreach(var l in lures)l.time-=dt;
@@ -1066,6 +1083,7 @@ partial class Game{
                 if(!duel&&(f.respawn-=dt)<=1e-8){f.Revive();f.x=f.y=0;f.guard=2;f.ClearCombat();f.shield=f.ShieldMax;}
                 continue;
             }
+            f.sprint=Countdown(f.sprint,dt);
             f.retreat=Countdown(f.retreat,dt);
             f.parasiteImmunity=Countdown(f.parasiteImmunity,dt);
             f.interactWait=Countdown(f.interactWait,dt);
@@ -1102,6 +1120,9 @@ partial class Game{
             f.running=(oldX!=f.x||oldY!=f.y)?f.running+dt:0;
             if(dashing){
                 f.boost-=dt;
+                if(duel&&f.boost<=0&&f.relic==2&&!f.relicUsed){
+                    f.relicUsed=true;f.sprint=Balance.MoonTime;
+                }
                 if(f.boost<=0&&f.retreatPending){f.retreat=Balance.RetreatTime;f.retreatPending=false;}
                 if(f.boost<=0&&f.hero==5)Pulse(f,f,EffectKind.Shock,Balance.ShockRadius,Balance.ShockDamage*f.DashPower);
             }
@@ -1120,6 +1141,7 @@ partial class Game{
             else if(m.hp>0)MobAI(m,dt);
         }
         Shots(dt,duel);mobs.RemoveAll(m=>m.hp<=0);mobs.AddRange(children);children.Clear();
+        if(insideTrial)return;
         if(!duel){Loot(dt);ClassicTick();ModeTick(dt);}
         else if(ArenaDecided())Finish();
         else RememberContenders();
@@ -1127,6 +1149,7 @@ partial class Game{
 
     public void Broadcast(){
         var sb=new StringBuilder(8000);
+        if(insideTrial)sb.Append(",\"room\":1");
         sb.Append(",\"schema\":").Append(Schema).Append(",\"snapshot\":").Append(++snapshot);
         sb.Append(",\"relativeHP\":").Append(relativeHP?1:0)
             .Append(",\"timedOut\":").Append(timedOut?1:0)
@@ -1147,7 +1170,7 @@ partial class Game{
         }
         sb.Append(",\"phase\":").Append(phase).Append(",\"t\":").Append((int)(time*1000)).Append(",\"elapsed\":").Append((int)(elapsed*1000)).Append(",\"zone\":").Append((int)zone).Append(",\"host\":").Append(Host).Append(",\"round\":").Append(round).Append(",\"win\":").Append(winner).Append(",\"duration\":").Append(duration).Append(",\"arenaTime\":").Append(arenaTime).Append(",\"edge\":").Append(Edge).Append(",\"arenaRadius\":").Append(Arena).Append(",\"p\":[");
         foreach(var p in party){
-            sb.Append("[").Append(p.id).Append(",\"").Append(p.name).Append("\",").Append(p.hero).Append(',').Append(p.Hidden?"null,null":(int)p.x+","+(int)p.y).Append(',').Append((int)Math.Ceiling(p.hp)).Append(',').Append((int)p.max).Append(',').Append(p.level).Append(',').Append(p.xp).Append(',').Append(p.kills).Append(',').Append(p.frags).Append(',').Append(Math.Max(0,(int)(p.dash*1000))).Append(',').Append(p.boost>0?2:p.flash>0?1:p.guard>0?3:0).Append(',').Append(p.bot?1:p.away?2:0).Append(",[").Append(string.Join(",",p.rank)).Append("],[").Append(string.Join(",",p.cards)).Append("],").Append(p.picks).Append(',').Append((int)(p.nova*1000)).Append(',').Append((int)Math.Ceiling(p.respawn)).Append(',').Append(p.StatusFlags)
+            sb.Append("[").Append(p.id).Append(",\"").Append(p.name).Append("\",").Append(p.hero).Append(',').Append(p.Hidden||p.room!=null&&!insideTrial?"null,null":(int)p.x+","+(int)p.y).Append(',').Append((int)Math.Ceiling(p.hp)).Append(',').Append((int)p.max).Append(',').Append(p.level).Append(',').Append(p.xp).Append(',').Append(p.kills).Append(',').Append(p.frags).Append(',').Append(Math.Max(0,(int)(p.dash*1000))).Append(',').Append(p.boost>0?2:p.flash>0?1:p.guard>0?3:0).Append(',').Append(p.bot?1:p.away?2:0).Append(",[").Append(string.Join(",",p.rank)).Append("],[").Append(string.Join(",",p.cards)).Append("],").Append(p.picks).Append(',').Append((int)(p.nova*1000)).Append(',').Append((int)Math.Ceiling(p.respawn)).Append(',').Append(p.StatusFlags)
                 .Append(',').Append(Math.Max(0,(int)Math.Ceiling(p.cooldown*1000)))
                 .Append(',').Append(Math.Max(0,(int)Math.Ceiling(p.active*1000)))
                 .Append(',').Append(p.Running||p.Tough?1:p.directHits)
@@ -1187,6 +1210,13 @@ partial class Game{
         arcs.Clear();Trim(sb);sb.Append("]}");string suffix=sb.ToString();
         foreach(var peer in peers){
             var p=peer.player;
+            if(p!=null&&p.room!=null&&!insideTrial){
+                p.room.peers.Add(peer);
+                p.room.Broadcast();
+                p.room.peers.Clear();
+                if(Battle&&statsPath!=null)sentBytes+=peer.payloadBytes;
+                continue;
+            }
             string own=p!=null&&p.Hidden?",\"pos\":["+(int)p.x+","+(int)p.y+"]":"";
             if(p!=null){
                 Body target=null;

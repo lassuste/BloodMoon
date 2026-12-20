@@ -425,9 +425,11 @@ body.play{touch-action:none}
 #decision button:disabled small{color:#ff9b96}
 #decision .later{align-items:center;color:#abf2de;background:#12292b;border-color:#3e7668}
 #special{position:absolute;top:106px;left:50%;translate:-50% 0;padding:7px 12px;min-height:44px;background:#1f1425ed;border:1px solid #eead50;color:#ffe4a0;font-size:14px;font-weight:bold}
-#match.expanded #special{display:none}
+#escapeTrial{position:absolute;left:8px;top:122px;min-height:44px;background:#321524ec;border:1px solid #ef9880;color:#ffddbb;padding:6px 9px;font-size:13px}
+#match.expanded :is(#special,#escapeTrial){display:none}
 @media(max-width:620px),(max-height:520px){#special{top:73px;padding:4px 7px;font-size:12px;max-width:38vw}}
-.play #toast{pointer-events:none;bottom:auto;top:21%}
+.play #toast{pointer-events:none;bottom:auto;top:24%}
+body:has(#decision:not([hidden])):has(#veil:not([hidden])) #toast{display:none}
 </style></head>
 <body>
 <canvas class="full" id="scene"></canvas><canvas class="full" id="sparks"></canvas>
@@ -466,6 +468,7 @@ body.play{touch-action:none}
 <small class="rule classicRule">Классика · отключите все новинки для сравнения с прежними правилами</small>
 <label class="classicRule"><input type="checkbox" data-rule="armory">Оружейная</label>
 <label class="classicRule"><input type="checkbox" data-rule="workshop">Мастерская</label>
+<label class="classicRule"><input type="checkbox" data-rule="crypt">Склеп · от 5 мин</label>
 <label class="classicRule"><input type="checkbox" data-rule="paths">Направления</label>
 <label><input type="checkbox" data-rule="curses">Метки смерти</label>
 <label><input type="checkbox" data-rule="supplies">Расходники</label>
@@ -481,6 +484,7 @@ body.play{touch-action:none}
 <div id="lesson" hidden><span id="tip"></span><button id="nextTip">Дальше</button><button id="skip">Завершить</button></div>
 <button id="watch" class="secondary" hidden>Следующий герой ›</button>
 <button id="sabotage" title="Вызвать метеор над ближайшим видимым героем" hidden></button>
+<button id="escapeTrial" hidden>Покинуть склеп</button>
 <button id="special" hidden></button>
 <button id="interact" hidden></button>
 <div id="inventory" hidden><button class="slot" id="item1"></button><button class="slot" id="item2"></button></div>

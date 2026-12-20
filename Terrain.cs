@@ -44,6 +44,17 @@ class Terrain {
         return x*x+y*y<380*380||(x-1190)*(x-1190)+(y-1190)*(y-1190)<260*260;
     }
     readonly int limit;
+    // The crypt uses the same collision and routing grid with a single central pillar.
+    public static Terrain Crypt(){
+        var room=new Terrain();
+        for(int i=0;i<Count;i++){
+            int x=Math.Abs(X(i)),y=Math.Abs(Y(i));
+            room.cells[i]=x>=room.limit||y>=room.limit||(x<Size&&y<Size)?Tile.Wall:Tile.Floor;
+        }
+        room.layout=new string(room.cells);
+        return room;
+    }
+    Terrain(){limit=Balance.CryptEdge;for(int i=0;i<4;i++)regions[i]=3;}
     public Terrain(int seed,int limit=Edge){
         this.limit=limit;
         var rng=new Random(seed);

@@ -13,6 +13,11 @@ static class Balance {
     public const int HuntRange=490,ArenaRange=1180;
     public const double SpreadRange=.64,SpreadAngle=.52,HeavyDelay=1.25;
     public const double IceLength=375,IceWidth=55,RetreatTime=1.25,RetreatDefense=.25;
+    public const int CryptMinimum=300,CryptGate=25,CryptSeconds=15,CryptEdge=320;
+    public const double Shard=12,MoonSpeed=.15,MoonTime=1.25;
+    public static readonly int[,] CryptPack={
+        {2,-235,-155},{2,235,-155},{4,-230,160},{4,230,160},{5,0,-245},{1,-150,30},{1,150,30}
+    };
     // Arena-only coefficients for the primary attack, in lobby hero order.
     public static readonly double[] ArenaPower={1.10,1.18,.79,.96,1.15,.84};
     public static readonly double[] ArenaVelocity={1,1.15,1,1,1.15,1};
