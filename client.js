@@ -108,7 +108,12 @@ $('book').onclick=()=>{
 $('bookClose').onclick=()=>$('close').click();
 const castStrength=['+20% урона','+20% урона','Защита 45%','Скорость +60%','+20% к радиусу','+20% урона'];
 const castLength=['+0,5 с обстрела','+20% к радиусу','+0,5 с защиты','+0,5 с скрытности','+0,5 с замедления','+0,5 с шторма'];
-function upgradeText(index,i){
+function upgradeText(index,i,p=me){
+ if(p?.[46]?.path===2){
+  if(index===1&&i===3)return '+20% к урону завесы';
+  if(index===1&&i===4||index===2&&i===1)return '+20% к длине полосы';
+  if(index===2&&i===3)return '+0,5 с завесы'
+ }
  return ['−10% к перезарядке',castStrength[i],castLength[i]][index]
 }
 // Even accessing window.localStorage may throw. Keep each store independent.
@@ -537,7 +542,7 @@ function connect(){
  if(s.msg&&prev?.msg!=s.msg)toast(s.msg);
  if(lastPhase!=s.phase){
  resetKeys();watchId=0;bigMap=false;lastPhase=s.phase;particles=[];flashes=[];floats=[];if((s.phase==1||s.phase==3)&&me){$('veil').hidden=true;listening=null;tone(170,680,.7,'triangle',.13)}
- if(s.phase==5&&me){$('close').click();
+ if(s.phase==5&&me){$('toast').hidden=true;$('close').click();
  if(s.outcome==='draw'){tone(330,330,.18);setTimeout(()=>tone(392,392,.2),190)}
  else tone(victory(s)?395:210,victory(s)?960:63,1,'triangle',.16)}
  }
@@ -554,6 +559,7 @@ function connect(){
  if(me)tutorial(s);
  if(s.practice&&s.phase===3&&prev?.phase===2)toast('На арене нет лечения · Сохраните HP');
  inventory(s);classicUI(s);
+ if(list.length)key+=':'+me[46]?.path;
  if(lastCards!=key){lastCards=key;showPicks(list)}
  if(list.length)updateForecast(s);
  };
@@ -601,6 +607,7 @@ function updateForecast(s){
    text=hp+'/'+fmt(before)+' → '+hp+'/'+fmt(after)+' HP';
    if(s.phase===3&&s.relativeHP)text+=' · '+Math.round(me[28]/100)+'% → '+Math.round(me[28]*before/after/100)+'%'
   }
+  if(k===19&&me[2]===2&&me[46]?.path===2)text='Защита, с '+fmt(before)+' → '+fmt(after);
   if(k===11&&s.phase===3)text='На арене нет опыта';
   if(el.textContent!==text)el.textContent=text
  }
@@ -619,14 +626,14 @@ function showPicks(list){
   const evolved=k>=firstEvolution;
   const special=!evolved&&k>=perks.length;
   const kit=kits[me[2]];
-  let [name,detail,graphic]=perks[k]||evolutions[k-firstEvolution]||[kit.name,upgradeText(k-perks.length,me[2]),kit.icon];
+  let [name,detail,graphic]=perks[k]||evolutions[k-firstEvolution]||[castName(me),upgradeText(k-perks.length,me[2]),kit.icon];
   const rank=evolved?'Эволюция':special?keyFor('ability'):(me[14][k]+1)+'/'+state.caps[k];
   let pair=null;
   if(evolved)pair=state.recipes[k-firstEvolution];
   else if(me[29].length<2)pair=state.recipes.find((ids,n)=>ids.includes(k)&&!me[29].includes(n));
   if(k===25&&me[14][25])detail='+7 урона за выстрел копии';
   if(k===14&&me[14][k])detail='Урон ядом выше каждые 0,5 с';
-  if(k===19)detail=me[2]===4?'+0,35 с ледяного следа':'+45% к урону рывка';
+  if(k===19)detail=me[2]===2&&me[46]?.path===2?'+0,15 с защиты':me[2]===4?'+0,35 с ледяного следа':'+45% к урону рывка';
   if(k===9&&me[14][k])detail='+10 к урону импульса на охоте';
   if(pair&&!evolved){
    const needed=pair.reduce((sum,id)=>sum+Math.max(0,3-me[14][id]-(id===k?1:0)),0);
@@ -845,16 +852,16 @@ function statusMarks(bits,x,y,t){
 function groundEffect([kind,owner,x,y,u,v,r,age,life],t,duel){
  if(kind===10)return;
  const hostile=duel&&hostileId(owner),phase=age/life;
- const color=['#6df8cf','#ff813a','#ff622d','#ffd180','#acf75b','#89edff','#7bcfff','#fff277','#ffc054','#ffc86a','#b994ff','#ffe58c'][kind];
+ const color=['#6df8cf','#ff813a','#ff622d','#ffd180','#acf75b','#89edff','#7bcfff','#fff277','#ffc054','#ffc86a','#b994ff','#ffe58c','#ff843f','#ffcb59'][kind];
  const rim=hostile?'#ff5362':color;
  g.save();
- if([2,3,6].includes(kind)||x!==u||y!==v){
+ if([2,3,6,12].includes(kind)||x!==u||y!==v){
   g.beginPath();g.moveTo(x,y);g.lineTo(u,v);g.lineCap='round';
-  g.lineWidth=r*2;g.strokeStyle=rim+'77';g.stroke();
+  g.lineWidth=r*2;g.strokeStyle=rim+(kind===0&&age<400?'44':'99');g.stroke();
   g.lineWidth=r*2-5;g.strokeStyle=color+'44';g.stroke();
   for(let i=0;i<22;i++){
    const k=i/22,px=x+(u-x)*k+Math.sin(i*37)*r*.65,py=y+(v-y)*k+Math.cos(i*13)*r*.65;
-   rect(px,py,5,kind===2?-12+Math.sin(t*14+i)*7:6,color);rect(px,py,3,3,'#fffada')
+   rect(px,py,5,kind===2||kind===12?-12+Math.sin(t*14+i)*7:6,color);rect(px,py,3,3,'#fffada')
   }
  }else if(kind===9){
   disk(x,y,40,color+'38',4);
@@ -902,7 +909,7 @@ function skillButtons(s){
   button.innerHTML=icon(graphic)+'<span>'+text+'</span><kbd>'+key+'</kbd>';
   if(id==='ability')button.style.setProperty('--tint',colors[me[2]])
  }
- update('ability',kit.icon,kit.name,me[20],me[21]>0);
+ update('ability',kit.icon,castName(me),me[20],me[21]>0);
  update('dash','dash',me[2]===2?pathName(me):kit.dash,me[11],me[12]===2||!!me[46]?.guard)
 }
 function world(s,dt,now){
@@ -1177,7 +1184,7 @@ function hud(s,now){
  label(duel?'АРЕНА':s.room?'СКЛЕП':s.settings.mode===1?'ВОЛНА '+s.wave:s.settings.mode===3?'БОСС '+s.bosses+'/3':s.moon?'ЛУНА':'ОХОТА',W/2,y+2,s.moon?'#ff6376':'#fabe73',compact?12:16,'center',true);
  label(timeFmt(s.room?me[46].left:s.t),W/2,y+(compact?27:33),s.t<10000?'#ff6859':'#ffedd2',compact?23:31,'center',true);
  if(W>910)label('Убито  '+me[9]+'     '+(duel?'В живых  '+s.p.filter(f=>f[5]>0).length:'Опыт  '+me[8]+' / '+need),W-200,33,'#f9dfbe',14,'right');
- if(!mobile&&W>830)label(walkKeys()+'   Движение       '+keyFor('dash')+'   Рывок       '+keyFor('ability')+'   '+kits[me[2]].name+'       '+keyFor('map')+'   Карта',W/2,H-10,'#d3bfbb',12);
+ if(!mobile&&W>830)label(walkKeys()+'   Движение       '+keyFor('dash')+'   Рывок       '+keyFor('ability')+'   '+castName(me)+'       '+keyFor('map')+'   Карта',W/2,H-10,'#d3bfbb',12);
  skillButtons(s);interactionButton(s);
  $('watch').hidden=s.phase!==4||me[5]>0||bigMap||s.p.filter(f=>f[5]>0&&f[3]!==null).length<2;
  if(mobile&&s.phase!==5&&me[5]>0){
@@ -1199,7 +1206,7 @@ function hud(s,now){
  if(s.phase==1||s.phase==3||me[5]<=0&&s.phase!=5){
  let title=s.phase==1?'Охота начнётся через '+Math.ceil(s.t/1000):s.phase==3?'Арена через '+Math.ceil(s.t/1000):duel?'Вы выбыли':'Возрождение через '+me[18];
  let by=s.phase==1||s.phase==3?H*.44:H*.34;
- if(s.phase===3&&me[25]>0)by=Math.min(by,$('cards').getBoundingClientRect().top-54);
+ if(s.phase===3)by=prepBaseline();
  rect(0,by-45,W,95,'#0c0715d9');label(title,W/2,by,'#ffd692',compact?22:34,'center',true);
  label(s.phase==1?introText(s):s.phase==3?(me[25]?'Успейте выбрать улучшения':fieldTips[s.field]):duel?'Наблюдаем за боем':me[32].length?'Метка · '+curses[me[32].at(-1)][0]:'Улучшения сохранятся',W/2,by+26,'#f1d8ce',compact?13:16);
  }else if(duel&&s.phase==4&&Math.hypot(me[3]-s.center[0],me[4]-s.center[1])>s.zone)label('Вернитесь в круг!',W/2,110,'#ff7864',20);

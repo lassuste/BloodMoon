@@ -96,9 +96,9 @@ partial class Game {
         if(land==null)return;
         Element element;
         switch(e.kind){
-            case EffectKind.FireRing:case EffectKind.Flames:element=Element.Fire;break;
+            case EffectKind.FireLine:case EffectKind.FireRing:case EffectKind.Flames:element=Element.Fire;break;
             case EffectKind.IceRing:case EffectKind.IceTrail:element=Element.Ice;break;
-            case EffectKind.Storm:case EffectKind.Shock:element=Element.Lightning;break;
+            case EffectKind.StormMark:case EffectKind.Storm:case EffectKind.Shock:element=Element.Lightning;break;
             case EffectKind.Ram:element=Element.Impact;break;
             default:return;
         }
@@ -111,7 +111,7 @@ partial class Game {
             char k=land.cells[c];
             if(k==Tile.Portal||k==Tile.Grave||k==Tile.Trap||k==Tile.Floor&&!byCell.ContainsKey(c))continue;
             // A storm conducts through wet tiles without opening every cache in its radius.
-            if(e.kind==EffectKind.Storm&&k!=Tile.Water&&k!=Tile.Bog)continue;
+            if((e.kind==EffectKind.Storm||e.kind==EffectKind.StormMark)&&k!=Tile.Water&&k!=Tile.Bog)continue;
             point.x=Terrain.X(c);point.y=Terrain.Y(c);
             if(e.Contains(point))React(c,element);
         }

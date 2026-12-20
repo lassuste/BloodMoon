@@ -22,7 +22,7 @@ partial class Game {
     bool Forge{get{return mode==Mode.Classic&&workshop&&supplies;}}
     bool Arms{get{return mode==Mode.Classic&&armory;}}
     bool PathOpen(Fighter p){
-        return mode==Mode.Classic&&paths&&p.path==0&&p.level>=Balance.PathLevel&&(p.hero==2||p.hero==4);
+        return mode==Mode.Classic&&paths&&p.path==0&&p.level>=Balance.PathLevel;
     }
     void ClearClassic(){refuge=-1;seals.Clear();}
     static Body Site(int c){return new Body{x=Terrain.X(c),y=Terrain.Y(c)};}

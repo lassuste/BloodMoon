@@ -128,7 +128,7 @@ partial class Fighter:Body{
             case 16:return r==0?0:4+2*r;
             case 17:return r==0?0:130+50*r;
             case 18:return 100*Balance.RageRank*r;
-            case 19:return hero==4?Balance.TrailTime+Balance.IceTrailRank*r:100*Balance.AssaultRank*r;
+            case 19:return Retreat?Balance.RetreatTime+Balance.RetreatRank*r:hero==4?Balance.TrailTime+Balance.IceTrailRank*r:100*Balance.AssaultRank*r;
             case Balance.Flame:return (Balance.FlameDamage*r+(hero==1?Balance.BurnDamage:0))*(arena?Balance.ArenaAttack:1);
             case Balance.Barrier:return Balance.BarrierRank*r;
             case Balance.Thorns:return 100*Balance.ReflectRank*r;
@@ -1123,7 +1123,7 @@ partial class Game{
                 if(duel&&f.boost<=0&&f.relic==2&&!f.relicUsed){
                     f.relicUsed=true;f.sprint=Balance.MoonTime;
                 }
-                if(f.boost<=0&&f.retreatPending){f.retreat=Balance.RetreatTime;f.retreatPending=false;}
+                if(f.boost<=0&&f.retreatPending){f.retreat=Balance.RetreatTime+f.rank[19]*Balance.RetreatRank;f.retreatPending=false;}
                 if(f.boost<=0&&f.hero==5)Pulse(f,f,EffectKind.Shock,Balance.ShockRadius,Balance.ShockDamage*f.DashPower);
             }
             if(duel&&f.Dist(center)>zone){

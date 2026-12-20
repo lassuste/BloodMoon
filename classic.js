@@ -8,9 +8,14 @@ function relicText(c){
 }
 const weaponNames=['Стандарт','Ближний веер','Тяжёлый пробой'];
 const pathsByHero=[
- null,null,['Отступление под щитом','После рывка −25% боевого урона на 1,25 с.','Без удара и отталкивания. От круга не защищает.'],
- null,['Ледяная полоса','Холод на 375 вперёд, ширина 110.','Бьёт дальше, но оставляет фланги открытыми.'],null
+ ['Перехват','Обстрел полосы 520 × 110 в сторону цели.','Держит проход, но хуже накрывает группу.'],
+ ['Огненный рубеж','Огонь на 335 вперёд и 96 в ширину на 2,5 с.','По одному удару. Спина остаётся открытой.'],
+ ['Отступление под щитом','После рывка −25% боевого урона на 1,25 с.','Без удара и отталкивания. От круга не защищает.'],
+ ['Ядовитая завеса','Ядовитое облако радиусом 145 на 3,5 с.','Вы остаетесь видимым и продолжаете атаковать.'],
+ ['Ледяная полоса','Холод на 375 вперёд, ширина 110.','Бьёт дальше, но оставляет фланги открытыми.'],
+ ['Грозовая метка','Шторм на 4 с в точке цели, радиус 185.','Можно отойти, но противник может выйти из зоны.']
 ];
+function castName(p){return p[2]===2?kits[2].name:pathName(p)}
 function pathName(p){
  return p[46]?.path===2?pathsByHero[p[2]][0]:p[2]===2?kits[2].dash:kits[p[2]].name
 }
@@ -148,8 +153,13 @@ function classicHud(s,compact){
  if(s.phase===4&&c.relic)label(relicText(c),W/2,compact?89:103,'#b3f5ff',12);
  if(s.phase===3){
   const supplies=[0,2].filter(i=>me[34][i]).map(i=>'Скорость ×'+me[34][i+1]);
-  const top=Math.min(H*.44,me[25]?$('cards').getBoundingClientRect().top-54:H);
+  const top=prepBaseline();
+  rect(0,top+39,W,48,'#0c0715ec');
   label(weaponNames[c.weapon]+' · '+pathName(me),W/2,top+58,'#ffda90',compact?13:16);
   label(relicNames[c.relic]+' · '+(supplies.join(' · ')||'Нет расходников'),W/2,top+79,'#a4ffdf',13)
  }else if(s.phase===2&&c.seal)label('✦ 1',W/2+57,49,'#ffe175',14)
+}
+function prepBaseline(){
+ const limit=me[25]?$('cards').getBoundingClientRect().top:H;
+ return Math.min(H*.44,limit-(me[46]?94:54))
 }

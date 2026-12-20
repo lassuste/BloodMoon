@@ -190,7 +190,7 @@ function resultPlayer(panel,s,p,position){
  if(p[46])classicTags(p,tag);
  p[29].forEach(i=>tag(evolutions[i][0],'gold'));
  if(p[41])tag(p[41]===1?'Берсерк':'Стеклянная пушка','curse');
- for(let i=0;i<3;i++)if(p[27]&(1<<i))tag(upgradeText(i,hero),'magic');
+ for(let i=0;i<3;i++)if(p[27]&(1<<i))tag(upgradeText(i,hero,p),'magic');
  p[14].forEach((rank,i)=>{if(rank)tag(perks[i][0]+' '+rank)});
  p[32].forEach(i=>tag(curses[i][0],'curse'));
  if(!tags.childElementCount)tag('Без усилений')

@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 
-enum EffectKind { Rain, FireRing, Flames, Ram, Poison, IceRing, IceTrail, Shock, Pulse, Storm, Phantom, Revenge }
+enum EffectKind { Rain, FireRing, Flames, Ram, Poison, IceRing, IceTrail, Shock, Pulse, Storm, Phantom, Revenge, FireLine, StormMark }
 
 class Effect : Body {
     public EffectKind kind;
@@ -49,22 +49,46 @@ partial class Game {
         if(f.cooldown>0)return;
         switch(f.hero){
             case 0:
+                if(f.path==2){
+                    Line(f,EffectKind.Rain,Balance.InterceptLength,Balance.InterceptWidth,
+                        Balance.RainTime+f.ExtraTime+Balance.Warning,Balance.RainDamage*f.CastPower).next=Balance.Warning;
+                    break;
+                }
                 Body mark=Nearest(f,phase==4?1180:490);
                 if(mark==null)return;
                 Area(f,EffectKind.Rain,mark,Balance.RainRadius,Balance.RainTime+f.ExtraTime+Balance.Warning,
                      Balance.RainDamage*f.CastPower).next=Balance.Warning;
                 break;
             case 1:
+                if(f.path==2){
+                    Line(f,EffectKind.FireLine,Balance.FireLength*(f.longCast?1+Balance.ExtraRadius:1),
+                        Balance.FireWidth,Balance.FireLineTime,Balance.FireDamage*f.CastPower);
+                    break;
+                }
                 Area(f,EffectKind.FireRing,f,Balance.FireRadius*(f.longCast?1+Balance.ExtraRadius:1),
                      Balance.FireTime,Balance.FireDamage*f.CastPower);
                 break;
             case 2: f.active=Balance.BastionTime+f.ExtraTime;break;
-            case 3: f.active=Balance.StealthTime+f.ExtraTime;break;
+            case 3:
+                if(f.path==2)Area(f,EffectKind.Poison,f,Balance.VeilRange,Balance.VeilTime+f.ExtraTime,f.CastPower);
+                else f.active=Balance.StealthTime+f.ExtraTime;
+                break;
             case 4:
                 if(f.path==2)Line(f,EffectKind.IceRing,Balance.IceLength*f.CastPower,Balance.IceWidth,.45,0);
                 else Area(f,EffectKind.IceRing,f,Balance.IceRadius*f.CastPower,.45);
                 break;
             case 5:
+                if(f.path==2){
+                    Body at=Nearest(f,phase==4?Balance.ArenaRange:Balance.HuntRange);
+                    if(at==null){
+                        double a=Math.Atan2(f.lastY,f.lastX);
+                        at=new Body{x=f.x+Math.Cos(a)*Balance.MarkAhead,y=f.y+Math.Sin(a)*Balance.MarkAhead};
+                        Dry(at,1);
+                    }
+                    Area(f,EffectKind.StormMark,at,Balance.StormMark,Balance.StormTime+f.ExtraTime,
+                        Balance.StormDamage*f.CastPower);
+                    break;
+                }
                 Area(f,EffectKind.Storm,f,Balance.StormRange,Balance.StormTime+f.ExtraTime,
                      Balance.StormDamage*f.CastPower);
                 break;
@@ -185,9 +209,10 @@ partial class Game {
         var f=e.owner;
         switch(e.kind){
             case EffectKind.Rain: Hit(f,t,e.power,false,"Дождь стрел");break;
+            case EffectKind.FireLine:
             case EffectKind.FireRing:
             case EffectKind.Flames:
-                Hit(f,t,e.power,false,e.kind==EffectKind.FireRing?"Огненная нова":"Пылающий след");
+                Hit(f,t,e.power,false,e.kind==EffectKind.FireLine?"Огненный рубеж":e.kind==EffectKind.FireRing?"Огненная нова":"Пылающий след");
                 if(t.hp>0)Burn(f,t);
                 break;
             case EffectKind.Ram:
@@ -221,7 +246,16 @@ partial class Game {
                 PhantomShot(e);
                 continue;
             }
-            if(first&&(e.kind==EffectKind.Storm||e.kind==EffectKind.IceRing||e.kind==EffectKind.FireRing))AreaReaction(e);
+            if(first&&(e.kind==EffectKind.FireLine||e.kind==EffectKind.StormMark||e.kind==EffectKind.Storm||e.kind==EffectKind.IceRing||e.kind==EffectKind.FireRing))AreaReaction(e);
+            if(e.kind==EffectKind.StormMark){
+                if(e.next<e.duration&&e.age+1e-8>=e.next){
+                    e.next+=Balance.EffectTick;
+                    var victim=Targets.Where(t=>!Ally(f,t)&&Visible(t)&&e.Contains(t)&&Sight(e,t))
+                        .OrderBy(t=>e.Dist(t)).FirstOrDefault();
+                    if(victim!=null){Hit(f,victim,e.power,false,"Грозовая метка");Arc(e,victim);}
+                }
+                continue;
+            }
             if(e.kind==EffectKind.Storm){
                 e.x=e.endX=f.x;e.y=e.endY=f.y;
                 if(e.next<e.duration&&e.age+1e-8>=e.next){
@@ -235,7 +269,7 @@ partial class Game {
                 if(e.age<Balance.DashTime+dt){e.endX=f.x;e.endY=f.y;AreaReaction(e);}
             }
             bool ring=e.kind==EffectKind.FireRing;
-            bool once=ring||e.kind==EffectKind.Ram;
+            bool once=ring||e.kind==EffectKind.FireLine||e.kind==EffectKind.Ram;
             if(e.kind==EffectKind.IceRing&&!first)continue;
             if(!once){
                 if(e.kind==EffectKind.Flames||e.kind==EffectKind.IceTrail){

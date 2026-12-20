@@ -1240,7 +1240,36 @@ partial class Game {
         Tick(51);Close(b.Speed,speed,"speed reset");
         Reset();Check(a.relic==0&&b.trial==Trial.None&&!a.relicUsed,"reset trials");
     }
+    void ClassCombination(int hero,int profile){
+        var f=Add(hero);var other=Add(0);
+        phase=2;time=30;f.level=8;f.weapon=profile;f.strongCast=f.longCast=f.quickCast=true;
+        f.rank[6]=f.rank[13]=3;f.evolutions.Add(Balance.IceSpear);
+        f.rank[Balance.Phantom]=1;f.rank[19]=3;f.evolutions.Add(Balance.Army);
+        BotChoice(f,"path",2);
+        var m=NewMob(2,100,0);mobs.Add(m);m.hp=m.max=5000;
+        Cast(f);Close(f.cooldown,Balance.Cooldown[hero]*.9,"cast ranks");
+        Check(!f.Hidden&&f.path==2,"alternate path");
+        if(hero==5)f.x=-350;
+        for(int i=0;i<17;i++)UpdateEffects(.025);
+        switch(hero){
+            case 0:Check(m.hp<5000&&effects.Single().endX>500,"intercept");break;
+            case 1:Check(m.burn>0&&effects.Single().endX>390,"fire front");break;
+            case 2:Check(f.Protected,"bastion preserved");break;
+            case 3:Check(m.venom>0&&m.poisonScale>1,"venom curtain");break;
+            case 4:Check(m.frozen>0,"ice line");break;
+            case 5:Check(m.hp<5000&&effects.Single().x==100,"storm stays");break;
+        }
+        f.x=0;Attack(f,.025);for(int i=0;i<12;i++)Shots(.025,false);
+        Check(m.hp<5000&&other.hp==other.max,"weapon and path, friendly hunt");
+        f.dx=1;Dash(f);Check(effects.Count(e=>e.kind==EffectKind.Phantom)==2,"army");
+        BeginArena();phase=4;f.x=f.y=other.y=0;other.x=80;other.guard=0;Cast(f);
+        for(int i=0;i<20;i++)UpdateEffects(.025);
+        if(hero==4)Check(other.frost>0&&other.frozen==0,"arena cold limit");
+        if(hero==3)Check(other.venom>0,"arena veil");
+        if(hero!=2&&hero!=3&&hero!=4)Check(other.hp<other.max&&other.hp>other.max*.7,"arena scaling");
+    }
     public static void Main(){
+        for(int h=0;h<6;h++)for(int w=1;w<=2;w++)new Game().ClassCombination(h,w);
         new Game().TrialChecks();
         new Game().RefugeChecks();
         new Game().FirstPaths();
