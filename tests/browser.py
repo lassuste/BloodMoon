@@ -71,6 +71,7 @@ def check_match(browser):
     assert crypt.is_disabled() and not crypt.is_checked()
     desktop.click('#moreRules summary')
     desktop.click('#quick')
+    desktop.wait_for_function('state.phase===2')
     phone.wait_for_function('state.phase===2')
     assert phone.evaluate('state.classic.crypt===0 && state.classic.seals.length===2')
     assert phone.evaluate('state.classic.site') == desktop.evaluate('state.classic.site')

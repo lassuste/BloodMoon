@@ -2,6 +2,7 @@
 param(
     [Parameter(ParameterSetName='Tests')][switch]$Test,
     [Parameter(ParameterSetName='Classic')][switch]$Classic,
+    [Parameter(ParameterSetName='Dominion')][switch]$Dominion,
     [Parameter(ParameterSetName='Simulation')][switch]$Balance,
     [Parameter(ParameterSetName='Simulation')][int]$SeedOffset=0,
     [Parameter(ParameterSetName='Game')][switch]$Package
@@ -12,6 +13,8 @@ $cs="$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 $target=@('/target:winexe','/out:BloodMoon-II.exe')
 if ($Test) {
     $target=@('/target:exe','/out:CombatTests.exe','/main:Game','tests/Combat.cs')
+} elseif ($Dominion) {
+    $target=@('/target:exe','/out:DominionRuns.exe','/main:Dominion','tests/DominionRuns.cs')
 } elseif ($Classic) {
     $target=@('/target:exe','/out:ClassicRuns.exe','/main:Game','tests/ClassicRuns.cs')
 } elseif ($Balance) {
@@ -22,6 +25,9 @@ if($LASTEXITCODE){throw 'Compilation failed'}
 if ($Test) {
     & .\CombatTests.exe
     if ($LASTEXITCODE) {throw 'Combat tests failed'}
+} elseif ($Dominion) {
+    & .\DominionRuns.exe
+    if ($LASTEXITCODE) {throw 'Dominion runs failed'}
 } elseif ($Classic) {
     & .\ClassicRuns.exe
     if ($LASTEXITCODE) {throw 'Classic runs failed'}
@@ -32,7 +38,7 @@ if ($Test) {
     $version=(Get-Item .\BloodMoon-II.exe).VersionInfo.ProductVersion
     $dest=New-Item -ItemType Directory -Force -Path .\release
     $archive=Join-Path $dest.FullName "BloodMoon-II-$version.zip"
-    Compress-Archive -LiteralPath 'BloodMoon-II.exe','README.txt' -DestinationPath $archive -Force
+    Compress-Archive -LiteralPath 'BloodMoon-II.exe','README.txt','tests\DOMINION.md' -DestinationPath $archive -Force
     Get-FileHash -LiteralPath 'BloodMoon-II.exe',$archive -Algorithm SHA256 |
         ForEach-Object { $_.Hash.ToLowerInvariant()+'  '+(Split-Path $_.Path -Leaf) } |
         Set-Content -Encoding ASCII -Path "$archive.sha256"
