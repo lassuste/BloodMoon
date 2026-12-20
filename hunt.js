@@ -107,6 +107,7 @@ function huntBanner(s){
  if(s.settings.mode===3&&!boss&&!kind)title='Вестник в центре · '+s.bossIn+' с';
  else if(dead&&s.settings.mode!==3)title='Вестник повержен'+(me[43]?'  ·  +'+me[43]+' опыта':'');
  else if(m)title=focus===me[0]?'Вестник атакует вас':narrow?'Вестник Луны':'Вестник Кровавой Луны';
+ else if(kind===4&&wait)title='Сундук · добыча для всех · '+wait+' с';
  else if(kind===4&&!wait&&s.tiles[cell]!=='K')title='Сундук открыт';
  else if(kind===1&&!wait&&!s.m.some(m=>m[8]&1))title='Золотой монстр убит';
  else if(kind)title=(kind===5&&eligible?'Луна и Вестник':cueTitles[kind])+(wait?' · '+wait+' с':'');

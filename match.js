@@ -53,6 +53,8 @@ function matchLobby(s,host){
  $('note').textContent=problem||(!host?'Правила выбирает ведущий':n===1?'Можно сыграть с ботом или пригласить друзей':'');
  $('note').hidden=!$('note').textContent;
  $('note').classList.toggle('warn',!!problem);
+ $('quick').hidden=!host;
+ $('lobbyLink').textContent=host?s.url:'';
  $('start').disabled=!host||!!problem;
  $('start').innerHTML=icon('swords')+(host?(n===1?'Играть с ботом':'Начать бой'):'Ждём старта…')
 }
@@ -186,7 +188,13 @@ function results(s,host){
  resultPart(panel,'p','expandHint','Нажмите на героя, чтобы увидеть статистику и навыки');
  for(const [rank,id] of s.places.entries())resultPlayer(panel,s,s.p.find(p=>p[0]===id),rank);
  for(const p of s.p)if(!s.places.includes(p[0]))resultPlayer(panel,s,p,-1);
- const back=resultPart(panel,'button','action',host?'Вернуться в лобби':'Выйти из матча');
+ if(s.defeat)resultPart(panel,'p','',s.defeat+' · На старте арены '+s.arenaHP+' HP');
+ if(s.autoPicks)resultPart(panel,'p','','Автовыбор улучшений · '+s.autoPicks);
+ if(host){
+  const again=resultPart(panel,'button','action','Реванш');
+  again.onclick=()=>send('rematch',{round:s.round})
+ }
+ const back=resultPart(panel,'button','secondary',host?'Настройки матча':'Выйти из матча');
  back.onclick=()=>send(host?'back':'leave');
  if(opened){
   const entry=panel.querySelector('[data-player="'+opened+'"]');if(entry)entry.open=true

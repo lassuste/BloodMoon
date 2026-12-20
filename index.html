@@ -366,6 +366,32 @@ body.play{touch-action:none}
  #sabotage{top:62px;right:9px;padding:6px}
 }
 #watch{position:absolute;bottom:32px;left:50%;transform:translateX(-50%);white-space:nowrap}
+#quick,#practice,#result .secondary{display:block;width:100%;margin-top:9px;min-height:44px}
+#quick{color:#ffe29e;border-color:#b7884c;background:#382332}
+#mapClose,#lesson{position:absolute;z-index:4;left:50%;transform:translateX(-50%);background:#201320f5;color:#ffdd99;border:1px solid #aa7456;border-radius:6px}
+#mapClose{bottom:5px;min-height:44px;width:max-content;max-width:95vw}
+#lesson{top:26%;padding:5px 10px;display:flex;align-items:center;font-size:13px;width:max-content;max-width:88vw;gap:12px}
+#lesson button{min-height:44px;color:#90ffff}
+#match.expanded :is(#lesson,#interact,#sabotage){display:none}
+#pending{white-space:normal;line-height:1.25}
+#interact,#reroll,.pick,#sabotage,#replace button{min-height:44px;min-width:44px}
+#lobbyLink{font:13px monospace;color:#ffd9a8;user-select:all;overflow-wrap:anywhere}
+@media (orientation:portrait) and (max-width:500px){
+ #matchActions{flex-direction:column;right:10px;bottom:12px;gap:7px}
+ #ability{margin:0}
+ #inventory{left:54%;bottom:12px}
+ #cards{bottom:163px}
+ #interact{left:8px;bottom:109px}
+ #replace{top:74px}
+}
+@media (orientation:landscape) and (max-height:510px){
+ #cards{left:49%;bottom:5px;width:calc(100vw - 304px)}
+ #choices{max-height:42dvh;overflow-y:auto;touch-action:pan-y}
+ #matchActions{right:10px}
+ #inventory{right:82px}
+ #interact{bottom:4px}
+ #lesson{top:21%}
+}
 </style></head>
 <body>
 <canvas class="full" id="scene"></canvas><canvas class="full" id="sparks"></canvas>
@@ -378,8 +404,11 @@ body.play{touch-action:none}
 <div class="heroes"></div>
 <div id="desc"></div><div id="kit"></div>
 <button class="action" id="join" disabled>Войти в лобби</button>
+<button class="secondary" id="practice" disabled>Попробовать героя · с ботом</button>
 </div>
 <div id="lobby" hidden><h2>Лобби <small id="count"></small></h2>
+<div id="lobbyLink"></div>
+<button class="secondary" id="quick" hidden>Быстрая партия · Классика · 3 + 1 мин</button>
 <div id="roster"></div><p id="note"></p>
 <div class="timing" id="coreRules">
 <label class="rule">Режим<select id="mode" data-rule="mode"></select></label>
@@ -404,6 +433,8 @@ body.play{touch-action:none}
 <button class="invite" id="invite">Пригласить друзей</button>
 </main></section>
 <div id="match" class="full" hidden><canvas id="arena"></canvas>
+<button id="mapClose" hidden>Закрыть карту · бой продолжается</button>
+<div id="lesson" hidden><span id="tip"></span><button id="skip">Пропустить</button></div>
 <button id="watch" class="secondary" hidden>Следующий герой ›</button>
 <button id="sabotage" title="Вызвать метеор над ближайшим видимым героем" hidden></button>
 <button id="interact" hidden></button>

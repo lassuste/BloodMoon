@@ -151,8 +151,8 @@ const actions={
 };
 const defaults=Object.fromEntries(Object.entries(actions).map(([id,row])=>[id,row.slice(1)]));
 const pickIds=['first','second','third'];
-const keyNames={Space:'Пробел',ArrowUp:'↑',ArrowLeft:'←',ArrowDown:'↓',ArrowRight:'→',ShiftLeft:'L Shift',ShiftRight:'R Shift',Minus:'−',Equal:'=',Comma:',',Period:'.',Slash:'/'};
-const validKey=code=>typeof code==='string'&&/^(Key[A-Z]|Digit[0-9]|Numpad[0-9]|Arrow(Left|Right|Down|Up)|Space|Shift(Left|Right)|Minus|Equal|Comma|Period|Slash|BracketLeft|BracketRight)$/.test(code);
+const keyNames={Mouse4:'М4',Mouse5:'М5',Space:'Пробел',ArrowUp:'↑',ArrowLeft:'←',ArrowDown:'↓',ArrowRight:'→',ShiftLeft:'L Shift',ShiftRight:'R Shift',Minus:'−',Equal:'=',Comma:',',Period:'.',Slash:'/'};
+const validKey=code=>typeof code==='string'&&/^(Mouse[45]|Key[A-Z]|Digit[0-9]|Numpad[0-9]|Arrow(Left|Right|Down|Up)|Space|Shift(Left|Right)|Minus|Equal|Comma|Period|Slash|BracketLeft|BracketRight)$/.test(code);
 const keyName=code=>keyNames[code]||code.replace(/^(Key|Digit)/,'').replace('Numpad','Num ').replace('BracketLeft','[').replace('BracketRight',']');
 function storedBindings(){
  try{
@@ -316,11 +316,11 @@ function drawBindings(message){
    b.textContent=selected?'…':keyName(code);
    b.className='secondary'+(selected?' listen':'');
    if(keys.length===1)b.style.gridColumn='span 2';
-   b.onclick=()=>{listening={id,index:i};drawBindings('Нажмите новую клавишу. Esc отменяет выбор.')};
+   b.onclick=()=>{listening={id,index:i};drawBindings('Нажмите клавишу или боковую кнопку мыши. Esc — отмена.')};
    $('bindings').append(b)
   })
  }
- $('keyHint').textContent=message||'Выберите кнопку и нажмите новую клавишу.'
+ $('keyHint').textContent=message||'Выберите действие и нажмите клавишу или боковую кнопку мыши М4 / М5.'
 }
 function bind(code){
  if(!validKey(code)){ $('keyHint').textContent='Выберите букву, цифру, стрелку, Shift или пробел.';return }
@@ -376,18 +376,48 @@ $('veil').onclick=e=>{if(e.target==$('veil'))$('close').click()};
 $('copy').onclick=async()=>{let input=$('url');input.select();input.setSelectionRange(0,100);
  try{if(navigator.clipboard)await navigator.clipboard.writeText(input.value);else if(!document.execCommand('copy'))throw Error();toast('Ссылка скопирована')}catch{toast('Выделите ссылку и выберите «Копировать»')}};
 function send(op,body={}){if(ws?.readyState===1)ws.send(JSON.stringify({op,...body}))}
+$('quick').onclick=()=>send('quick');
+$('practice').onclick=()=>send('practice',{hero,name:$('nick').value.trim()||randomName()});
+$('mapClose').onclick=()=>{bigMap=false};
+let skipped=false,lessonStep=0;
+$('skip').onclick=()=>{skipped=true;$('lesson').hidden=true};
+function tutorial(s){
+ const visible=s.practice&&!skipped&&s.phase===2&&me[5]>0;
+ $('lesson').hidden=!visible;
+ if(!visible)return;
+ if(Math.hypot(me[3],me[4])>200)lessonStep=Math.max(1,lessonStep);
+ if(me[11]>0||me[20]>0)lessonStep=2;
+ if(me[15].length)lessonStep=3;
+ if(me[16]>0){skipped=true;$('lesson').hidden=true;return}
+ const tips=[mobile?'Тяните слева, чтобы идти':walkKeys()+' · Двигайтесь к монстрам',
+  mobile?'Справа — рывок и способность':keyFor('dash')+' · Рывок   '+keyFor('ability')+' · Способность',
+  'Подберите кристалл опыта',mobile?'Коснитесь карточки':pickIds.map(keyFor).join(' / ')+' · Выберите улучшение'];
+ $('tip').textContent=tips[lessonStep]
+}
 $('join').onclick=()=>{let name=$('nick').value.trim()||randomName();localStorage.nick=name;send('join',{hero,name});$('nick').blur()};
 $('nick').onkeydown=e=>{if(e.key=='Enter')$('join').click()};
 $('leave').onclick=()=>send('leave');$('start').onclick=()=>send('start');
 $('reroll').innerHTML=icon('dice')+'Сменить · 1';
 $('tieRule').onchange=e=>send('rule',{rule:+e.target.value});
 $('huntTime').onchange=e=>send('time',{time:+e.target.value});$('duelTime').onchange=e=>send('arena',{time:+e.target.value});
+const sessionKey='bloodmoon.seat';
+let resuming=false;
 function connect(){
  ws=new WebSocket('ws://'+location.host+'/play');
- ws.onopen=()=>{connected=true;$('network').textContent='Локальная сеть';$('status').classList.remove('off')};
- ws.onclose=()=>{connected=false;$('network').textContent='Переподключение…';$('status').classList.add('off');$('join').disabled=true;lastUI='';setTimeout(connect,1100)};
+ ws.onopen=()=>{
+ const ticket=sessionStorage.getItem(sessionKey);
+ resuming=!!ticket;
+ if(ticket)send('resume',{name:ticket});
+ connected=true;$('network').textContent='Локальная сеть';$('status').classList.remove('off')};
+ ws.onclose=()=>{connected=false;resetKeys();$('practice').disabled=true;$('network').textContent='Переподключение…';$('status').classList.add('off');$('join').disabled=true;lastUI='';setTimeout(connect,1100)};
  ws.onmessage=e=>{
- let s=JSON.parse(e.data);readTerrain(s,state);arrived=performance.now();
+ let s=JSON.parse(e.data);
+ if(resuming&&!s.me&&!s.msg)return;
+ resuming=false;
+ if(s.session)sessionStorage.setItem(sessionKey,s.session);
+ else sessionStorage.removeItem(sessionKey);
+ if(s.round!==state?.round){skipped=false;lessonStep=0}
+ readTerrain(s,state);arrived=performance.now();
  prev=state&&s.phase==state.phase&&s.round==state.round?state:null;state=s;
  me=s.p.find(f=>f[0]==s.me);
  if(me&&s.pos)[me[3],me[4]]=s.pos;
@@ -404,14 +434,16 @@ function connect(){
  resetKeys();watchId=0;bigMap=false;lastPhase=s.phase;particles=[];flashes=[];floats=[];if((s.phase==1||s.phase==3)&&me){$('veil').hidden=true;listening=null;tone(170,680,.7,'triangle',.13)}
  if(s.phase==5&&me){$('close').click();tone(victory(s)?395:210,victory(s)?960:63,1,'triangle',.16)}
  }
+ if(s.phase===4&&s.autoPicks&&prev?.phase!==4)toast('Автовыбор улучшений · '+s.autoPicks);
  if(prev&&s.phase>0)events(s,prev);
  let id=[s.me,s.phase,s.host,s.duration,s.arenaTime,s.relativeHP,s.win,JSON.stringify(s.settings),s.p.map(p=>[p[0],p[13]]).join('.')].join('|');
  if(lastUI!=id){lastUI=id;interfaceUpdate(s)}
  let list=me&&me[5]>0&&(s.phase==2||s.phase==3)?me[15]:[],key=list.length?me[24]:'';
  if(list.length){
-  const count='Ур. '+(me[16]+2)+' · Осталось '+me[25];
+  const count=s.phase===3?'Автовыбор через '+Math.ceil(s.t/1000)+' с · Осталось '+me[25]:'Ур. '+(me[16]+2)+' · Осталось '+me[25];
   if($('pending').textContent!==count)$('pending').textContent=count
  }
+ if(me)tutorial(s);
  inventory(s);
  if(lastCards!=key){lastCards=key;showPicks(list)}
  };
@@ -424,6 +456,7 @@ function row(f,text){
 function interfaceUpdate(s){
  const play=s.phase>0&&!!me,host=s.me==s.host&&!!me;
  document.body.classList.toggle('play',play);$('match').hidden=!play;$('setup').hidden=!!me;$('lobby').hidden=!me;
+ $('practice').disabled=!connected||!!s.phase||s.p.length>0;
  $('join').disabled=!connected||s.phase!=0||s.p.length>=8;
  $('join').innerHTML=icon('swords')+(s.phase?'Идёт бой · ждите лобби':s.p.length>=8?'Лобби заполнено':'Войти в лобби');
  $('tieHelp').textContent=s.relativeHP
@@ -467,6 +500,11 @@ function showPicks(list){
   if(k===14&&me[14][k])detail='Урон ядом выше каждые 0,5 с';
   if(k===19)detail=me[2]===4?'+0,35 с ледяного следа':'+45% к урону рывка';
   if(k===9&&me[14][k])detail='+10 к урону импульса на охоте';
+  if(pair&&!evolved){
+   const needed=pair.reduce((sum,id)=>sum+Math.max(0,3-me[14][id]-(id===k?1:0)),0);
+   const recipe=evolutions[state.recipes.indexOf(pair)][0];
+   detail+=needed?' · До «'+recipe+'» ещё '+needed:' · Откроет «'+recipe+'»'
+  }
   button.className=evolved?'pick evolution':special?'pick special':'pick';
   button.innerHTML='<small>'+keyFor(pickIds[i])+'</small>'+icon(graphic)+
    '<b>'+name+' <em>'+rank+'</em></b><span>'+detail+'</span>'+(pair?recipeProgress(pair):'');
@@ -487,7 +525,8 @@ function move(dash=false){
  if(dash||id!=oldMove||performance.now()-lastMove>250){send(dash?'dash':'move',v);oldMove=id;lastMove=performance.now()}
 }
 setInterval(move,40);setInterval(()=>send('ping'),12000);
-addEventListener('keydown',e=>{
+function pressAction(e){
+
  if(e.ctrlKey||e.altKey||e.metaKey)return;
  if(!$('veil').hidden){
   if(e.code==='Escape'){
@@ -509,14 +548,39 @@ addEventListener('keydown',e=>{
  else if(itemIds.includes(id))useSlot(itemIds.indexOf(id));
  else if(pickIds.includes(id))pick(pickIds.indexOf(id));
  else move(id==='dash')
-});
-addEventListener('keyup',e=>{if(keys[e.code]){delete keys[e.code];move()}});
+}
+addEventListener('keydown',pressAction);
+function releaseAction(code){
+ if(keys[code]){delete keys[code];move()}
+}
+addEventListener('keyup',e=>releaseAction(e.code));
+// Back/forward are mouse buttons 3/4 in DOM. Keep navigation outside play.
+const mouseHeld=new Set();
+function sideButton(e){
+ if(e.button!==3&&e.button!==4)return;
+ const code='Mouse'+(e.button+1);
+ const assigned=Object.values(bindings).some(group=>group.includes(code));
+ const playing=me&&state.phase>0&&state.phase<5;
+ if(!listening&&!mouseHeld.has(code)&&!(playing&&assigned))return;
+ e.preventDefault();
+ e.stopPropagation();
+ if(e.type==='mousedown'){
+  if(mouseHeld.has(code))return;
+  mouseHeld.add(code);
+  pressAction({code,target:e.target,preventDefault:()=>e.preventDefault()})
+ }else if(e.type==='mouseup'){
+  mouseHeld.delete(code);
+  releaseAction(code)
+ }
+}
+for(const type of ['mousedown','mouseup','auxclick'])addEventListener(type,sideButton,true);
+addEventListener('blur',()=>mouseHeld.clear());
 addEventListener('blur',resetKeys);
 $('interact').onclick=interact;
-$('dash').onpointerdown=e=>{e.preventDefault();move(true)};
-$('ability').onpointerdown=e=>{e.preventDefault();send('ability')};
+$('dash').onpointerdown=e=>{if(e.button===0){e.preventDefault();move(true)}};
+$('ability').onpointerdown=e=>{if(e.button===0){e.preventDefault();send('ability')}};
 let arena=$('arena'),g=arena.getContext('2d');
-arena.onpointerdown=e=>{if(bigMap||(e.clientX>=mini.x-5&&e.clientY>=mini.y-5&&e.clientY<=mini.y+mini.size+5)){bigMap=!bigMap;return}if(!me?.[5]||joy||e.clientX>W*.75)return;arena.setPointerCapture(e.pointerId);joy={id:e.pointerId,x:e.clientX,y:e.clientY,dx:0,dy:0}};
+arena.onpointerdown=e=>{if(e.button!==0)return;if(bigMap||(e.clientX>=mini.x-5&&e.clientY>=mini.y-5&&e.clientY<=mini.y+mini.size+5)){bigMap=!bigMap;return}if(!me?.[5]||joy||e.clientX>W*.75)return;arena.setPointerCapture(e.pointerId);joy={id:e.pointerId,x:e.clientX,y:e.clientY,dx:0,dy:0}};
 arena.onpointermove=e=>{if(joy?.id!=e.pointerId)return;let x=e.clientX-joy.x,y=e.clientY-joy.y,k=Math.max(1,Math.hypot(x,y)/40);joy.dx=x/k;joy.dy=y/k};
 arena.onpointerup=arena.onpointercancel=arena.onlostpointercapture=e=>{if(joy?.id==e.pointerId){joy=null;move()}};
 function resize(){
@@ -755,6 +819,7 @@ function world(s,dt,now){
  for(let m of s.m){
  let x=mix(m,1),y=mix(m,2);if(Math.abs(x-cx)*scale>W/2+85||Math.abs(y-cy)*scale>H/2+115)continue;
  let kind=m[3],sz=[2.5,2.5,3.5,2.6,2.7,3,2.7,2,4,2.6,2.25,3.8][kind];
+ if(m[0]===s.target)disk(x,y,27,'#fff093',2);
  huntMonster(m,x,y,t);
  if(m[6]&16){g.save();g.translate(x,y);g.rotate(m[7]/100);rect(0,-5,164,10,'#ff314853');rect(0,-1,164,2,'#ff785f');g.restore()}
  statusMarks(m[6],x,y-5,t);
@@ -770,6 +835,7 @@ function world(s,dt,now){
  }
  for(let f of s.p){
  if(f[5]<=0||f[3]===null)continue;
+ if(f[0]===s.target)disk(mix(f,3),mix(f,4),27,'#fff093',2);
  let x=mix(f,3),y=mix(f,4),mine=f==me,k=mine?'#6ef5c2':duel&&!friendly(f)?'#ff5362':'#84c4ff',a=old.get(f[0]);
  if(s.herald[1]===f[0])disk(x,y,33,'#ff395fcc',3);
  if(mine||f[12]==2)shine(x,y,48,k+'35');
@@ -975,11 +1041,13 @@ function hud(s,now){
   disk(x,y,49,'#130d1c66');disk(x,y,49,'#f9d1ab66',2);disk(x+(joy?.dx||0),y+(joy?.dy||0),19,'#ffdfb47d')
  }
  if(s.phase===5)bigMap=false;
+ $('mapClose').hidden=!bigMap;
  $('match').classList.toggle('expanded',bigMap);
  drawMap(s,duel,now);
  if(bigMap)return;
  if(s.phase===4&&me[5]===0){
  const target=watched(s);
+ if(s.defeat)label(s.defeat+' · Старт '+s.arenaHP+' HP',W/2,compact?125:144,'#ffb398',compact?12:15);
  label(target===me?'Вы выбыли':'Наблюдаем · '+target[1],W/2,compact?104:121,'#ffe0a2',compact?13:16);
  return
  }
