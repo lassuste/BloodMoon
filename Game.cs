@@ -54,8 +54,11 @@ partial class Fighter:Body{
     public int PoisonRank{get{return rank[14]+(hero==3?1:0);}}
     public double CastPower{get{return strongCast?1+Balance.CastPower:1;}}
     public double ExtraTime{get{return longCast?Balance.ExtraTime:0;}}
-    public double CastCooldown{get{return Balance.Cooldown[hero]*(quickCast?1-Balance.CastReduction:1)*(1-Balance.FocusRank*rank[Balance.Focus])
-        *(marks.Contains(Mark.Exhausted)?1+Balance.Exhaustion:1);}}
+    public double CastCooldown{get{return CastDelay(rank[Balance.Focus]);}}
+    double CastDelay(int focus){
+        return Balance.Cooldown[hero]*(quickCast?1-Balance.CastReduction:1)*(1-Balance.FocusRank*focus)
+            *(marks.Contains(Mark.Exhausted)?1+Balance.Exhaustion:1);
+    }
     public double cooldown,active,running;
     public int directHits;
     public bool Protected{get{return hero==2&&active>0;}}
@@ -82,7 +85,51 @@ partial class Fighter:Body{
     public double Speed{get{return (Balance.Speed[hero]+rank[1]*Balance.SpeedRank)
         *(marks.Contains(Mark.Slow)?1-Balance.SlowMark:1)*(haste>0?1+Balance.HasteBonus:1);}}
     public double Delay{get{return Balance.Interval[hero]/(1+Balance.RateRank*rank[2])/(pact==Pact.Glass?1+Balance.PactRate:1)/(Running?1+Balance.RunRate:1);}}
-    public double Cool{get{return Math.Max(Balance.DashMinimum,Balance.DashCooldown-Balance.DashRank*rank[7]);}}
+    public double Cool{get{return DashDelay(rank[7]);}}
+    double DashDelay(int r){return Math.Max(Balance.DashMinimum,Balance.DashCooldown-Balance.DashRank*r);}
+    public double BaseHit(int r){return Balance.Damage[hero]*(1+Balance.DamageRank*r);}
+    public double SkillValue(int k,int r,bool arena){
+        switch(k){
+            case 0:return BaseHit(r);
+            case 1:return Balance.Speed[hero]+Balance.SpeedRank*r;
+            case 2:return Balance.Interval[hero]/(1+Balance.RateRank*r);
+            case 3:return 1+r;
+            case 4:return MaxHealth(r);
+            case 5:return r;
+            case 6:return 1+r+(hero==1?1:0);
+            case 7:return DashDelay(r);
+            case 8:return 100*(Balance.CritChance+Balance.CritRank*r);
+            case 9:return r==0?0:(Balance.FlashBase+Balance.FlashRank*r)*(arena?Balance.ArenaFlash:1);
+            case 10:return 100*Balance.ArmorRank*r;
+            case 11:return 168+Balance.MagnetRank*r;
+            case 12:return Balance.ShotSpeed[hero]*(1+Balance.BallisticsRank*r)*(arena?Balance.ArenaVelocity[hero]:1);
+            case 13:return (Balance.FreezeRank*r+(hero==4?.86:0))*(arena?Balance.ArenaFrostTime:1);
+            case 14:return (r+(hero==3?1:0))*(arena?Balance.ArenaPoisonRank:Balance.PoisonRank);
+            case 15:return r+(hero==5?1:0);
+            case 16:return r==0?0:4+2*r;
+            case 17:return r==0?0:130+50*r;
+            case 18:return 100*Balance.RageRank*r;
+            case 19:return hero==4?Balance.TrailTime+Balance.IceTrailRank*r:100*Balance.AssaultRank*r;
+            case Balance.Flame:return (Balance.FlameDamage*r+(hero==1?Balance.BurnDamage:0))*(arena?Balance.ArenaAttack:1);
+            case Balance.Barrier:return Balance.BarrierRank*r;
+            case Balance.Thorns:return 100*Balance.ReflectRank*r;
+            case Balance.Bounce:return r;
+            case Balance.Focus:return CastDelay(r);
+            case Balance.Phantom:return Balance.PhantomDamage*r*(arena?Balance.ArenaAttack:1);
+            default:throw new ArgumentOutOfRangeException("k");
+        }
+    }
+    public string Forecast(bool arena){
+        // Fixed-point hundredths keep the snapshot independent of host locale.
+        var values=new List<string>();
+        foreach(int k in cards){
+            if(k>=rank.Length)continue;
+            int recipe=Array.FindIndex(Balance.Recipes,pair=>pair.Contains(k));
+            values.Add("["+k+","+Math.Round(100*SkillValue(k,rank[k],arena))+","+
+                Math.Round(100*SkillValue(k,rank[k]+1,arena))+","+recipe+"]");
+        }
+        return "["+string.Join(",",values)+"]";
+    }
     public void Reset(){
         lesson=0;walked=0;autoPicks=0;defeat="";firstAbility=firstDash=-1;
         ResetHunt();ResetInventory(false);
@@ -647,7 +694,7 @@ partial class Game{
             double a=aim+(i==0?0:((i+1)/2)*.185*(i%2==1?-1:1));
             bool crit=rng.NextDouble()<Balance.CritChance+Balance.CritRank*f.rank[8];
             double rage=f.hp<=f.max*Balance.RageThreshold?1+Balance.RageRank*f.rank[18]:1;
-            double power=Balance.Damage[f.hero]*(1+Balance.DamageRank*f.rank[0])*(crit?Balance.CritDamage:1)*(duel?Balance.ArenaAttack*Balance.ArenaPower[f.hero]:1)*(i==0?1:Balance.VolleyScale)*rage;
+            double power=f.BaseHit(f.rank[0])*(crit?Balance.CritDamage:1)*(duel?Balance.ArenaAttack*Balance.ArenaPower[f.hero]:1)*(i==0?1:Balance.VolleyScale)*rage;
             shots.Add(new Bolt(){owner=f,id=++serial,x=f.x,y=f.y,vx=Math.Cos(a)*speed,vy=Math.Sin(a)*speed,life=duel?3.2:1.42,power=power,crit=crit,attack=true,bounces=f.rank[Balance.Bounce],pierce=f.rank[6]+(f.hero==1?1:0)});
             if(i==0&&duel&&f==traitor)TraitorVolley(f,near,speed,power);
         }
@@ -1070,6 +1117,7 @@ partial class Game{
                     +",\"autoPicks\":"+p.autoPicks+",\"arenaHP\":"+(int)Math.Ceiling(p.arenaHP)
                     +",\"defeat\":\""+p.defeat+"\",\"practice\":"+(practice?1:0);
             }
+            if(p!=null&&p.cards.Length>0&&(phase==2||phase==3))own+=",\"forecast\":"+p.Forecast(phase==3);
             if(p!=null&&practice)own+=",\"lesson\":"+p.lesson;
             if(p!=null&&peer.replies.Count>0)
                 own+=",\"replies\":["+string.Join(",",peer.replies.Select(r=>r.json))+"]";

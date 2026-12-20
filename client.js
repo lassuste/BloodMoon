@@ -554,6 +554,7 @@ function connect(){
  if(s.practice&&s.phase===3&&prev?.phase===2)toast('На арене нет лечения · Сохраните HP');
  inventory(s);
  if(lastCards!=key){lastCards=key;showPicks(list)}
+ if(list.length)updateForecast(s);
  };
 }
 function row(f,text){
@@ -586,12 +587,30 @@ function interfaceUpdate(s){
 function pick(i,offer=me?.[24]){
  if(me?.[15]?.[i]!==undefined&&offer===me[24])send('pick',{level:me[16],choice:me[15][i],offer})
 }
+const valueNames=['Базовый удар','Базовая скорость','Интервал, с','Снаряды','HP','Клинки','Цели на линии','Рывок, с','Крит, %','Импульс','Броня, %','Сбор опыта','Скорость выстрела','Замедление, с','Яд за 0,5 с','Переходы','Снаряды волны','Дальность поиска','Ярость, %','Бонус рывка, %','Огонь за 0,5 с','Щит','Возврат, %','Отскоки','Способность, с','Удар копии'];
+function updateForecast(s){
+ for(const [k,before,after] of s.forecast||[]){
+  const el=$('choices').querySelector('[data-skill="'+k+'"]');
+  if(!el)continue;
+  const label=k===19&&me[2]===4?'След, с':valueNames[k];
+  const fmt=v=>(v/100).toLocaleString('ru-RU');
+  let text=label+' '+fmt(before)+' → '+fmt(after);
+  if(k===4){
+   const hp=me[5];
+   text=hp+'/'+fmt(before)+' → '+hp+'/'+fmt(after)+' HP';
+   if(s.phase===3&&s.relativeHP)text+=' · '+Math.round(me[28]/100)+'% → '+Math.round(me[28]*before/after/100)+'%'
+  }
+  if(k===11&&s.phase===3)text='На арене нет опыта';
+  if(el.textContent!==text)el.textContent=text
+ }
+}
 function showPicks(list){
  $('cards').hidden=!list.length;
  $('choices').replaceChildren();
  if(!list.length)return;
  const offer=me[24];
  $('reroll').hidden=!me[26];
+ $('reroll').innerHTML=icon('dice')+(list.some(k=>k>=perks.length&&k<firstEvolution)?'Сменить и Q':'Сменить · 1');
  $('reroll').onclick=()=>send('reroll',{level:me[16],offer});
  tone(520,1150,.45,'triangle',.1);
  list.forEach((k,i)=>{
@@ -615,7 +634,8 @@ function showPicks(list){
   }
   button.className=evolved?'pick evolution':special?'pick special':'pick';
   button.innerHTML='<small>'+keyFor(pickIds[i])+'</small>'+icon(graphic)+
-   '<b>'+name+' <em>'+rank+'</em></b><span>'+detail+'</span>'+(pair?recipeProgress(pair):'');
+   '<b>'+name+' <em>'+rank+'</em></b><span>'+detail+'</span>'+
+   (k<perks.length?'<span class="forecast" data-skill="'+k+'"></span>':'')+(pair?recipeProgress(pair):'');
   button.onclick=()=>pick(i,offer);
   $('choices').append(button)
  })

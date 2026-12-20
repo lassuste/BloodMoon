@@ -1045,6 +1045,25 @@ partial class Game {
     void Act(Peer peer,string op){
         Input(peer,new Command{op=op,seq=peer.lastAction+1,round=round});
     }
+    void CardForecast(){
+        for(int hero=0;hero<6;hero++){
+            var f=Add(hero);
+            for(int k=0;k<Balance.Caps.Length;k++){
+                for(int r=0;r<Balance.Caps[k];r++){
+                    f.rank[k]=r;
+                    f.cards=new[]{k};
+                    string preview=f.Forecast(true);
+                    Check(f.rank[k]==r&&preview.StartsWith("[["+k+","),"pure forecast");
+                    double value=f.SkillValue(k,r+1,true);
+                    Pick(f,k);
+                    Check(f.rank[k]==r+1,"next rank");
+                    if(k==4)Close(f.max,value,"max forecast");
+                    if(k==7)Close(f.Cool,value,"dash forecast");
+                    if(k==Balance.Focus)Close(f.CastCooldown,value,"Q forecast");
+                }
+            }
+        }
+    }
     void ActionChecks(){
         var f=Add(1);Add(0);phase=4;round=9;time=60;
         var peer=peers[0];
@@ -1080,6 +1099,7 @@ partial class Game {
         Check(outcome=="playing"&&finalists.Length==0,"reset draw");
     }
     public static void Main(){
+        new Game().CardForecast();
         new Game().ActionChecks();
         new Game().LastTick(Mode.Duel,0);
         new Game().LastTick(Mode.Classic,3);

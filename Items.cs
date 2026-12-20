@@ -17,11 +17,14 @@ partial class Fighter {
     public int inventoryVersion,itemsUsed,cleansed;
     public double itemWait,haste;
 
-    public void RefreshMax(){
-        int health=Balance.HP[hero]+rank[4]*Balance.HealthRank;
+    public double MaxHealth(int healthRank){
+        int health=Balance.HP[hero]+healthRank*Balance.HealthRank;
         double factor=marks.Contains(Mark.Fragile)?1-Balance.Fragility:1;
         if(pact==Pact.Berserker)factor*=1-Balance.PactHealth;
-        max=Math.Round(health*factor,MidpointRounding.AwayFromZero);
+        return Math.Round(health*factor,MidpointRounding.AwayFromZero);
+    }
+    public void RefreshMax(){
+        max=MaxHealth(rank[4]);
         hp=Math.Min(hp,max);
     }
     public void Heal(double amount){
