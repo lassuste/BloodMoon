@@ -123,8 +123,11 @@ class Server {
             StringBuilder sb=new StringBuilder();int h=0;
             while(sb.Length<8192){int b=s.ReadByte();if(b<0)return;sb.Append((char)b);h=(h<<8)|b;if(h==0x0d0a0d0a)break;}
             var lines=sb.ToString().Split(new string[]{"\r\n"},StringSplitOptions.None);
-            var first=lines[0].Split(' ');if(first.Length<3||first[0]!="GET")return;
-            string path=first[1].Split('?')[0],host="",key="",origin="";
+            // Use the char[] overload available in .NET Framework.
+            var first=lines[0].Split(new char[]{' '});if(first.Length<3||first[0]!="GET")return;
+            string path=first[1];
+            int query=path.IndexOf('?');if(query>=0)path=path.Substring(0,query);
+            string host="",key="",origin="";
             foreach(string l in lines){
                 int j=l.IndexOf(':');if(j<=0)continue;
                 string v=l.Substring(j+1).Trim();
