@@ -67,6 +67,9 @@ partial class Fighter:Body{
     public double reconnectLeft;
     public double lastX,lastY;
     public int autoPicks;
+    // Practice flags: walked, dashed, cast, collected XP, chose a card.
+    public int lesson;
+    public double walked;
     public double firstAbility,firstDash;
     public string defeat="";
     public void ClearCombat(){
@@ -81,7 +84,7 @@ partial class Fighter:Body{
     public double Delay{get{return Balance.Interval[hero]/(1+Balance.RateRank*rank[2])/(pact==Pact.Glass?1+Balance.PactRate:1)/(Running?1+Balance.RunRate:1);}}
     public double Cool{get{return Math.Max(Balance.DashMinimum,Balance.DashCooldown-Balance.DashRank*rank[7]);}}
     public void Reset(){
-        autoPicks=0;defeat="";firstAbility=firstDash=-1;
+        lesson=0;walked=0;autoPicks=0;defeat="";firstAbility=firstDash=-1;
         ResetHunt();ResetInventory(false);
         evolutions.Clear();nextRecipe=0;
         offer=0;rerolled=canReroll=quickCast=strongCast=longCast=false;
@@ -229,6 +232,7 @@ partial class Game{
         peer.lastAction=c.seq;
         double wait;
         string reason=TryAction(peer.player,c,out wait);
+        if(practice&&reason=="ok")peer.player.lesson|=c.op=="dash"?2:4;
         if(peer.replies.Count>=4)peer.replies.RemoveAt(0);
         peer.replies.Add(new ActionReply{json="["+c.seq+",\""+c.op+"\",\""+reason+"\","+(int)Math.Ceiling(wait*1000)+"]"});
     }
@@ -291,7 +295,10 @@ partial class Game{
         if(cmd.op=="use"||cmd.op=="swap"){ItemCommand(p,cmd);return;}
         if(cmd.op=="move"&&(phase==2||phase==4)&&ValidVector(cmd))SetMotion(p,cmd);
         if((phase==2||phase==3)&&p.cards.Length>0&&cmd.offer==p.offer&&cmd.level==p.picks){
-            if(cmd.op=="pick"&&p.cards.Contains(cmd.choice))Pick(p,cmd.choice);
+            if(cmd.op=="pick"&&p.cards.Contains(cmd.choice)){
+                if(practice)p.lesson|=16;
+                Pick(p,cmd.choice);
+            }
             if(cmd.op=="reroll"&&p.canReroll)Cards(p,true);
         }
     }
@@ -810,7 +817,7 @@ partial class Game{
             if(best==null)continue;
             if(d<22){
                 if(g.value<0)best.Heal(-g.value);
-                else Experience(best,g.value);
+                else {if(practice)best.lesson|=8;Experience(best,g.value);}
                 g.value=0;
             }else{
                 double a=g.Angle(best);
@@ -950,6 +957,11 @@ partial class Game{
             }
             double oldX=f.x,oldY=f.y;
             Travel(f,dt,dashing&&f.hero==2);
+            if(practice&&!f.bot&&!dashing&&f.frozen<=0&&f.walked<80&&(f.dx!=0||f.dy!=0)){
+                double mx=f.x-oldX,my=f.y-oldY;
+                f.walked+=Math.Sqrt(mx*mx+my*my);
+                if(f.walked>=80)f.lesson|=1;
+            }
             if(land!=null){
                 int tile=Cell(f);
                 f.covered=Cover(f);
@@ -1048,6 +1060,7 @@ partial class Game{
                     +",\"autoPicks\":"+p.autoPicks+",\"arenaHP\":"+(int)Math.Ceiling(p.arenaHP)
                     +",\"defeat\":\""+p.defeat+"\",\"practice\":"+(practice?1:0);
             }
+            if(p!=null&&practice)own+=",\"lesson\":"+p.lesson;
             if(p!=null&&peer.replies.Count>0)
                 own+=",\"replies\":["+string.Join(",",peer.replies.Select(r=>r.json))+"]";
             own+=PrivateRole(p);

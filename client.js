@@ -433,20 +433,50 @@ function send(op,body={}){
 $('quick').onclick=()=>send('quick');
 $('practice').onclick=()=>send('practice',{hero,name:$('nick').value.trim()||randomName()});
 $('mapClose').onclick=()=>{bigMap=false};
-let skipped=false,lessonStep=0;
-$('skip').onclick=()=>{skipped=true;$('lesson').hidden=true};
+const lessonKey='bloodmoon.lesson';
+let skipped=0,lessonStep=0,lessonStart=0,lessonRound='',previousLesson=0;
+$('tutorialOn').checked=prefs.get('tutorial')!=='off';
+$('tutorialOn').onchange=()=>prefs.set('tutorial',$('tutorialOn').checked?'on':'off');
+function skipLesson(mask){
+ skipped|=mask;
+ seat.set(lessonKey,lessonRound+':'+skipped);
+ tutorial(state)
+}
+$('nextTip').onclick=()=>skipLesson(lessonStep);
+$('skip').onclick=()=>skipLesson(31);
 function tutorial(s){
- const visible=s.practice&&!skipped&&s.phase===2&&me[5]>0;
- $('lesson').hidden=!visible;
- if(!visible)return;
- if(Math.hypot(me[3],me[4])>200)lessonStep=Math.max(1,lessonStep);
- if(me[11]>0||me[20]>0)lessonStep=2;
- if(me[15].length)lessonStep=3;
- if(me[16]>0){skipped=true;$('lesson').hidden=true;return}
- const tips=[mobile?'Тяните слева, чтобы идти':walkKeys()+' · Двигайтесь к монстрам',
-  mobile?'Справа — рывок и способность':keyFor('dash')+' · Рывок   '+keyFor('ability')+' · Способность',
-  'Подберите кристалл опыта',mobile?'Коснитесь карточки':pickIds.map(keyFor).join(' / ')+' · Выберите улучшение'];
- $('tip').textContent=tips[lessonStep]
+ const active=s.practice&&$('tutorialOn').checked&&s.phase===2&&me[5]>0;
+ $('lesson').hidden=true;
+ for(const id of ['dash','ability'])$(id).classList.remove('guided');
+ if(!active)return;
+ const token=s.seed+'-'+s.round+'-'+s.me;
+ if(token!==lessonRound){
+  lessonRound=token;previousLesson=s.lesson;lessonStep=0;
+  const [key,value]=(seat.get(lessonKey)||'').split(':');
+  skipped=key===token?(Number(value)&31):0
+ }
+ const changed=s.lesson&~previousLesson;
+ previousLesson=s.lesson;
+ if(changed&&!skipped)tone(550,830,.13);
+ const step=[1,2,4,8,16].find(bit=>!((s.lesson|skipped)&bit));
+ if(!step){
+  if(changed&&skipped!==31)toast('На арену перейдёте с текущим запасом HP');
+  return
+ }
+ const now=performance.now();
+ if(lessonStep!==step){lessonStep=step;lessonStart=now}
+ if(bigMap||me[15].length&&step!==16)return;
+ const tips={
+  1:mobile?'Ведите пальцем слева':walkKeys()+' · Пройдите несколько шагов',
+  2:mobile?'Нажмите рывок справа':keyFor('dash')+' · Сделайте рывок',
+  4:me[2]===0&&!s.target?'Подойдите к монстру':mobile?'Нажмите знак героя справа':keyFor('ability')+' · Примените способность',
+  8:'Подберите кристалл опыта',
+  16:mobile?'Коснитесь карточки':pickIds.map(keyFor).join(' / ')+' · Выберите улучшение'
+ };
+ const help={1:'Двигайтесь в любую сторону',2:'Сначала сделайте шаг',4:kits[me[2]].name,8:'Ищите голубой ромб',16:'Повысьте уровень, собрав опыт'};
+ $('tip').textContent=tips[step]+(now-lessonStart>=8000?' · '+help[step]:'');
+ $('lesson').hidden=false;
+ if(step===2||step===4)$(step===2?'dash':'ability').classList.add('guided')
 }
 $('join').onclick=()=>{let name=$('nick').value.trim()||randomName();prefs.set("nick",name);send('join',{hero,name});$('nick').blur()};
 $('nick').onkeydown=e=>{if(e.key=='Enter')$('join').click()};
@@ -483,7 +513,7 @@ function connect(){
  if(resuming&&!s.me&&!s.msg)return;
  resuming=false;
  seat.set(sessionKey,s.session||null);
- if(s.round!==state?.round){skipped=false;lessonStep=0;shown.clear()}
+ if(s.round!==state?.round)shown.clear();
  acknowledge(s);
  readTerrain(s,state);arrived=performance.now();
  prev=state&&s.phase==state.phase&&s.round==state.round?state:null;state=s;
@@ -514,6 +544,7 @@ function connect(){
   if($('pending').textContent!==count)$('pending').textContent=count
  }
  if(me)tutorial(s);
+ if(s.practice&&s.phase===3&&prev?.phase===2)toast('На арене нет лечения · Сохраните HP');
  inventory(s);
  if(lastCards!=key){lastCards=key;showPicks(list)}
  };

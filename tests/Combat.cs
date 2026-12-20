@@ -1023,6 +1023,16 @@ partial class Game {
         Input(peer,new Command{op="practice",hero=3});
         Tick(125);
         Check(practice&&duration==60&&party.Count==2&&party[1].bot&&peer.player.hero==3,"training");
+        var f=peer.player;
+        gems.Add(new Gem{x=f.x,y=f.y,value=f.Need});
+        Loot(.025);
+        Input(peer,new Command{op="pick",offer=f.offer,choice=f.cards[0],level=f.picks});
+        Check(f.lesson==24,"early card does not finish practice");
+        Act(peer,"dash");Check(f.lesson==24,"failed dash");
+        Input(peer,new Command{op="move",x=1});Tick(20);
+        Check((f.lesson&1)!=0,"walking toward center");
+        Act(peer,"ability");Check(f.lesson==29,"cast before dash");
+        Act(peer,"dash");Check(f.lesson==31,"all five actions");
         Disconnect(peer);CheckConnections(20);
         Check(phase==0&&party.Count==0,"abandoned training");
         Add(1);frequency=0;

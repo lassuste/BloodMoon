@@ -394,6 +394,11 @@ body.play{touch-action:none}
  #interact{bottom:4px}
  #lesson{top:21%}
 }
+.guide{display:flex;align-items:center;gap:8px;min-height:44px}
+.guide input{width:20px;height:20px}
+.skill.guided{box-shadow:0 0 0 3px #ffd873,0 0 18px #ffa34c}
+#lesson button{min-width:44px}
+@media(max-width:500px){#lesson{gap:7px;max-width:96vw;font-size:12px}#lesson button{font-size:12px}}
 </style></head>
 <body>
 <canvas class="full" id="scene"></canvas><canvas class="full" id="sparks"></canvas>
@@ -437,7 +442,7 @@ body.play{touch-action:none}
 </main></section>
 <div id="match" class="full" hidden><canvas id="arena"></canvas>
 <button id="mapClose" hidden>Закрыть карту · бой продолжается</button>
-<div id="lesson" hidden><span id="tip"></span><button id="skip">Пропустить</button></div>
+<div id="lesson" hidden><span id="tip"></span><button id="nextTip">Дальше</button><button id="skip">Завершить</button></div>
 <button id="watch" class="secondary" hidden>Следующий герой ›</button>
 <button id="sabotage" title="Вызвать метеор над ближайшим видимым героем" hidden></button>
 <button id="interact" hidden></button>
@@ -464,7 +469,7 @@ body.play{touch-action:none}
 <div id="recipeList"></div>
 <button class="secondary" id="bookClose">Закрыть</button></div>
 <div id="settings" hidden><h2>Управление</h2>
-<div id="bindings"></div>
+<label class="guide"><input id="tutorialOn" type="checkbox" checked> Подсказки в тренировке</label><div id="bindings"></div>
 <p id="keyHint" role="status"></p>
 <button class="secondary" id="defaults">Вернуть стандартные</button>
 <button class="action" id="done">Готово</button></div>
