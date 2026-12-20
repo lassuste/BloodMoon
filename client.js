@@ -111,7 +111,34 @@ const castLength=['+0,5 с обстрела','+20% к радиусу','+0,5 с �
 function upgradeText(index,i){
  return ['−10% к перезарядке',castStrength[i],castLength[i]][index]
 }
-let ws,state,prev,me,hero=/^[0-5]$/.test(localStorage.hero)?Number(localStorage.hero):0,audio,enabled=localStorage.sound!='off',toastID,connected=false,lastPhase=0,lastUI='',lastCards='',arrived=0;
+// Even accessing window.localStorage may throw. Keep each store independent.
+function browserStore(name,warning){
+ const memory=new Map();
+ let volatile=false;
+ function fallback(){
+  if(!volatile)setTimeout(()=>toast(warning),0);
+  volatile=true
+ }
+ return {
+  get(key){
+   if(!volatile)try{memory.set(key,window[name].getItem(key))}catch{fallback()}
+   return memory.get(key)??null
+  },
+  set(key,value){
+   if(memory.has(key)&&memory.get(key)===value)return !volatile;
+   memory.set(key,value);
+   if(!volatile)try{
+    if(value===null)window[name].removeItem(key);
+    else window[name].setItem(key,value)
+   }catch{fallback()}
+   return !volatile
+  }
+ }
+}
+const prefs=browserStore('localStorage','Настройки действуют до закрытия страницы.');
+const seat=browserStore('sessionStorage','После обновления страницы место может не сохраниться.');
+const savedHero=prefs.get('hero');
+let ws,state,prev,me,hero=/^[0-5]$/.test(savedHero)?Number(savedHero):0,audio,enabled=prefs.get('sound')!='off',toastID,connected=false,lastPhase=0,lastUI='',lastCards='',arrived=0;
 let W=0,H=0,dpr=1,mobile=false;
 function tone(freq,to,len=.1,type='sine',vol=.035){
  if(!audio||!enabled||audio.state!='running')return;
@@ -124,10 +151,10 @@ function enableAudio(){try{audio??=new AudioContext();audio.resume()}catch{}}
 document.addEventListener('pointerdown',()=>{if(enabled)enableAudio()},{once:true});
 document.addEventListener('click',e=>{if(e.target.closest('button'))tone(380,190,.09,'triangle',.06)});
 function soundIcon(){$('sound').innerHTML=icon(enabled?'sound':'mute')}
-soundIcon();$('sound').onclick=()=>{enabled=!enabled;localStorage.sound=enabled?'on':'off';if(enabled)enableAudio();soundIcon()};
+soundIcon();$('sound').onclick=()=>{enabled=!enabled;prefs.set('sound',enabled?'on':'off');if(enabled)enableAudio();soundIcon()};
 function toast(s){$('toast').hidden=false;$('toast').textContent=s;clearTimeout(toastID);toastID=setTimeout(()=>$('toast').hidden=true,2400)}
 function randomName(){let a=['Ворон','Мираж','Лис','Сумрак','Гроза','Филин','Искра','Тень','Метеор','Оникс','Север','Буря','Шторм'];return a[Math.floor(Math.random()*a.length)]}
-$('nick').value=localStorage.nick||randomName();
+$('nick').value=prefs.get("nick")||randomName();
 $('dice').onclick=()=>{let n;do n=randomName();while(n==$('nick').value);$('nick').value=n};
 function portrait(i){let c=surface(sprites[i].width,sprites[i].height);c.getContext('2d').drawImage(sprites[i],0,0);return c}
 names.forEach((v,i)=>{
@@ -156,7 +183,7 @@ const validKey=code=>typeof code==='string'&&/^(Mouse[45]|Key[A-Z]|Digit[0-9]|Nu
 const keyName=code=>keyNames[code]||code.replace(/^(Key|Digit)/,'').replace('Numpad','Num ').replace('BracketLeft','[').replace('BracketRight',']');
 function storedBindings(){
  try{
-  const saved=JSON.parse(localStorage.getItem('bloodmoon.keys'));
+  const saved=JSON.parse(prefs.get('bloodmoon.keys'));
   // Keep custom keys on upgrade. Only migrate the original 1/2/3 card defaults.
   if(saved&&!saved.item1&&!saved.item2){
    const oldCards=pickIds.every((id,i)=>saved[id]?.[0]==='Digit'+(i+1));
@@ -333,8 +360,8 @@ function bind(code){
 }
 function saveBindings(next){
  bindings=next;listening=null;
- localStorage.setItem('bloodmoon.keys',JSON.stringify(next));
- drawBindings('Настройки сохранены на этом устройстве.');
+ const stored=prefs.set('bloodmoon.keys',JSON.stringify(next));
+ drawBindings(stored?'Настройки сохранены на этом устройстве.':'Настройки действуют до закрытия страницы.');
  choose(hero);lastCards='';resetKeys()
 }
 $('controls').innerHTML=icon('controls');
@@ -342,7 +369,7 @@ $('controls').onclick=()=>{modal();$('rules').hidden=true;$('settings').hidden=f
 $('defaults').onclick=()=>saveBindings(defaults);
 $('done').onclick=()=>$('close').click();
 function choose(i){
- hero=i;if(!state?.phase)localStorage.hero=i;
+ hero=i;if(!state?.phase)prefs.set("hero",String(i));
  document.querySelectorAll('.hero').forEach((el,j)=>{el.classList.toggle('on',j==i);el.setAttribute('aria-pressed',j==i)});
  $('desc').textContent=descs[i];
  const kit=kits[i];
@@ -394,7 +421,7 @@ function tutorial(s){
   'Подберите кристалл опыта',mobile?'Коснитесь карточки':pickIds.map(keyFor).join(' / ')+' · Выберите улучшение'];
  $('tip').textContent=tips[lessonStep]
 }
-$('join').onclick=()=>{let name=$('nick').value.trim()||randomName();localStorage.nick=name;send('join',{hero,name});$('nick').blur()};
+$('join').onclick=()=>{let name=$('nick').value.trim()||randomName();prefs.set("nick",name);send('join',{hero,name});$('nick').blur()};
 $('nick').onkeydown=e=>{if(e.key=='Enter')$('join').click()};
 $('leave').onclick=()=>send('leave');$('start').onclick=()=>send('start');
 $('reroll').innerHTML=icon('dice')+'Сменить · 1';
@@ -418,8 +445,7 @@ function connect(){
  ws=new WebSocket('ws://'+location.host+'/play');
  ws.onopen=()=>{
  $('retry').hidden=true;
- let ticket;
- try{ticket=sessionStorage.getItem(sessionKey)}catch{}
+ const ticket=seat.get(sessionKey);
  resuming=!!ticket;
  if(ticket)send('resume',{name:ticket});
  connected=true;$('network').textContent='Локальная сеть';$('status').classList.remove('off')};
@@ -429,11 +455,7 @@ function connect(){
  let s=JSON.parse(e.data);
  if(resuming&&!s.me&&!s.msg)return;
  resuming=false;
- try{
-  if(s.session){
-   if(sessionStorage.getItem(sessionKey)!==s.session)sessionStorage.setItem(sessionKey,s.session)
-  }else sessionStorage.removeItem(sessionKey)
- }catch{}
+ seat.set(sessionKey,s.session||null);
  if(s.round!==state?.round){skipped=false;lessonStep=0}
  readTerrain(s,state);arrived=performance.now();
  prev=state&&s.phase==state.phase&&s.round==state.round?state:null;state=s;
