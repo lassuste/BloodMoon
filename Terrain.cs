@@ -3,7 +3,7 @@ using System.Collections.Generic;
 
 // Each cell is one character on the wire. The server owns the grid and all mutations.
 static class Tile {
-    public const char Shrine='L',Altar='A',Chest='K';
+    public const char Refuge='U',Shrine='L',Altar='A',Chest='K';
     public const char Floor='.',Wall='#',Tree='T',Rock='R',Fragile='F',Water='~',Bush='b',
         Barrel='B',Grave='g',Mushroom='m',Trap='x',Crystal='C',Portal='O',Bog='p';
     public static bool Solid(char k){
@@ -164,6 +164,9 @@ class Terrain {
             }
         }
         return routes[goal]=next;
+    }
+    public bool Reachable(int from,int to){
+        return !Blocked(to)&&Field(to)[from]!=0;
     }
     public bool Connected(){
         routes.Clear();

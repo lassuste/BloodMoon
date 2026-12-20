@@ -32,6 +32,9 @@ partial class Game {
     void Option(string key,int value){
         if(value<0)return;
         switch(key){
+            case "armory":armory=value!=0;break;
+            case "workshop":workshop=value!=0;break;
+            case "paths":paths=value!=0;break;
             case "mode":if(value<=6)mode=(Mode)value;break;
             case "field":if(value<=6)selectedField=(Field)value;break;
             case "density":if(value<=2)density=value;break;
@@ -135,6 +138,8 @@ partial class Game {
     void RulesState(StringBuilder sb){
         sb.Append(",\"settings\":{\"mode\":").Append((int)mode).Append(",\"field\":").Append((int)selectedField)
           .Append(",\"density\":").Append(density).Append(",\"size\":").Append(mapSize)
+          .Append(",\"armory\":").Append(armory?1:0).Append(",\"workshop\":").Append(workshop?1:0)
+          .Append(",\"paths\":").Append(paths?1:0)
           .Append(",\"lateDeathCap\":").Append(lateDeathCap?1:0)
           .Append(",\"frequency\":").Append(frequency).Append(",\"curses\":").Append(curses?1:0)
           .Append(",\"supplies\":").Append(supplies?1:0).Append(",\"moon\":").Append(moonEnabled?1:0)

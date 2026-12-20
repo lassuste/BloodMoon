@@ -2,7 +2,7 @@
 // Tile codes and reaction order mirror Terrain.cs and Environment.cs.
 const regions=['Проклятый лес','Кладбище','Ядовитое болото','Руины'];
 const regionColors=['#45ba85','#bd94ed','#a7dd50','#ed835e'];
-const objects={A:'Алтарь',L:'Очищение',K:'Сундук',C:'Кристалл',b:'Поджечь куст',B:'Бочка',g:'Могила',x:'Капкан',m:'Гриб',
+const objects={U:'Убежище',A:'Алтарь',L:'Очищение',K:'Сундук',C:'Кристалл',b:'Поджечь куст',B:'Бочка',g:'Могила',x:'Капкан',m:'Гриб',
  O:'Портал','~':'Вода',p:'Топь',F:'Хрупкая стена'};
 const zoneNames=['Огонь','Взрыв','Яд','Капкан','Разряд','Осколки','Пар','Лёд','Нежить','Метеор','Печать Вестника','Обвал'];
 const zoneColors=['#ff8b37','#ff414b','#a1ea4d','#ffdb77','#76edff','#bdefff','#f1e7f6','#8acfff','#cf86fa','#ff793f','#ff2951','#ffa947'];
@@ -19,7 +19,8 @@ function readTerrain(s,previous){
 }
 function interact(){
  if(me&&state.phase===2&&me[38]>=0&&!me[39]&&!bigMap&&$('veil').hidden){
-  if(state.tiles[me[38]]==='A')altarMenu(me[38]);
+  if(state.tiles[me[38]]==='U')openDecision('site');
+  else if(state.tiles[me[38]]==='A')altarMenu(me[38]);
   else send('interact',{choice:me[38],round:state.round})
  }
 }
@@ -44,7 +45,8 @@ function terrainTile(k,x,y,id,t){
  g.save();g.translate(x,y);
  const shade='#0b0b17',flash=Math.sin(4*t+id);
  function box(x,y,w,h,color){rect(x,y,w,h,color)}
- if(siteColors[k])drawSite(k,t);
+ if(k==='U')drawRefuge(t);
+ else if(siteColors[k])drawSite(k,t);
  else if(k==='~'||k==='p'){
   const water=k==='~';
   box(-40,-40,80,80,water?'#081932':'#1c3522');

@@ -32,6 +32,7 @@ function matchLobby(s,host){
   const key=el.dataset.rule;
   el.disabled=!host;
   if(el.type==='checkbox')el.checked=!!o[key];else el.value=o[key];
+  if(key==='workshop'){el.disabled=!host||!o.supplies;el.checked=!!(o.supplies&&o.workshop)}
   if(key==='lateDeathCap')el.parentElement.hidden=o.mode!==0;
   if(key==='boss'){
    el.disabled=!host||!o.moon||s.duration<300||o.mode===3;
@@ -39,12 +40,13 @@ function matchLobby(s,host){
   }
   if(key==='frequency'&&o.mode===5){el.value=2;el.disabled=true}
  }
+ document.querySelectorAll('.classicRule').forEach(el=>el.hidden=o.mode!==0);
  $('field').parentElement.hidden=$('duelTime').parentElement.hidden=$('tieRule').parentElement.hidden=coop(s);
  $('huntTime').parentElement.hidden=$('huntOptions').hidden=solo;
  $('huntTime').parentElement.classList.toggle('rule',coop(s));
  $('duelTime').parentElement.classList.toggle('rule',solo);
  $('fieldTip').hidden=coop(s);$('fieldTip').textContent=fieldTips[o.field];
- $('modeTip').textContent=modeText[o.mode];
+ $('modeTip').textContent=modeText[o.mode]+(o.mode===0&&o.armory?' Найдите печать и обменяйте её на оружие в руинах.':'');
  $('roster').replaceChildren(...s.p.map((p,i)=>{
   const tag=team?sideName(s,i%2+1):names[p[2]];
   const el=row(p,(p[0]===s.host?'♛  ':'')+tag);
@@ -184,6 +186,7 @@ function resultPlayer(panel,s,p,position){
  if(p[43])metric('За вклад','+'+p[43]+' опыта');
  const tags=resultPart(inner,'div','resultTags');
  function tag(name,style=''){resultPart(tags,'span',style,name)}
+ if(p[46])classicTags(p,tag);
  p[29].forEach(i=>tag(evolutions[i][0],'gold'));
  if(p[41])tag(p[41]===1?'Берсерк':'Стеклянная пушка','curse');
  for(let i=0;i<3;i++)if(p[27]&(1<<i))tag(upgradeText(i,hero),'magic');

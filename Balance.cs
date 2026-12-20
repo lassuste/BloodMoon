@@ -8,6 +8,11 @@ static class Balance {
     public static readonly double[] Interval = {.41,.59,.77,.31,.52,.65};
     public static readonly int[] ShotSpeed = {490,380,415,555,445,480};
 
+    // Classic. Keep profile modifiers separate from class/skill ranks.
+    public const int PathLevel=8, SealPerPlayers=2, SealMinimum=2, SealRadius=46;
+    public const int HuntRange=490,ArenaRange=1180;
+    public const double SpreadRange=.64,SpreadAngle=.52,HeavyDelay=1.25;
+    public const double IceLength=375,IceWidth=55,RetreatTime=1.25,RetreatDefense=.25;
     // Arena-only coefficients for the primary attack, in lobby hero order.
     public static readonly double[] ArenaPower={1.10,1.18,.79,.96,1.15,.84};
     public static readonly double[] ArenaVelocity={1,1.15,1,1,1.15,1};

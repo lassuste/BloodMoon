@@ -1139,7 +1139,71 @@ partial class Game {
         Input(peers[0],new Command{op="rematch",round=round});
         Check(outcome=="playing"&&finalists.Length==0,"reset draw");
     }
+    void RefugeChecks(){
+        for(int i=0;i<8;i++)Add(i%6);
+        frequency=0;duration=60;
+        for(int seedId=0;seedId<64;seedId++){
+            seed=seedId;mapSize=1+seed%3;
+            StartMap();Position(155);phase=2;ScheduleHunt(60);PlaceClassic();
+            int first=refuge;
+            var sources=seals.Select(Cell).ToArray();
+            Check(seals.Count==4&&party.All(f=>land.Reachable(Cell(f),refuge)),"accessible refuge");
+            Check(seals.Select(s=>Terrain.Region(s.x,s.y)).Distinct().Count()==4,"seal routes");
+            StartMap();ScheduleHunt(60);PlaceClassic();
+            Check(first==refuge&&sources.SequenceEqual(seals.Select(Cell)),"repeat layout");
+        }
+        var a=party[0];var b=party[1];
+        a.x=b.x=seals[0].x;a.y=b.y=seals[0].y;ClassicTick();
+        Check(a.Seal&&!b.Seal&&seals.Count==3,"single pickup");
+        BotChoice(a,"weapon",1);Check(a.weapon==0,"out of range");
+        Hit(null,a,500,true);a.Revive();Check(a.Seal,"saved seal");
+        a.x=b.x=Terrain.X(refuge);a.y=b.y=Terrain.Y(refuge);
+        var intent=new Command{op="classic",round=round,slot=refuge,name="weapon",choice=1,version=a.inventoryVersion};
+        Input(peers[0],intent);a.interactWait=0;intent.choice=2;Input(peers[0],intent);
+        Check(a.weapon==1&&!a.Seal,"one purchase");
+        a.x=seals[0].x;a.y=seals[0].y;ClassicTick();
+        Check(seals.Count==3,"no second seal");
+        b.slots[0]=Item.Health;b.slots[1]=Item.Speed;b.charges[0]=b.charges[1]=2;
+        BotChoice(b,"trade",1);Check(b.exchange==0&&b.charges.Sum()==4,"failed trade");
+        b.charges[0]=1;BotChoice(b,"trade",1);b.interactWait=0;BotChoice(b,"trade",1);
+        Check(b.exchange==1&&b.slots[0]==Item.Speed&&b.charges.Sum()==3,"freed slot");
+        var c=party[2];c.slots[0]=Item.Bait;c.charges[0]=2;
+        c.slots[1]=Item.Scroll;c.charges[1]=1;
+        Check(Trade(c,2,true)==""&&c.charges[0]==1&&c.charges[1]==2,"stack exchange");
+        BeginArena();Check(b.charges.Sum()==3&&c.charges.Sum()==0&&a.weapon==1,"carry");
+        Reset();Check(party.All(p=>p.weapon+p.exchange+p.path==0&&p.sealAt<0),"clean round");
+    }
+    void FirstPaths(){
+        var ice=Add(4);var knight=Add(2);phase=2;time=40;spawn=40;
+        BotChoice(ice,"path",2);Check(ice.path==0,"early");
+        Experience(ice,100);int offer=ice.offer;
+        BotChoice(ice,"path",2);BotChoice(ice,"path",1);
+        Check(ice.path==2&&ice.offer==offer&&ice.cards.Length>0,"separate path choice");
+        var m=NewMob(2,270,0);mobs.Add(m);
+        Cast(ice);Check(effects.Single().Contains(m)&&!effects.Single().Contains(new Body{y=110}),"line");
+        UpdateEffects(.025);Check(m.frozen>0,"line freeze");
+        phase=3;knight.level=8;BotChoice(knight,"path",2);
+        phase=4;knight.dx=1;Dash(knight);
+        Check(effects.All(e=>e.kind!=EffectKind.Ram),"no ram");
+        Tick(7);Check(knight.retreat>0,"retreat");
+        double hp=knight.hp;knight.guard=0;Hit(null,knight,20);Hit(null,knight,10,true,"Круг");
+        Close(hp-knight.hp,25,"retreat excludes zone");
+    }
+    void WeaponChecks(){
+        var f=Add(0);var other=Add(1);phase=2;
+        var m=NewMob(2,14,0);mobs.Add(m);m.hp=1000;
+        f.weapon=1;f.rank[3]=3;f.rank[6]=1;Attack(f,.025);
+        Check(shots.Count==6&&shots.All(b=>b.hits==shots[0].hits),"shared fan");
+        double cap=shots[0].power;Shots(.025,false);
+        Close(1000-m.hp,cap,"one hit");Close(other.hp,other.max,"no pvp");
+        shots.Clear();f.shoot=0;f.weapon=2;Attack(f,.025);
+        Close(f.shoot,Balance.Interval[0]*1.25,"heavy delay");
+        Check(shots.Count==4&&shots[0].pierce==2&&shots[1].pierce==1,"central pierce");
+    }
     public static void Main(){
+        new Game().RefugeChecks();
+        new Game().FirstPaths();
+        new Game().WeaponChecks();
         new Game().LocalMetrics();
         new Game().LateRevival();
         new Game().ArenaReport();

@@ -40,6 +40,7 @@ partial class Fighter {
         inventoryVersion++;
     }
     public int SlotFor(Item item){
+        for(int j=0;j<slots.Length;j++)if(slots[j]==item&&charges[j]<Balance.MaxCharges)return j;
         int i=Array.IndexOf(slots,item);
         return i>=0?i:Array.IndexOf(slots,Item.Empty);
     }

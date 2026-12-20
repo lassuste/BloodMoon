@@ -98,12 +98,12 @@ partial class Fighter:Body{
         dx=dy=lastX=lastY=0;
         ClearStatus();
         shield=shieldTime=revengeTime=parasiteImmunity=0;
-        active=running=boost=0;directHits=0;
+        retreat=0;active=running=boost=0;directHits=0;
     }
     public int Need{get{return Balance.Need(level);}}
     public double Speed{get{return (Balance.Speed[hero]+rank[1]*Balance.SpeedRank)
         *(marks.Contains(Mark.Slow)?1-Balance.SlowMark:1)*(haste>0?1+Balance.HasteBonus:1);}}
-    public double Delay{get{return Balance.Interval[hero]/(1+Balance.RateRank*rank[2])/(pact==Pact.Glass?1+Balance.PactRate:1)/(Running?1+Balance.RunRate:1);}}
+    public double Delay{get{return WeaponDelay*Balance.Interval[hero]/(1+Balance.RateRank*rank[2])/(pact==Pact.Glass?1+Balance.PactRate:1)/(Running?1+Balance.RunRate:1);}}
     public double Cool{get{return DashDelay(rank[7]);}}
     double DashDelay(int r){return Math.Max(Balance.DashMinimum,Balance.DashCooldown-Balance.DashRank*r);}
     public double BaseHit(int r){return Balance.Damage[hero]*(1+Balance.DamageRank*r);}
@@ -111,11 +111,11 @@ partial class Fighter:Body{
         switch(k){
             case 0:return BaseHit(r);
             case 1:return Balance.Speed[hero]+Balance.SpeedRank*r;
-            case 2:return Balance.Interval[hero]/(1+Balance.RateRank*r);
-            case 3:return 1+r;
+            case 2:return WeaponDelay*Balance.Interval[hero]/(1+Balance.RateRank*r);
+            case 3:return (weapon==1?3:1)+r;
             case 4:return MaxHealth(r);
             case 5:return r;
-            case 6:return 1+r+(hero==1?1:0);
+            case 6:return 1+r+(weapon==2?1:0)+(hero==1?1:0);
             case 7:return DashDelay(r);
             case 8:return 100*(Balance.CritChance+Balance.CritRank*r);
             case 9:return r==0?0:(Balance.FlashBase+Balance.FlashRank*r)*(arena?Balance.ArenaFlash:1);
@@ -151,7 +151,7 @@ partial class Fighter:Body{
     }
     public void Reset(){
         deathCap=0;limitedRevival=false;lesson=0;walked=0;autoPicks=pendingBeforeArena=0;defeat="";firstAbility=firstDash=-1;
-        ResetArenaStats();ResetHunt();ResetInventory(false);
+        ResetClassic();ResetArenaStats();ResetHunt();ResetInventory(false);
         evolutions.Clear();nextRecipe=0;
         offer=0;rerolled=canReroll=quickCast=strongCast=longCast=false;
         damageDone=damageTaken=arenaHP=lastPick=choiceIntervals=0;deaths=huntPicks=0;
@@ -167,7 +167,7 @@ class Mob:Body{
     public MonsterRole Role{get{return Balance.Roles[type];}}
     public bool Heavy{get{return Role==MonsterRole.Guardian||Role==MonsterRole.Boss;}}
 }
-class Bolt:Body{public Fighter owner,exclusiveTarget;public double life,power; public int pierce,bounces;public bool enemy,crit,secondary,attack;public HashSet<int> hits=new HashSet<int>();}
+class Bolt:Body{public Fighter owner,exclusiveTarget;public double life,power; public int pierce,bounces;public bool enemy,crit,secondary,attack,fan;public int impacts;public HashSet<int> hits=new HashSet<int>();}
 class Gem:Body{public int value;}
 partial class Game{
     public static bool test;
@@ -217,7 +217,7 @@ partial class Game{
         outcome="playing";winner=winningTeam=aliveMask=0;timedOut=false;
         finalists=new int[0];places=null;
     }
-    int serial,phase,winner,round,duration=180,arenaTime=120;
+    int serial,phase,winner,round,duration=300,arenaTime=120;
     int Edge=Terrain.Edge;
     const int Arena=760;
     List<Mob> children=new List<Mob>();
@@ -381,6 +381,9 @@ partial class Game{
         }
         if(cmd.op=="dash"||cmd.op=="ability"){ActionInput(peer,cmd);return;}
         if(!Battle||p.away||p.hp<=0)return;
+        if(cmd.op=="classic"){
+            peer.notice=ChooseClassic(p,cmd);return;
+        }
         if(cmd.op=="sabotage"&&cmd.round==round){Sabotage(p);return;}
         if(cmd.op=="pact"){
             if(cmd.round==round)AcceptPact(p,cmd.choice,cmd.slot);
@@ -533,6 +536,7 @@ partial class Game{
             var player=(Fighter)target;
             if(player.pact==Pact.Glass)damage*=1+Balance.PactRisk;
             double reduction=Balance.ArmorRank*player.rank[10];
+            if(player.retreat>0)reduction+=Balance.RetreatDefense;
             if(player.Tough)reduction+=Balance.Fortitude;
             if(player.Protected)reduction+=Balance.Bastion+(player.strongCast?Balance.ExtraDefense:0);
             damage*=1-Math.Min(phase==4?Balance.ArenaCap:.9,reduction);
@@ -668,7 +672,9 @@ partial class Game{
             Drop supply=drops.Where(d=>WantsDrop(f,d)&&f.Dist(d)<210)
                 .OrderBy(d=>f.Dist(d)).FirstOrDefault();
             Body goal=supply!=null?(Body)supply:loot;
-            if(range<74)a=f.Angle(target)+2.5;
+            Body journey=ClassicGoal(f);
+            if(journey!=null&&range>48)a=land.Route(f,journey,15,f.Angle(journey));
+            else if(range<74)a=f.Angle(target)+2.5;
             else if(mode==Mode.Hunters&&herald!=null&&herald.hp>0&&f.Radius>235)a=land.Route(f,herald,15,f.Angle(herald));
             else if(goal!=null)a=land==null?f.Angle(goal):land.Route(f,goal,15,f.Angle(goal));
             else a+=1;
@@ -704,14 +710,14 @@ partial class Game{
                 a=pool.Angle(f);charge=false;break;
             }
         }
-        if(charge)a=f.Angle(target);
+        if(charge)a=f.Angle(target)+(f.Retreat?Math.PI:0);
         f.dx=Math.Cos(a)*.89;f.dy=Math.Sin(a)*.89;
         if(!f.Hidden&&(charge||rng.NextDouble()<.055))Dash(f);
     }
     void Attack(Fighter f,double dt){
         bool duel=phase==4;
         IEnumerable<Body> targets=Targets;
-        Body near=null;double range=duel?1180:490;
+        Body near=null;double range=AttackRange(f,duel);
         bool wave=f.rank[9]>0&&f.nova<=0;
         foreach(Body t in targets){
             if(Ally(f,t)||t.hp<=0)continue;
@@ -745,12 +751,21 @@ partial class Game{
         if(duel)speed*=Balance.ArenaVelocity[f.hero];
         double lead=duel?Math.Min(.41,range/speed)*.85:0;
         double aim=Math.Atan2(near.y-f.y+near.vy*lead,near.x-f.x+near.vx*lead);
-        for(int i=0;i<=f.rank[3];i++){
+        bool fan=f.weapon==1;
+        var shared=fan?new HashSet<int>():null;
+        bool volleyCrit=false;
+        for(int i=0;i<=f.rank[3]+(fan?2:0);i++){
             double a=aim+(i==0?0:((i+1)/2)*.185*(i%2==1?-1:1));
-            bool crit=rng.NextDouble()<Balance.CritChance+Balance.CritRank*f.rank[8];
+            if(fan&&i>0)a=aim+(i%2==1?-1:1)*Balance.SpreadAngle*((i+1)/2)/((3+f.rank[3])/2);
+            if(i==0||!fan)volleyCrit=rng.NextDouble()<Balance.CritChance+Balance.CritRank*f.rank[8];
+            bool crit=volleyCrit;
             double rage=f.hp<=f.max*Balance.RageThreshold?1+Balance.RageRank*f.rank[18]:1;
             double power=f.BaseHit(f.rank[0])*(crit?Balance.CritDamage:1)*(duel?Balance.ArenaAttack*Balance.ArenaPower[f.hero]:1)*(i==0?1:Balance.VolleyScale)*rage;
-            shots.Add(new Bolt(){owner=f,id=++serial,x=f.x,y=f.y,vx=Math.Cos(a)*speed,vy=Math.Sin(a)*speed,life=duel?3.2:1.42,power=power,crit=crit,attack=true,bounces=f.rank[Balance.Bounce],pierce=f.rank[6]+(f.hero==1?1:0)});
+            var bolt=new Bolt{owner=f,id=++serial,x=f.x,y=f.y,vx=Math.Cos(a)*speed,vy=Math.Sin(a)*speed,
+                life=fan?AttackRange(f,duel)/speed:duel?3.2:1.42,power=power,crit=crit,attack=true,
+                bounces=f.rank[Balance.Bounce],pierce=f.rank[6]+(f.hero==1?1:0)+(i==0&&f.weapon==2?1:0)};
+            if(fan){bolt.hits=shared;bolt.fan=true;}
+            shots.Add(bolt);
             if(i==0&&duel&&f==traitor)TraitorVolley(f,near,speed,power);
         }
     }
@@ -828,10 +843,11 @@ partial class Game{
                 if(d<range){range=d;next=t;}
             }
             if(next==null){
-                if(i==0&&duel&&f.hero==5&&party.Count(p=>p.hp>0)==2)
+                if(!bolt.fan&&i==0&&duel&&f.hero==5&&party.Count(p=>p.hp>0)==2)
                     Hit(f,first,Balance.ChainBonus*Balance.Damage[f.hero]*Balance.ArenaAttack);
                 break;
             }
+            if(bolt.fan)bolt.hits.Add(next.id);
             Hit(f,next,power,false,"Цепная молния");
             if(next.hp>0&&f.evolutions.Contains(Balance.Toxic))Poison(f,next,1);
             Arc(from,next);
@@ -878,7 +894,7 @@ partial class Game{
                 if(b.exclusiveTarget!=null&&t!=b.exclusiveTarget)continue;
                 if(Ally(f,t)||t.hp<=0||t.guard>0||Math.Abs(t.x-b.x)>40||b.hits.Contains(t.id)||t.Dist(b)>(t is Mob&&((Mob)t).Heavy?37:b.enemy?18:23))continue;
                 if(b.enemy){Hit(null,t,b.power);t.guard=.22;b.life=0;break;}
-                b.hits.Add(t.id);
+                b.hits.Add(t.id);b.impacts++;
                 if(b.secondary){
                     Hit(f,t,b.power,false,"Снаряд");
                     if(!Bounce(b,targets))b.life=0;
@@ -891,17 +907,17 @@ partial class Game{
                 Hit(f,t,damage,false,b.secondary?"Вторичный снаряд":"Снаряд");
                 if(f.hp>0&&f.hero==5&&++f.directHits>=Balance.OverloadHits){
                     f.directHits=0;
-                    Pulse(f,t,EffectKind.Pulse,Balance.OverloadRadius,Balance.OverloadDamage);
+                    Pulse(f,t,EffectKind.Pulse,Balance.OverloadRadius,Balance.OverloadDamage,b.fan?b.hits:null);
                 }
                 if(t.hp>0){
                     if(f.rank[13]>0||f.hero==4)Slow(f,t,(Balance.FreezeRank*f.rank[13]+(f.hero==4?.86:0))*(duel?Balance.ArenaFrostTime:1));
                     if(f.rank[14]>0||f.hero==3)Poison(f,t,1);
                     if(f.hero==4)IceHit(f,t);
-                    if(b.attack&&(b.pierce>0||b.hits.Count>1)&&f.evolutions.Contains(Balance.IceSpear))IceHit(f,t);
+                    if(b.attack&&(b.pierce>0||b.impacts>1)&&f.evolutions.Contains(Balance.IceSpear))IceHit(f,t);
                     if(f.hero==1||b.attack&&f.rank[Balance.Flame]>0)Burn(f,t);
                 }
                 if(f.hero==1){
-                    foreach(var other in pool)if(other!=t&&!Ally(f,other)&&other.hp>0&&other.guard<=0&&other.Dist(t)<68){
+                    foreach(var other in pool)if(other!=t&&!Ally(f,other)&&other.hp>0&&other.guard<=0&&other.Dist(t)<68&&(!b.fan||b.hits.Add(other.id))){
                         Hit(f,other,b.power*.48,false,"Взрыв сферы");
                         if(other.hp>0)Burn(f,other);
                     }
@@ -973,10 +989,10 @@ partial class Game{
         // Local, opt-in JSON lines. No player names or network addresses.
         var record=new {
             schema=Schema,round,measuredTicks,tickP95Ms=TickP95(),sentBytes,skippedSends,
-            seed, duration, arenaTime, arenaSeconds, firstContact, firstElimination, quick, practice, lateDeathCap, outcome, finalists, winner, relativeHP, timedOut,
+            seed, duration, armory,workshop,paths,arenaTime, arenaSeconds, firstContact, firstElimination, quick, practice, lateDeathCap, outcome, finalists, winner, relativeHP, timedOut,
             mode,field,winningTeam,success,wave,bosses,density,mapSize,frequency,curses,supplies,bossEnabled,moonEnabled,
             players=party.Select(p=>new {
-                p.id,p.hero,p.team,p.bot,p.away,p.level,p.kills,p.frags,p.deaths,
+                p.id,p.hero,p.team,p.visited,p.sealAt,p.spentAt,p.weapon,p.exchange,p.path,p.bot,p.away,p.level,p.kills,p.frags,p.deaths,
                 p.arenaHP,p.limitedRevival,p.pendingBeforeArena,p.autoPicks,p.firstAbility,p.firstDash,p.hp,p.max,p.rank,p.damageDone,p.damageTaken,p.arenaDone,p.arenaTaken,p.circleTaken,p.absorbed,
                 p.rerolled,p.quickCast,p.strongCast,p.longCast,p.evolutions,p.marks,p.itemsUsed,p.cleansed,p.pact,p.usedShrine,p.bossDamage,p.bossXP,
                 meanPickSeconds=p.huntPicks>1?(double?)(p.choiceIntervals/(p.huntPicks-1)):null
@@ -1001,7 +1017,7 @@ partial class Game{
         if(phase==1){
             if(time<=0){
                 phase=2;time=test?10:duration;elapsed=0;
-                ScheduleHunt(time);
+                ScheduleHunt(time);PlaceClassic();
                 bossAt=Math.Min(35,time*.12);
                 foreach(int x in new[]{-1,1})foreach(int y in new[]{-1,1})mobs.Add(NewMob(8,x*1190,y*1190));
                 if(mode!=Mode.Survival)for(int i=0;i<party.Count*5*Density;i++)Spawn();
@@ -1050,6 +1066,7 @@ partial class Game{
                 if(!duel&&(f.respawn-=dt)<=1e-8){f.Revive();f.x=f.y=0;f.guard=2;f.ClearCombat();f.shield=f.ShieldMax;}
                 continue;
             }
+            f.retreat=Countdown(f.retreat,dt);
             f.parasiteImmunity=Countdown(f.parasiteImmunity,dt);
             f.interactWait=Countdown(f.interactWait,dt);
             f.itemWait=Countdown(f.itemWait,dt);f.haste=Countdown(f.haste,dt);
@@ -1070,7 +1087,7 @@ partial class Game{
                 f.vx=f.dx*speed/magnitude;f.vy=f.dy*speed/magnitude;
             }
             double oldX=f.x,oldY=f.y;
-            Travel(f,dt,dashing&&f.hero==2);
+            Travel(f,dt,dashing&&f.hero==2&&!f.Retreat);
             if(practice&&!f.bot&&!dashing&&f.frozen<=0&&f.walked<80&&(f.dx!=0||f.dy!=0)){
                 double mx=f.x-oldX,my=f.y-oldY;
                 f.walked+=Math.Sqrt(mx*mx+my*my);
@@ -1085,6 +1102,7 @@ partial class Game{
             f.running=(oldX!=f.x||oldY!=f.y)?f.running+dt:0;
             if(dashing){
                 f.boost-=dt;
+                if(f.boost<=0&&f.retreatPending){f.retreat=Balance.RetreatTime;f.retreatPending=false;}
                 if(f.boost<=0&&f.hero==5)Pulse(f,f,EffectKind.Shock,Balance.ShockRadius,Balance.ShockDamage*f.DashPower);
             }
             if(duel&&f.Dist(center)>zone){
@@ -1102,7 +1120,7 @@ partial class Game{
             else if(m.hp>0)MobAI(m,dt);
         }
         Shots(dt,duel);mobs.RemoveAll(m=>m.hp<=0);mobs.AddRange(children);children.Clear();
-        if(!duel){Loot(dt);ModeTick(dt);}
+        if(!duel){Loot(dt);ClassicTick();ModeTick(dt);}
         else if(ArenaDecided())Finish();
         else RememberContenders();
     }
@@ -1115,7 +1133,7 @@ partial class Game{
             .Append(",\"recipes\":").Append(Balance.RecipeJson)
             .Append(",\"caps\":[").Append(string.Join(",",Balance.Caps)).Append("]");
         sb.Append(",\"outcome\":\"").Append(outcome).Append("\",\"finalists\":[").Append(string.Join(",",finalists)).Append(']');
-        ItemState(sb);MapState(sb);EventState(sb);RulesState(sb);
+        ClassicState(sb);ItemState(sb);MapState(sb);EventState(sb);RulesState(sb);
         if(phase==5){
             sb.Append(",\"places\":[").Append(string.Join(",",places)).Append("],\"totals\":{");
             foreach(var p in party)sb.Append('"').Append(p.id).Append("\":[")
@@ -1147,7 +1165,7 @@ partial class Game{
                 .Append(',').Append(Nearby(p)).Append(',').Append((int)Math.Ceiling(p.interactWait*1000))
                 .Append(',').Append(p.covered?1:p.mire?2:0)
                 .Append(',').Append((int)p.pact).Append(',').Append(p.usedShrine?1:0)
-                .Append(',').Append(p.bossXP).Append(',').Append(mode==Mode.Traitor&&phase<3?0:p.team).Append(',').Append(p.roleShield).Append("],");
+                .Append(',').Append(p.bossXP).Append(',').Append(mode==Mode.Traitor&&phase<3?0:p.team).Append(',').Append(p.roleShield).Append(',').Append(ClassicPlayer(p)).Append("],");
         }
         Trim(sb);sb.Append("],\"m\":[");
         foreach(var m in mobs)sb.Append('[').Append(m.id).Append(',').Append((int)m.x).Append(',').Append((int)m.y).Append(',').Append(m.type).Append(',').Append(m.flash>0?1:0).Append(',').Append((int)(m.hp/m.max*100)).Append(',').Append(m.StatusFlags|(m.type==5&&m.skill<=.65?16:0)).Append(',').Append((int)(m.dir*100))
@@ -1173,7 +1191,7 @@ partial class Game{
             if(p!=null){
                 Body target=null;
                 if((phase==2||phase==4)&&p.hp>0&&!p.Hidden&&p.frozen<=0)
-                    target=Nearest(p,phase==4?1180:490);
+                    target=Nearest(p,AttackRange(p,phase==4));
                 own+=",\"session\":\""+p.session+"\",\"target\":"+(target==null?0:target.id)
                     +",\"autoPicks\":"+p.autoPicks+",\"arenaHP\":"+(int)Math.Ceiling(p.arenaHP)
                     +",\"defeat\":\""+p.defeat+"\",\"practice\":"+(practice?1:0);

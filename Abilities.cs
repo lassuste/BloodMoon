@@ -61,7 +61,8 @@ partial class Game {
             case 2: f.active=Balance.BastionTime+f.ExtraTime;break;
             case 3: f.active=Balance.StealthTime+f.ExtraTime;break;
             case 4:
-                Area(f,EffectKind.IceRing,f,Balance.IceRadius*f.CastPower,.45);
+                if(f.path==2)Line(f,EffectKind.IceRing,Balance.IceLength*f.CastPower,Balance.IceWidth,.45,0);
+                else Area(f,EffectKind.IceRing,f,Balance.IceRadius*f.CastPower,.45);
                 break;
             case 5:
                 Area(f,EffectKind.Storm,f,Balance.StormRange,Balance.StormTime+f.ExtraTime,
@@ -98,7 +99,8 @@ partial class Game {
                 Area(f,EffectKind.Flames,f,Balance.TrailWidth,Balance.TrailTime,Balance.TrailDamage*scale);
                 break;
             case 2:
-                Area(f,EffectKind.Ram,f,Balance.RamRadius,Balance.DashTime,Balance.RamDamage*scale);
+                f.retreatPending=f.Retreat;
+                if(!f.Retreat)Area(f,EffectKind.Ram,f,Balance.RamRadius,Balance.DashTime,Balance.RamDamage*scale);
                 break;
             case 3:
                 Area(f,EffectKind.Poison,f,Balance.CloudRadius,Balance.CloudTime,scale);
@@ -138,11 +140,11 @@ partial class Game {
             vx=speed*Math.Cos(angle),vy=speed*Math.Sin(angle),power=clone.power,
             life=clone.radius/speed,secondary=true});
     }
-    void Pulse(Fighter f,Body at,EffectKind kind,double radius,double power){
+    void Pulse(Fighter f,Body at,EffectKind kind,double radius,double power,HashSet<int> excluded=null){
         var e=Area(f,kind,at,radius,.32,power);
         AreaReaction(e);
         foreach(var t in Targets)
-            if(!Ally(f,t)&&t.hp>0&&e.Contains(t))Hit(f,t,e.power);
+            if(!Ally(f,t)&&t.hp>0&&e.Contains(t)&&(excluded==null||excluded.Add(t.id)))Hit(f,t,e.power);
     }
     void Poison(Fighter f,Body t,double scale){
         // Only the strongest active poison ticks. Other attackers cannot take credit for a pending tick.

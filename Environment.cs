@@ -28,7 +28,7 @@ partial class Game {
         land.ramImpact=c=>React(c,Element.Impact);
     }
     void ClearMap(){
-        ResetEvents();
+        ClearClassic();ResetEvents();
         land=null;hazards.Clear();byCell.Clear();
         foreach(var f in party){f.interactWait=0;f.covered=f.mire=false;}
     }
@@ -129,7 +129,7 @@ partial class Game {
             char k=land.cells[cell];
             if(k==Tile.Floor||k==Tile.Tree||k==Tile.Rock||k==Tile.Wall)continue;
             Element element=Affinity(f);
-            bool site=k==Tile.Altar||k==Tile.Shrine||k==Tile.Chest;
+            bool site=k==Tile.Refuge||k==Tile.Altar||k==Tile.Shrine||k==Tile.Chest;
             if(!site&&byCell.ContainsKey(cell)&&!land.frozen[cell])continue;
             if(land.frozen[cell]&&(k==Tile.Water||k==Tile.Bog)&&element!=Element.Fire)continue;
             if(k==Tile.Bush&&element!=Element.Fire)continue;
@@ -149,7 +149,7 @@ partial class Game {
     }
     void Interact(Fighter f,int c){
         if(c<0||f.interactWait>0||Nearby(f)!=c)return;
-        if(land.cells[c]==Tile.Altar)return;
+        if(land.cells[c]==Tile.Altar||land.cells[c]==Tile.Refuge)return;
         if(land.cells[c]==Tile.Shrine){Cleanse(f);return;}
         if(land.cells[c]==Tile.Chest){OpenChest(c);f.interactWait=Balance.InteractionTime;return;}
         if(land.cells[c]==Tile.Portal){

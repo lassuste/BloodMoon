@@ -394,7 +394,7 @@ function choose(i){
 }
 choose(hero);
 function modal(share=false){
- $('altar').hidden=true;$('recipes').hidden=true;
+ $('decision').hidden=true;$('altar').hidden=true;$('recipes').hidden=true;
  if(me){
   const bonuses=[0,1,2].filter(i=>me[27]&(1<<i)).map(i=>upgradeText(i,me[2]));
   $('abilityHelp').textContent=[kits[me[2]].ability,...bonuses].join(' · ')
@@ -552,7 +552,7 @@ function connect(){
  }
  if(me)tutorial(s);
  if(s.practice&&s.phase===3&&prev?.phase===2)toast('На арене нет лечения · Сохраните HP');
- inventory(s);
+ inventory(s);classicUI(s);
  if(lastCards!=key){lastCards=key;showPicks(list)}
  if(list.length)updateForecast(s);
  };
@@ -847,7 +847,7 @@ function groundEffect([kind,owner,x,y,u,v,r,age,life],t,duel){
  const color=['#6df8cf','#ff813a','#ff622d','#ffd180','#acf75b','#89edff','#7bcfff','#fff277','#ffc054','#ffc86a','#b994ff','#ffe58c'][kind];
  const rim=hostile?'#ff5362':color;
  g.save();
- if([2,3,6].includes(kind)){
+ if([2,3,6].includes(kind)||x!==u||y!==v){
   g.beginPath();g.moveTo(x,y);g.lineTo(u,v);g.lineCap='round';
   g.lineWidth=r*2;g.strokeStyle=rim+'77';g.stroke();
   g.lineWidth=r*2-5;g.strokeStyle=color+'44';g.stroke();
@@ -902,7 +902,7 @@ function skillButtons(s){
   if(id==='ability')button.style.setProperty('--tint',colors[me[2]])
  }
  update('ability',kit.icon,kit.name,me[20],me[21]>0);
- update('dash','dash',kit.dash,me[11],me[12]===2)
+ update('dash','dash',me[2]===2?pathName(me):kit.dash,me[11],me[12]===2||!!me[46]?.guard)
 }
 function world(s,dt,now){
  let duel=showArena(s),tex=maps[duel]??=makeMap(duel,s),t=s.elapsed/1000,ratio=Math.min(1,(now-arrived)/50),blink=Math.floor(now/170)%2;
@@ -932,7 +932,7 @@ function world(s,dt,now){
  rect(x-6,y-14,12,21,'#100d19');rect(x-4,y-13,8,17,'#513346');rect(x-9,y-14,18,6,'#a76d4b');
  shine(x,y-20,55+Math.sin(i+now/150)*7,'#ff5b297a');rect(x-5,y-24,10,10,'#f64025');rect(x-3,y-30+blink*4,5,15-blink*4,'#ff9136');rect(x-2,y-20,4,6,'#ffed86')
  }
- if(!duel)drawTerrain(s,cx,cy,scale,t);
+ if(!duel){drawTerrain(s,cx,cy,scale,t);drawSeals(s,t)}
  for(const effect of s.fx)groundEffect(effect,t,duel);
  drawSupplies(s,t);
  for(let m of s.g){
@@ -1051,7 +1051,7 @@ function heart(x,y,size){
 }
 
 function roster(s,x,y,width){
- const row=23,headings=['Герой','Ур.','HP','Смерти','Убито','Метки'];
+ const row=s.classic?37:23,headings=['Герой','Ур.','HP','Смерти','Убито','Метки'];
  const columns=[8,width-194,width-156,width-112,width-67,width-23];
  function cell(value,i,line,color){
   label(value,x+columns[i],y+line*row+16,color,11,i?'center':'left')
@@ -1065,6 +1065,7 @@ function roster(s,x,y,width){
   const limit=Math.floor((width-219)/8);
   const name=p[1].length>limit?p[1].slice(0,limit-1)+'…':p[1];
   [name,p[7],Math.round(p[28]/100)+'%',p[33],p[9]].forEach((v,i)=>cell(v,i,line,color));
+  if(p[46])label(pathName(p),x+8,top+31,'#ebc593',11,'left');
   if(!p[32].length)cell('—',5,line,'#a6939b');
   p[32].forEach((id,j)=>{
    g.save();g.translate(x+width-39+17*j,top+4);g.scale(.6,.6);
@@ -1076,7 +1077,7 @@ function drawMap(s,duel,now){
  if(s.phase==5)return;
  const short=mobile||H<550,side=W>=530&&W>H;
  const tableWidth=Math.min(W-20,side?Math.max(300,W*.35):W*.94,390);
- const tableHeight=23*(s.p.length+1);
+ const tableHeight=(s.classic?37:23)*(s.p.length+1);
  let sz=short?Math.min(96,Math.floor(W*.225),Math.floor(H*.19)):Math.min(175,Math.floor(H*.218));
  let x=W-sz-(short?11:21),y=W<620?80:H<500?96:105;
  if(bigMap){
@@ -1118,7 +1119,7 @@ function drawMap(s,duel,now){
  let u=mid+m[1]*k,v=mid+m[2]*k;
  g.save();g.translate(u,v);g.rotate(.785);let side=bigMap?7:short?3:4;rect(-side,-side,2*side,2*side,'#ffc44c');rect(1-side,1-side,2*side-2,2*side-2,'#752636');g.restore();
  }
- eventMarkers(s,mid,k,bigMap,now);
+ eventMarkers(s,mid,k,bigMap,now);classicMap(s,mid,k);
  }else{
  g.beginPath();g.rect(0,0,sz,sz);g.arc(mid+s.center[0]*k,mid+s.center[1]*k,s.zone*k,0,TAU);g.fillStyle='#be092956';g.fill('evenodd');disk(mid+s.center[0]*k,mid+s.center[1]*k,s.zone*k,'#ff9379',1.5);fieldMap(s,mid,k)
  }
@@ -1140,7 +1141,7 @@ function drawMap(s,duel,now){
  roster(s,tableX,tableY,tableWidth);
  label(duel?fieldNames[s.field]:'Карта · '+s.seed,x+mid,y-14,'#ffe9bf',18,'center',true);
  const bottom=side?Math.max(y+sz,tableY+tableHeight):tableY+tableHeight;
- label(duel?'Зелёный — вы    ·    Красные — соперники':'◆ Алтарь  ·  + Очищение  ·  ▣ Сундук',W/2,bottom+20,'#ffd9a8',13);
+ label(duel?'Зелёный — вы    ·    Красные — соперники':s.classic?.site>=0?'⌂ Убежище   ·   ✦ Печать   ·   ◆ Алтарь':'◆ Алтарь  ·  + Очищение  ·  ▣ Сундук',W/2,bottom+20,'#ffd9a8',13);
  label('Коснитесь карты или нажмите '+keyFor('map'),W/2,bottom+39,'#e1cdd3',12)
  }else if(!short){
  let loc=duel?fieldNames[s.field]:Math.hypot(me[3],me[4])<380?'Святилище':regions[s.regions[(me[3]>0?1:0)+(me[4]>0?2:0)]];
@@ -1187,6 +1188,7 @@ function hud(s,now){
  $('match').classList.toggle('expanded',bigMap);
  drawMap(s,duel,now);
  if(bigMap)return;
+ classicHud(s,compact);
  if(s.phase===4&&me[5]===0){
  const target=watched(s);
  if(s.defeat)label(s.defeat+' · Старт '+s.arenaHP+' HP',W/2,compact?125:144,'#ffb398',compact?12:15);
