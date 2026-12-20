@@ -122,6 +122,7 @@ partial class Game{
         if(mask!=0)aliveMask=mask;
     }
     void ResetOutcome(){
+        foreach(var peer in peers){peer.lastAction=0;peer.replies.Clear();}
         outcome="playing";winner=winningTeam=aliveMask=0;timedOut=false;
         finalists=new int[0];places=null;
     }
@@ -198,6 +199,39 @@ partial class Game{
         party.RemoveAll(p=>p.away||p.bot);
         foreach(var p in party){p.Reset();p.x=p.y=0;}
     }
+    static bool ValidVector(Command c){
+        return !double.IsNaN(c.x)&&!double.IsNaN(c.y)&&!double.IsInfinity(c.x)&&!double.IsInfinity(c.y);
+    }
+    static void SetMotion(Fighter f,Command c){
+        f.stale=0;f.dx=Clamp(c.x,-1,1);f.dy=Clamp(c.y,-1,1);
+        if(Math.Abs(f.dx)+Math.Abs(f.dy)>=.1){f.lastX=f.dx;f.lastY=f.dy;}
+    }
+    string TryAction(Fighter f,Command c,out double wait){
+        wait=0;
+        if(phase!=2&&phase!=4)return "phase";
+        if(f.hp<=0)return "dead";
+        if(f.frozen>0){wait=f.frozen;return "frozen";}
+        if(c.op=="ability"){
+            if(f.boost>0){wait=f.boost;return "dashing";}
+            if(!f.Hidden&&f.cooldown>0){wait=f.cooldown;return "cooldown";}
+            Cast(f);
+            if(f.hero==0&&f.cooldown<=0)return "noTarget";
+        }else{
+            if(f.dash>0){wait=f.dash;return "cooldown";}
+            if(!ValidVector(c)||Math.Abs(c.x)+Math.Abs(c.y)<.1&&f.lastX==0&&f.lastY==0)return "direction";
+            SetMotion(f,c);
+            Dash(f);
+        }
+        return "ok";
+    }
+    void ActionInput(Peer peer,Command c){
+        if(c.round!=round||c.seq<=peer.lastAction||peer.player.away)return;
+        peer.lastAction=c.seq;
+        double wait;
+        string reason=TryAction(peer.player,c,out wait);
+        if(peer.replies.Count>=4)peer.replies.RemoveAt(0);
+        peer.replies.Add(new ActionReply{json="["+c.seq+",\""+c.op+"\",\""+reason+"\","+(int)Math.Ceiling(wait*1000)+"]"});
+    }
     public void Input(Peer peer,Command cmd){
         Fighter p=peer.player;
         if(cmd.op!="move"&&cmd.op!="ping")peer.notice="";
@@ -243,6 +277,7 @@ partial class Game{
             }
             return;
         }
+        if(cmd.op=="dash"||cmd.op=="ability"){ActionInput(peer,cmd);return;}
         if(!Battle||p.away||p.hp<=0)return;
         if(cmd.op=="sabotage"&&cmd.round==round){Sabotage(p);return;}
         if(cmd.op=="pact"){
@@ -254,25 +289,7 @@ partial class Game{
             return;
         }
         if(cmd.op=="use"||cmd.op=="swap"){ItemCommand(p,cmd);return;}
-        if(cmd.op=="ability"&&(phase==2||phase==4)){
-            if(!p.Hidden&&p.cooldown>0){peer.notice="Способность перезаряжается";return;}
-            if(p.frozen>0){peer.notice="Герой заморожен";return;}
-            Cast(p);
-            if(p.hero==0&&p.cooldown<=0&&p.frozen<=0&&p.boost<=0)peer.notice="Нет цели в радиусе атаки";
-        }
-        if(cmd.op=="move"||cmd.op=="dash"){
-            if(double.IsNaN(cmd.x)||double.IsNaN(cmd.y)||double.IsInfinity(cmd.x)||double.IsInfinity(cmd.y))return;
-            p.stale=0;p.dx=Clamp(cmd.x,-1,1);p.dy=Clamp(cmd.y,-1,1);
-            if(phase==2||phase==4){
-                if(Math.Abs(p.dx)+Math.Abs(p.dy)>=.1){p.lastX=p.dx;p.lastY=p.dy;}
-                if(cmd.op=="dash"){
-                    if(p.lastX==0&&p.lastY==0)peer.notice="Укажите направление рывка";
-                    else if(p.frozen>0)peer.notice="Герой заморожен";
-                    else if(p.dash>0)peer.notice="Рывок перезаряжается";
-                    else Dash(p);
-                }
-            }
-        }
+        if(cmd.op=="move"&&(phase==2||phase==4)&&ValidVector(cmd))SetMotion(p,cmd);
         if((phase==2||phase==3)&&p.cards.Length>0&&cmd.offer==p.offer&&cmd.level==p.picks){
             if(cmd.op=="pick"&&p.cards.Contains(cmd.choice))Pick(p,cmd.choice);
             if(cmd.op=="reroll"&&p.canReroll)Cards(p,true);
@@ -855,6 +872,9 @@ partial class Game{
         return seconds<=dt+1e-8?0:seconds-dt;
     }
     public void Update(double dt){
+        foreach(var peer in peers)
+            for(int i=peer.replies.Count-1;i>=0;i--)
+                if((peer.replies[i].life-=dt)<=0)peer.replies.RemoveAt(i);
         if(!Battle)return;
         time-=dt;
         if(phase==1){
@@ -1028,6 +1048,8 @@ partial class Game{
                     +",\"autoPicks\":"+p.autoPicks+",\"arenaHP\":"+(int)Math.Ceiling(p.arenaHP)
                     +",\"defeat\":\""+p.defeat+"\",\"practice\":"+(practice?1:0);
             }
+            if(p!=null&&peer.replies.Count>0)
+                own+=",\"replies\":["+string.Join(",",peer.replies.Select(r=>r.json))+"]";
             own+=PrivateRole(p);
             string layout=land==null?null:land.layout;
             if(layout!=null&&peer.sentLayout!=layout)

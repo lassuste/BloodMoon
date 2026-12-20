@@ -37,10 +37,10 @@ partial class Game {
         var m=NewMob(2,32,0);
         mobs.Add(m);
         m.hp=m.max=5000;m.speed=0;m.cd=100;
-        Input(peers[0],new Command{op="ability"});
+        Act(peers[0],"ability");
         Check(f.cooldown==Balance.Cooldown[hero],"cast");
         int count=effects.Count;
-        if(hero!=3)Input(peers[0],new Command{op="ability"});
+        if(hero!=3)Act(peers[0],"ability");
         Check(effects.Count==count,"duplicate cast");
         if(hero==0){
             m.x=35;
@@ -68,7 +68,7 @@ partial class Game {
         f.hp=12;time=.01;
         Tick(1);
         Check(phase==3&&f.hp==12&&f.cooldown==0&&f.dash==0&&shots.Count==0,"transition");
-        Input(peers[0],new Command{op="ability"});
+        Act(peers[0],"ability");
         Check(f.cooldown==0,"countdown");
         time=.01;Tick(1);
         Leave(peers[1]);
@@ -987,11 +987,11 @@ partial class Game {
         int before=gems.Count;
         Interact(host,chest.cell);Interact(guest,chest.cell);
         Check(gems.Count==before+8,"one chest reward");
-        Input(owner,new Command{op="dash"});
-        Check(host.dash==0&&owner.notice!="","no blind dash");
+        Act(owner,"dash");
+        Check(host.dash==0&&owner.replies.Last().json.Contains("direction"),"no blind dash");
         Input(owner,new Command{op="move",x=-1});
         Input(owner,new Command{op="move"});
-        Input(owner,new Command{op="dash"});
+        Act(owner,"dash");
         Check(host.dash>0&&host.vx<0,"last direction");
         guest.hp=37;guest.dx=1;
         string token=guest.session;
@@ -1004,7 +1004,7 @@ partial class Game {
         BeginArena();
         Check(host.lastX==0&&guest.arenaHP==37,"arena reset");
         time=0;Tick(1);
-        Input(owner,new Command{op="ability"});
+        Act(owner,"ability");
         Check(host.firstAbility==0&&host.firstDash<0,"arena actions only");
         Hit(host,guest,1000,true,"Снаряд");
         Check(firstContact==0,"first PvP damage");
@@ -1029,6 +1029,25 @@ partial class Game {
         Input(peers[0],new Command{op="quick"});Tick(125);
         Check(phase==2&&!timeline.Any(c=>c.kind==HuntEvent.Chest),"events off");
     }
+    void Act(Peer peer,string op){
+        Input(peer,new Command{op=op,seq=peer.lastAction+1,round=round});
+    }
+    void ActionChecks(){
+        var f=Add(1);Add(0);phase=4;round=9;time=60;
+        var peer=peers[0];
+        Input(peer,new Command{op="dash",x=1,round=9,seq=1});
+        Act(peer,"ability");
+        Check(f.cooldown==0&&peer.replies.Last().json.Contains("dashing"),"Q during dash");
+        f.boost=0;
+        Input(peer,new Command{op="ability",round=9,seq=2});
+        Input(peer,new Command{op="ability",round=8,seq=3});
+        Check(f.cooldown==0&&peer.replies.Count==2,"stale actions");
+        Act(peer,"ability");
+        Check(f.cooldown>0&&peer.replies.Last().json.Contains("ok"),"accepted cast");
+        for(int i=0;i<5;i++)Act(peer,"ability");
+        Check(peer.replies.Count==4&&peers[1].replies.Count==0,"private replies");
+        Tick(82);Check(peer.replies.Count==0,"expire replies");
+    }
     void LastTick(Mode kind,int early){
         for(int i=0;i<4;i++)Add(i);
         mode=kind;BeginMatch();if(phase!=3)BeginArena();
@@ -1048,6 +1067,7 @@ partial class Game {
         Check(outcome=="playing"&&finalists.Length==0,"reset draw");
     }
     public static void Main(){
+        new Game().ActionChecks();
         new Game().LastTick(Mode.Duel,0);
         new Game().LastTick(Mode.Classic,3);
         new Game().LastTick(Mode.Teams,0);

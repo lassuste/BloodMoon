@@ -152,7 +152,7 @@ document.addEventListener('pointerdown',()=>{if(enabled)enableAudio()},{once:tru
 document.addEventListener('click',e=>{if(e.target.closest('button'))tone(380,190,.09,'triangle',.06)});
 function soundIcon(){$('sound').innerHTML=icon(enabled?'sound':'mute')}
 soundIcon();$('sound').onclick=()=>{enabled=!enabled;prefs.set('sound',enabled?'on':'off');if(enabled)enableAudio();soundIcon()};
-function toast(s){$('toast').hidden=false;$('toast').textContent=s;clearTimeout(toastID);toastID=setTimeout(()=>$('toast').hidden=true,2400)}
+function toast(s,duration=2400){$('toast').hidden=false;$('toast').textContent=s;clearTimeout(toastID);toastID=setTimeout(()=>$('toast').hidden=true,duration)}
 function randomName(){let a=['Ворон','Мираж','Лис','Сумрак','Гроза','Филин','Искра','Тень','Метеор','Оникс','Север','Буря','Шторм'];return a[Math.floor(Math.random()*a.length)]}
 $('nick').value=prefs.get("nick")||randomName();
 $('dice').onclick=()=>{let n;do n=randomName();while(n==$('nick').value);$('nick').value=n};
@@ -402,7 +402,34 @@ $('ok').onclick=$('close').onclick=()=>{listening=null;$('veil').hidden=true};
 $('veil').onclick=e=>{if(e.target==$('veil'))$('close').click()};
 $('copy').onclick=async()=>{let input=$('url');input.select();input.setSelectionRange(0,100);
  try{if(navigator.clipboard)await navigator.clipboard.writeText(input.value);else if(!document.execCommand('copy'))throw Error();toast('Ссылка скопирована')}catch{toast('Выделите ссылку и выберите «Копировать»')}};
-function send(op,body={}){if(ws?.readyState===1)ws.send(JSON.stringify({op,...body}))}
+const reasons={phase:'Дождитесь начала боя',dead:'Герой выбыл',frozen:'Герой заморожен',dashing:'Сначала завершите рывок',cooldown:'Перезарядка',direction:'Сначала укажите направление',noTarget:'Нет цели в радиусе атаки'};
+let actionSeq=0,ack=0;
+const shown=new Map();
+function actionHint(op,reason,ms){
+ const key=op+reason,now=performance.now();
+ if(now-(shown.get(key)??-Infinity)<1200)return;
+ shown.set(key,now);
+ toast(reasons[reason]+(reason==='cooldown'?' · '+(Math.ceil(ms/100)/10)+' с':''),900);
+ tone(175,115,.07,'triangle',.03)
+}
+function acknowledge(s){
+ for(const [seq,op,reason,ms] of s.replies||[]){
+  if(seq<=ack)continue;
+  ack=seq;
+  if(+$(op).dataset.pending===seq)$(op).classList.remove('waiting');
+  if(reason!=='ok')actionHint(op,reason,ms)
+ }
+}
+function send(op,body={}){
+ if(ws?.readyState!==1)return;
+ if(op==='dash'||op==='ability'){
+  const button=$(op),seq=++actionSeq;
+  body={...body,round:state.round,seq};
+  button.dataset.pending=seq;button.classList.add('waiting');
+  setTimeout(()=>{if(+button.dataset.pending===seq)button.classList.remove('waiting')},500)
+ }
+ ws.send(JSON.stringify({op,...body}))
+}
 $('quick').onclick=()=>send('quick');
 $('practice').onclick=()=>send('practice',{hero,name:$('nick').value.trim()||randomName()});
 $('mapClose').onclick=()=>{bigMap=false};
@@ -456,7 +483,8 @@ function connect(){
  if(resuming&&!s.me&&!s.msg)return;
  resuming=false;
  seat.set(sessionKey,s.session||null);
- if(s.round!==state?.round){skipped=false;lessonStep=0}
+ if(s.round!==state?.round){skipped=false;lessonStep=0;shown.clear()}
+ acknowledge(s);
  readTerrain(s,state);arrived=performance.now();
  prev=state&&s.phase==state.phase&&s.round==state.round?state:null;state=s;
  me=s.p.find(f=>f[0]==s.me);
@@ -625,8 +653,16 @@ for(const type of ['mousedown','mouseup','auxclick'])addEventListener(type,sideB
 addEventListener('blur',()=>mouseHeld.clear());
 addEventListener('blur',resetKeys);
 $('interact').onclick=interact;
-$('dash').onpointerdown=e=>{if(e.button===0){e.preventDefault();move(true)}};
-$('ability').onpointerdown=e=>{if(e.button===0){e.preventDefault();send('ability')}};
+for(const op of ['dash','ability'])$(op).onpointerdown=e=>{
+ if(e.button!==0)return;
+ e.preventDefault();
+ if($(op).getAttribute('aria-disabled')==='true'){
+  const ms=me[op==='dash'?11:20];
+  actionHint(op,![2,4].includes(state.phase)?'phase':me[19]&8?'frozen':ms?'cooldown':'dashing',ms);
+  return
+ }
+ if(op==='dash')move(true);else send('ability')
+};
 let arena=$('arena'),g=arena.getContext('2d');
 arena.onpointerdown=e=>{if(e.button!==0)return;if(bigMap||(e.clientX>=mini.x-5&&e.clientY>=mini.y-5&&e.clientY<=mini.y+mini.size+5)){bigMap=!bigMap;return}if(!me?.[5]||joy||e.clientX>W*.75)return;arena.setPointerCapture(e.pointerId);joy={id:e.pointerId,x:e.clientX,y:e.clientY,dx:0,dy:0}};
 arena.onpointermove=e=>{if(joy?.id!=e.pointerId)return;let x=e.clientX-joy.x,y=e.clientY-joy.y,k=Math.max(1,Math.hypot(x,y)/40);joy.dx=x/k;joy.dy=y/k};
@@ -801,8 +837,8 @@ function skillButtons(s){
   const disabled=unavailable||!!time&&!(id==='ability'&&hidden)||id==='ability'&&me[12]===2;
   const key=keyFor(id),tag=[title,text,key,disabled,active].join('/');
   if(button.dataset.tag===tag)return;
-  button.dataset.tag=tag;button.disabled=disabled;
-  button.title=title;button.setAttribute('aria-label',title);
+  button.dataset.tag=tag;button.setAttribute('aria-disabled',String(disabled));
+  button.title=title;button.setAttribute('aria-label',disabled?title+' · '+(time?time+' с':'Недоступно'):title);
   button.classList.toggle('busy',!!text);button.classList.toggle('active',active);
   button.innerHTML=icon(graphic)+'<span>'+text+'</span><kbd>'+key+'</kbd>';
   if(id==='ability')button.style.setProperty('--tint',colors[me[2]])

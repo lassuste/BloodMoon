@@ -129,7 +129,8 @@ body.play{touch-action:none}
 .skill kbd{position:absolute;bottom:-7px;min-width:23px;border:1px solid #79544b;padding:2px 5px;background:#1a1020;color:var(--cream);font:bold 12px Arial;border-radius:4px}
 .skill span{position:absolute;font:bold 19px Arial;color:white;text-shadow:0 1px 5px #000}
 .skill.busy svg{opacity:.23}
-.skill:disabled{opacity:.74;border-color:#967978}
+.skill.waiting{outline:2px solid #fff3af}
+.skill[aria-disabled=true]{opacity:.74;border-color:#967978}
 .skill.active{box-shadow:0 0 15px var(--tint),inset 0 0 12px var(--tint)}
 #dash{--tint:#ffb36b}
 #veil{touch-action:pan-y}

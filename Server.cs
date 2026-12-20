@@ -19,7 +19,13 @@ using System.Drawing;
 [assembly: AssemblyFileVersion("2.0.0.2")]
 [assembly: AssemblyInformationalVersion("2.0.0-rc.2")]
 
+class ActionReply {
+    public double life=2;
+    public string json;
+}
 class Peer {
+    public int lastAction;
+    public readonly List<ActionReply> replies=new List<ActionReply>(4);
     public bool remote;
     public TcpClient socket;
     public NetworkStream stream;
@@ -67,7 +73,7 @@ class Command {
     public string op{get;set;} public string name{get;set;} public int hero{get;set;}
     public double x{get;set;} public double y{get;set;} public int choice{get;set;}
     public int level{get;set;} public int time{get;set;}
-    public int round{get;set;}
+    public int round{get;set;} public int seq{get;set;}
     public int slot{get;set;} public int version{get;set;} public int drop{get;set;}
     public int offer{get;set;} public int rule{get;set;}
 }
