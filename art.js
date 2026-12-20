@@ -168,3 +168,120 @@ function sprite(i){
 }
 const sprites=patterns.map((_,i)=>sprite(i));
 
+
+// Original inventory miniatures. All drawing stays on the pixel grid.
+const moonArtCache=new Map();
+function moonArt(item){
+ const {slot,hero,heavy}=item;
+ const key=[slot,hero,heavy].join('/');
+ if(moonArtCache.has(key))return moonArtCache.get(key);
+ const canvas=surface(24,24),ctx=canvas.getContext('2d');
+ const tone=['#47d9b2','#ff7a56','#eac772','#b894ef','#80d7ff','#f4ac52'][hero]||'#6fe5e0';
+ const steel='#99aec3',light='#fff1d2',shadow='#465576',gold='#eba85a',hide='#a8583a',ink='#241d37';
+ function box(x,y,w,h,color){ctx.fillStyle=color;ctx.fillRect(x,y,w,h)}
+ function line(x,y,a,b,color,width=1){
+  const steps=Math.max(1,Math.abs(a-x),Math.abs(y-b));
+  for(let n=0;n<=steps;n++)box(Math.round(x+(a-x)*n/steps),Math.round(y+(b-y)*n/steps),width,width,color)
+ }
+ function jewel(x,y,r,color){
+  for(let i=-r;i<=r;i++){
+   const d=r-Math.abs(i);
+   box(x-d,y+i,d*2+1,1,color);
+   box(x-d,y+i,1,1,i<0?light:shadow)
+  }
+  box(x-1,y-1,2,2,light)
+ }
+ function blade(x,y,len){
+  line(x-4,y+4,x,y,hide,2);line(x,y,x+len,y-len,shadow,4);
+  line(x,y,x+len+2,y-len-2,steel,2);line(x,y,x+len+2,y-len-2,light);
+  line(x-3,y-2,x+4,y+5,gold,2);jewel(x+1,y+1,2,tone)
+ }
+ if(slot===0&&hero===0){
+  line(5,2,5,21,steel);
+  for(let y=2;y<=20;y++){
+   const x=5+Math.round(Math.sin((y-2)*Math.PI/18)*11);
+   box(x,y,heavy?4:3,2,hide);box(x+1,y,2,1,gold)
+  }
+  line(2,12,21,12,light);line(18,9,21,12,tone);line(18,15,21,12,tone);
+  box(2,10,3,5,tone)
+ }else if(slot===0&&(hero===1||hero===4||hero===5)){
+  line(3,19,16,6,hide,3);line(3,19,16,6,gold);
+  if(hero===5){
+   line(10,2,19,11,shadow,5);line(10,1,20,11,steel,3);
+   line(8,3,18,13,gold,2)
+  }else{
+   line(10,3,10,10,gold,2);line(10,10,19,10,gold,2);
+   box(19,7,3,3,light)
+  }
+  jewel(16,6,heavy?5:4,tone);jewel(4,20,2,tone)
+ }else if(slot===0||slot===1&&hero===3){
+  if(hero===3&&!heavy){blade(6,13,7);if(!slot)blade(12,16,7)}
+  else blade(7,15,heavy?12:9)
+ }else if(slot===1){
+  for(let i=0;i<18;i++){
+   const d=9-Math.max(0,i-9);
+   box(12-d,3+i,d*2,1,gold);
+   if(d>2&&i>1)box(14-d,3+i,d*2-4,1,shadow)
+  }
+  box(11,4,2,14,tone);jewel(12,10,4,tone)
+ }else if(slot===2){
+  box(6,4,12,15,shadow);box(4,8,16,12,steel);box(7,4,10,7,steel);
+  box(6,7,4,3,light);box(4,11,16,2,gold);box(6,13,12,5,ink);
+  box(11,12,2,9,tone);box(3,13,3,8,shadow);box(18,13,3,8,shadow);jewel(12,6,3,tone)
+ }else if(slot===3){
+  box(6,4,12,17,shadow);box(8,3,8,4,ink);box(7,9,10,8,steel);
+  for(const d of [0,1]){
+   const x=2+d*13;box(x,5,7,7,shadow);box(x,4,7,5,tone);box(x+1,4,4,1,light);
+   line(6+11*d,8,11,14,gold,2)
+  }
+  box(6,17,12,2,hide);box(10,17,4,2,gold);jewel(12,11,3,tone)
+ }else if(slot===4){
+  box(6,9,12,10,steel);box(5,16,14,6,shadow);box(5,16,14,2,gold);
+  for(let i=0;i<4;i++){const y=[5,2,3,5][i];box(6+i*3,y,2,9,steel);box(6+i*3,y,2,2,light)}
+  line(2,9,6,14,steel,3);jewel(12,13,3,tone)
+ }else if(slot===5){
+  for(const [x,y] of [[11,2],[4,6]]){
+   box(x,y,8,14,hide);box(x,y,9,3,gold);box(x+1,y+4,2,6,tone);
+   box(x,y+10,12,5,shadow);box(x+6,y+10,5,3,steel);box(x,y+15,12,1,gold)
+  }
+ }else if(slot===6){
+  line(3,2,11,13,gold,2);line(20,2,12,13,gold,2);
+  jewel(12,15,7,gold);jewel(12,15,5,tone)
+ }else if(slot<9){
+  for(let i=0;i<60;i++){
+   const a=i*TAU/60;
+   box(10+Math.round(7*Math.cos(a)),12+Math.round(7*Math.sin(a)),3,3,i<30?gold:hide)
+  }
+  jewel(11,6,5,slot===7?'#f97872':'#a48fff')
+ }else{
+  box(9,2,6,8,hide);box(7,5,10,2,gold);box(8,7,8,4,steel);
+  box(5,10,14,10,steel);box(7,9,10,13,steel);box(6,13,12,6,'#cc3050');
+  box(8,17,8,4,'#a01445');box(7,11,2,5,light);box(11,16,4,2,'#ff7784')
+ }
+ const src=canvas.toDataURL();moonArtCache.set(key,src);return src
+}
+
+// Distinct silhouettes for the roaming wraith, archer, axe fighter and spitter.
+const moonMonsterArt={};
+for(const [kind,source] of [[2,8],[3,9],[4,0],[5,11],[6,12]]){
+ const sprite=sprites[source],c=surface(sprite.width+10,sprite.height+4),ctx=c.getContext('2d');
+ ctx.drawImage(sprite,3,2);
+ if(kind===2){
+  ctx.fillStyle='#be7756';ctx.fillRect(c.width-6,4,2,c.height-4);
+  ctx.fillStyle='#f7d994';ctx.fillRect(c.width-7,1,4,5);ctx.fillRect(c.width-6,0,2,2)
+ }else if(kind===3){
+  ctx.fillStyle='#98ffe6';ctx.fillRect(4,c.height-4,2,3);ctx.fillRect(10,c.height-5,2,5);
+ }else if(kind===6){
+  ctx.fillStyle='#ddff70';ctx.fillRect(3,c.height-8,3,4);ctx.fillRect(11,c.height-6,5,2)
+ }else{
+  const x=c.width-8;
+  ctx.fillStyle='#ce8752';ctx.fillRect(x,3,2,c.height-6);
+  if(kind===4){
+   for(let y=3;y<c.height-3;y++)ctx.fillRect(x+Math.round(5*Math.sin((y-3)/(c.height-6)*Math.PI)),y,2,1);
+   ctx.fillStyle='#ffeead';ctx.fillRect(x-4,12,12,1)
+  }else{
+   ctx.fillStyle='#999ec0';ctx.fillRect(x-3,4,10,5);ctx.fillStyle='#ffd9b2';ctx.fillRect(x+5,3,2,8)
+  }
+ }
+ moonMonsterArt[kind]=c
+}

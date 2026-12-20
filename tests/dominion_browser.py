@@ -37,11 +37,28 @@ with sync_playwright() as pw:
             p.keyboard.down('a')
             wait('me.x < '+str(x-18))
             p.keyboard.up('a')
+        assert p.locator('.heroStats div').count() == 6
+        p.hover('[data-slot="0"]')
+        wait("!moonTip.hidden && moonTip.innerText.includes('Если снять') && moonTip.innerText.includes('Урон')")
         p.drag_and_drop('[data-slot="0"]', '[data-cell="2"]')
         wait('moonEquip(0) == null && me.bag.some(i=>i.place===2)')
+        p.click('[data-op="filter"][data-id="2"]')
+        assert p.locator('.gridBag button').count() == 0
+        p.click('[data-op="filter"][data-id="1"]')
+        p.click('[data-op="sort"]')
+        wait('me.bag.some(i=>i.slot===0 && i.place===0)')
+        p.hover('.gridBag button')
+        wait("!moonTip.hidden && moonTip.innerText.includes('Если надеть')")
         p.click('.gridBag button')
         p.click('[data-op="equip"]')
         wait('!!moonEquip(0)')
+        p.keyboard.press('Tab')
+        wait("pane === 'tree'")
+        for branch in range(3):
+            p.click(f'[data-op="branch"][data-id="{branch}"]')
+            assert p.locator('[data-node]').count() == 20
+            p.hover('[data-node="20"]')
+            wait("!moonTip.hidden && moonTip.innerText.includes('19')")
         p.keyboard.press('Escape')
         wait('me.manual && !pane')
         p.keyboard.down('a')

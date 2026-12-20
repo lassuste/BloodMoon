@@ -1,4 +1,8 @@
 'use strict';
+const moonSpecies=['Костяной воин','Ночная мышь','Копейщик','Привидение','Лучник','Варвар','Плевун','Слизень','Страж','Маг','Паразит'];
+let moonCursor=null;
+arena.addEventListener('pointermove',e=>moonCursor=[e.clientX,e.clientY]);
+arena.addEventListener('pointerleave',()=>moonCursor=null);
 const moonRegions=['Чаща','Топи','Карьер','Руины'];
 const moonFloors=['#182c29','#202935','#402c30','#282035','#27202d','#222d24'];
 const moonArea=(x,y)=>(x>0?1:0)+(y>0?2:0);
@@ -55,11 +59,17 @@ function moonGate(x,y,text,sub,t,open=true){
 }
 function moonGround(x,y,w,h,t){
  const base=me.room<0,farm=me.room>0,edge=state.edge;
- const ex=base?386:farm?534:edge,ey=base?246:farm?334:edge;
- g.save();g.beginPath();g.rect(-ex,-ey,2*ex,2*ey);g.clip();
+ const ex=base?386:farm?state.farm[0]+16:edge,ey=base?246:farm?state.farm[1]+16:edge;
+ g.save();
+ if(base){g.beginPath();g.rect(-ex,-ey,2*ex,2*ey);g.clip()}
  for(let i=Math.floor((x-w)/48);i<=(x+w)/48;i++)for(let j=Math.floor((y-h)/40);j<=(y+h)/40;j++){
   const a=i*48,b=j*40,n=Math.abs(Math.imul(i,73471)^Math.imul(j,16567)^2329),region=base?4:farm?5:moonArea(a,b);
   rect(a,b,49,41,moonFloors[region]);
+  if(!base&&(Math.abs(a+24)>ex||Math.abs(b+20)>ey)){
+   rect(a,b,48,40,'#080e20aa');
+   if(n%3===0)terrainTile(farm||region===0?'T':'R',a,b,n%123,t);
+   continue
+  }
   if(base){
    rect(a,b,47,39,n%3?'#3b3040':'#413342');
    rect(a+2,b+1,43,2,'#58434b');
@@ -85,15 +95,23 @@ function moonGround(x,y,w,h,t){
    }
   }
  }
+ if(!base&&!farm){
+  for(const d of [-1,1]){
+   rect(d*edge-2,-edge,4,edge*2,'#b98b66');
+   rect(-edge,d*edge-2,edge*2,4,'#b98b66')
+  }
+  const haze=Math.max(0,1-Math.hypot(me.x,me.y)/2600);
+  if(haze)rect(x-w,y-h,w*2,h*2,'rgba(151,21,35,'+haze*.24+')');
+ }
  if(base||farm){
-  for(let i=-ex;i<ex+25;i+=56)for(let d of [-1,1])terrainTile(base?'R':'T',i,d*ey,1,t);
-  for(let j=-ey;j<ey;j+=56)for(let d of [-1,1])terrainTile(base?'R':'T',d*ex,j,1,t)
+  for(let i=-ex;i<ex+25;i+=56)if(Math.abs(i-x)<w)for(let d of [-1,1])if(Math.abs(d*ey-y)<h)terrainTile(base?'R':'T',i,d*ey,1,t);
+  for(let j=-ey;j<ey;j+=56)if(Math.abs(j-y)<h)for(let d of [-1,1])if(Math.abs(d*ex-x)<w)terrainTile(base?'R':'T',d*ex,j,1,t)
  }
  g.restore();
  if(base){
   for(let d of [-1,1]){
    moonTorch(d*132,-169,t);moonTorch(d*132,145,t);
-   for(let j=0;j<3;j++)terrainTile('B',d*255+j*24-24,165,j,t)
+   terrainTile('R',d*287,169,1,t)
   }
   moonGate(-255,0,'Полигон','Личная зона',t);
   moonGate(255,0,'Общий мир',me.level>=3?'PvPvE':'Уровень '+me.level+' / 3',t,me.level>=3);
@@ -102,7 +120,7 @@ function moonGround(x,y,w,h,t){
   terrainTile('B',54,-125,0,t);
   label('Торговец',0,-166,'#ffdc8a',16);
   moonFlag(-45,167,me.flag,t);terrainTile('B',16,150,0,t);label('Личный сундук · '+keyFor('bag'),0,193)
- }else if(farm)moonGate(0,255,'','',t);
+ }else if(farm)moonGate(0,state.farm[2],'На базу','',t);
  else{
   for(const [a,b] of state.rocks)terrainTile(moonArea(a,b)===0?'T':'R',a,b,1,t);
   for(const b of state.bases){
@@ -115,11 +133,7 @@ function moonGround(x,y,w,h,t){
    terrainTile(['B','g','C','O','B'][event.kind],a,b,0,t);label(event.name,a,b-54,'#ecafff',19)
   }
  }
- for(const c of state.camps)if(c.room===me.room){
-  const [a,b]=c.at;
-  disk(a,b,34,'#0e0b1699');moonTorch(a,b,t);
-  label(c.left?'Новая волна · '+c.left+' с':c.count>6?'Логово':'Лагерь',a,b+43,'#e3bf91',13)
- }
+
 }
 function moonFort(b,t){
  const [x,y]=b.at,c=moonTint(b.owner);
@@ -149,7 +163,7 @@ function moonDrawMap(ctx,size,inset=false){
   if(box)ctx.rect(x*scale-r,y*scale-r,r*2,r*2);else ctx.arc(x*scale,y*scale,r,0,TAU);
   ctx.fill()
  };
- if(!me.room)dot([me.x,me.y],680*scale,'#2f4848');
+ if(!me.room)dot([me.x,me.y],state.sight*scale,'#2f4848');
  if(me.room<0)dot(me.home,365*scale,'#59414a');
  for(const b of state.towers)if(b.owner===me.flag)dot(b.at,780*scale,'#254242');
  for(const b of state.bases)dot(b.at,4,moonTint(b.flag),true);
@@ -169,15 +183,20 @@ function moonMini(){
 function renderRealm(now){
  const t=now/1000,base=me.room<0;
  moonShake=Math.max(0,moonShake-.016);
- const viewport=pane?W-435:W;
- const k=Math.max(.45,Math.min((H-155)/(base?500:700),(viewport-55)/(base?820:1100),1.25));
- const cx=me.room?0:me.x,cy=me.room?0:me.y;
- const x=Math.round(viewport/2-cx*k+(Math.random()-.5)*moonShake*moonOptions.shake),y=Math.round(H/2-cy*k+8);
+ const viewport=pane?W-moonPanel.offsetWidth-18:W;
+ const halfX=me.room>0?state.farm[0]:state.edge;
+ const halfY=me.room>0?state.farm[1]:state.edge;
+ // Fit a rectangle inside the server vision range. The camera stops at the playable edge.
+ const k=base?Math.min((H-155)/500,(viewport-35)/800,1.25):Math.hypot(viewport,H)/(state.sight*1.94);
+ const clampView=(pos,limit)=>Math.max(-limit,Math.min(limit,pos));
+ const cx=base?0:clampView(me.x,halfX-Math.max(0,viewport/2-100)/k);
+ const cy=base?0:clampView(me.y,halfY-Math.max(0,H/2-150)/k);
+ const x=Math.round(viewport/2-cx*k+(Math.random()-.5)*moonShake*moonOptions.shake);
+ const y=Math.round(H/2-cy*k+(base?8:0));
  moonCamera={x,y,k};
- rect(0,0,W,H,'#0e0b17');
+ rect(0,0,W,H,base?'#0e0b17':moonFloors[me.room?5:moonArea(me.x,me.y)]);
  g.save();g.translate(x,y);g.scale(k,k);
- if(!me.room){g.beginPath();g.arc(cx,cy,680,0,TAU);g.clip()}
- moonGround(cx,cy,W/2/k+60,H/2/k+60,t);
+ moonGround(cx,cy,viewport/2/k+60,H/2/k+60,t);
  for(const d of state.loot)if(d.room===me.room){
   const [a,b]=d.at,c=d.gear?.rare?'#83beff':'#ffd682';
   shine(a,b,24,c+'77');label(d.gear?'✧':'●',a,b,c,22);
@@ -200,38 +219,48 @@ function renderRealm(now){
   }
  }
  for(const u of state.units)if(u.room===me.room){
-  const [a,b]=u.at,hero=u.sprite<6,s=sprites[u.sprite],c=hero||u.flag>=0?moonTint(u.flag):'#fc775b';
+  const [a,b]=u.at,hero=u.sprite<6,s=moonMonsterArt[u.sprite-6]||sprites[u.sprite],c=hero||u.flag>=0?moonTint(u.flag):'#fc775b';
   const scale=hero?3:u.sprite===14?2.7:2.35,w=s.width*scale,h=s.height*scale;
   disk(a,b,20,'#0a051b88');
   if(u.shield||u.id===me.target||u.id===me.id||u.cold)disk(a,b-6,u.shield?35:23,u.cold?'#9ae6ff':u.shield?'#82bffd':c,2);
   if(u.hit||u.dash)shine(a,b-12,65,'rgba(255,195,118,'+moonOptions.flash/100+')');
-  g.drawImage(s,a-w/2,b-h+10+Math.sin(t*7+u.id)*1.6,w,h);
-  bar(a-21,b-h+1,42,4,u.hp/u.max,c);
-  if(hero||u.flag>=0)label((moonSigns[u.flag]||'')+' '+u.name,a,b-h-5,c,13);
+  g.drawImage(s,a-w/2,b-h+10+Math.sin(t*7+u.id)*(u.sprite===9?6:1.6),w,h);
+  const hovered=!hero&&moonCursor&&Math.abs(moonCursor[0]-x-a*k)<24*k&&
+   Math.abs(moonCursor[1]-y-(b-h/2)*k)<h*.7*k;
+  if(hero||u.hp<u.max||hovered)bar(a-21,b-h+1,42,4,u.hp/u.max,c);
+  if(hovered&&!u.wind)label(moonSpecies[u.sprite-6]+' · '+u.hp,a,b-h-8,c,13);
+  if(hero||u.flag>=0&&!hovered)label((moonSigns[u.flag]||'')+' '+u.name,a,b-h-5,c,13);
   if(u.wind)label('!',a,b-h-8,'#ff976c',20)
  }
  for(const bolt of state.shots)if(bolt.room===me.room){
-  const [a,b]=bolt.at,c=colors[bolt.color]||'#ff5347';
+  const [a,b]=bolt.at,c=bolt.color===8?'#d590ff':colors[bolt.color]||'#ff5347';
   shine(a,b,20,c);disk(a,b,6,c);disk(a,b,2,'#fff')
  }
  if(manualAim()&&moonAim.some(Boolean))disk(me.x+moonAim[0],me.y+moonAim[1],11,'#ffd678',2);
  g.restore();
  const loc=base?'Убежище':me.room?'Полигон':moonRegions[moonArea(me.x,me.y)];
- rect(14,13,276,101,'#100b1be8');
+ rect(14,13,276,66,'#100b1be8');
  label(moonSigns[me.flag]+' '+names[me.hero]+' · Ур. '+me.level,26,36,moonTint(me.flag),16,'left');
  label(me.hearts?'♥ '.repeat(me.hearts):'Последняя жизнь',278,36,'#ff6e75',me.hearts?18:13,'right');
  bar(26,46,250,15,me.hp/me.max,'#b63c47');label(me.hp+' / '+me.max,151,58,'#fff0cf',12);
  bar(26,66,250,5,me.xp/me.need,'#6adaae');
- label(me.xp+'/'+me.need+' XP     '+me.gold+' зол.     '+me.ore+' руды     '+me.coins+' ☾',26,95,'#f8d794',14,'left');
- if(me.curse)label('Проклятие · −10% урона · '+me.curse+' с',26,137,'#ed92ff',15,'left');
+
+ if(me.curse)label('Проклятие · −10% урона · '+me.curse+' с',26,101,'#ed92ff',15,'left');
  label(loc+'   ·   '+timeFmt(state.t),W/2,36,'#ffdd9e',22,'center',true);
- label('Башни '+me.held+' / '+state.count+'    ·    В игре '+state.alive,W/2,60);
- if(state.encounter)label(state.encounter.name+' · '+moonRegions[state.encounter.district]+' · '+state.encounter.left+' с',W/2,84,'#e8a4ff');
- if(!pane&&me.room<=0)moonMini();
+ if(!me.room)label('Башни '+me.held+' / '+state.count+(Math.hypot(me.x,me.y)<1350?'   ·   Смертельная зона':''),W/2,60);
+ if(!me.room&&state.encounter)label(state.encounter.name+' · '+moonRegions[state.encounter.district]+' · '+state.encounter.left+' с',W/2,84,'#e8a4ff');
+ if(!pane&&(!me.room||base&&state.units.some(u=>u.room===0)))moonMini();
  else if(pane==='map'&&$('moonMap'))moonDrawMap($('moonMap').getContext('2d'),370);
  const n=moonNearby();
- const hint=base?me.level<3?'Идите влево к полигону · '+keyFor('interact')+' у двери':'Справа открыт выход в общий мир':me.room?
- (me.level<3?'Получите 3-й уровень · Дверь на базу внизу':'Выход открыт · Вернитесь на базу через нижнюю дверь'):
- 'Уничтожьте гарнизон и удерживайте кольцо';
- label(n?'[ '+keyFor('interact')+' ]  '+n[1]:hint,viewport/2,H-87,n?'#98ffda':'#ffdfaa',16)
+ if(n)label('[ '+keyFor('interact')+' ]  '+n[1],viewport/2,H-87,'#98ffda',16);
+ else if(base&&me.level===1&&!pane)label('К левой двери · '+keyFor('interact'),viewport/2,H-87,'#ffdfaa',15);
+ if(me.room>0){
+  const [dx,dy]=[-me.x,state.farm[2]-me.y];
+  const distance=Math.hypot(dx,dy);
+  if(distance>180){
+   const a=Math.atan2(dy,dx);
+   const arrow='→↘↓↙←↖↑↗'[(Math.round(a*4/Math.PI)+8)%8];
+   label(arrow+' База',viewport/2,H-115,'#ffe9b2',15);
+  }
+ }
 }

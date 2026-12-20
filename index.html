@@ -447,20 +447,53 @@ body:has(#decision:not([hidden])):has(#veil:not([hidden])) #toast{display:none}
 #moonDock,.moonBox{position:absolute;padding:8px;text-align:center;left:50%;transform:translateX(-50%);bottom:14px;white-space:nowrap}
 .moonBox{bottom:50%;transform:translate(-50%,50%);max-width:620px;white-space:normal;max-height:80vh;overflow:auto;padding:22px}
 #moonDock kbd{color:#9df2d5}
-#moonPanel .moonNodes{display:flex;list-style:none;padding:0;gap:2px;margin:6px 0}
-#moonPanel .moonNodes li{position:relative;text-align:center;font-size:11px;width:20%;color:#c6a9a7;line-height:1.2;overflow-wrap:anywhere}
-#moonPanel .moonNodes li:before{content:"";position:absolute;top:11px;height:2px;background:#574253;left:-3px;right:-3px}
-#moonPanel .moonNodes span{position:relative;display:block;width:24px;line-height:22px;border-radius:50%;border:1px solid #806253;margin:0 auto 5px;background:#271c28}
-#moonPanel .moonNodes .next span{color:#ffdc94;border-color:#efb54f;box-shadow:0 0 9px #fab74b44}
+#moonPanel.bag{width:648px}
+#moonPanel.tree{width:540px}
+#moonPanel .bagLayout{display:grid;grid-template-columns:220px 1fr;gap:14px}
+#moonPanel .bagHead,.bagTools,.branchBar,.branchTabs,.itemActions,.shopRow{display:flex;align-items:center;gap:5px}
+#moonPanel .bagHead{height:42px;justify-content:center}
+#moonPanel .bagHead button{padding:6px 9px;margin:0}
+#moonPanel .gridBag,#moonPanel .worn{display:grid;grid-template:repeat(6,42px)/repeat(8,1fr);gap:3px}
+#moonPanel .worn{grid-template:repeat(3,1fr)/repeat(3,1fr);height:267px}
+#moonPanel .gridBag>*,#moonPanel .worn button{min-width:0;min-height:0;border:1px solid #483442;background:#191420;margin:0}
+#moonPanel .gridBag button,#moonPanel .worn button{padding:2px;cursor:grab;background:radial-gradient(ellipse at 50% 40%,#483348,#2c1f2c);border-color:#795546}
+#moonPanel .gridBag button:hover,#moonPanel .worn button:hover,#moonPanel button.chosen{box-shadow:inset 0 0 0 2px #ffc268}
+#moonPanel .gridBag .occupied{background:repeating-linear-gradient(45deg,#251b26,#251b26 3px,#342635 3px,#342635 5px)}
+#moonPanel .worn button{flex-direction:column;gap:3px}
+#moonPanel .worn small{font-size:11px}
+#moonPanel .worn .empty{background:#140f1b;border:1px dashed #634b50;cursor:default}
+#moonPanel .empty img{opacity:.22;filter:grayscale(1)}
+#moonPanel :is(.gridBag,.worn) .rare{background:radial-gradient(#253b5c,#18192f);border-color:#6b95c1}
+.itemArt{width:42px;height:42px;object-fit:contain;image-rendering:pixelated;filter:drop-shadow(1px 3px 1px #080514);pointer-events:none}
+.gridBag .itemArt{max-height:100%;max-width:100%}
+.worn .itemArt{width:50px;height:50px}
+.bagTools,.branchBar{justify-content:space-between;margin:9px 0}
+#moonPanel .heroStats{display:grid;grid-template-columns:repeat(3,1fr);column-gap:22px;row-gap:5px;border-top:1px solid #543640;padding:12px 0;font-size:13px;color:#d4c3bb}
+.heroStats b,#moonTip span{float:right}
+#moonPanel .itemActions{flex-wrap:wrap;margin-bottom:8px}
+.itemActions b,.shopRow>div{flex:1}
+#moonPanel summary{color:#efc187;cursor:pointer}
+#moonPanel .shopRow{gap:12px;padding:8px;border-top:1px solid #45313e}
+.shopRow:hover{background:#422732}
+#moonPanel .branchTabs button{flex:1;display:block;margin:0;min-height:61px}
+#moonPanel .branchTabs small{margin-top:5px}
+#moonPanel .moonNodes{display:flex;list-style:none;padding:7px 0;gap:4px;margin:0;background:#160f1c}
+#moonPanel .moonNodes:nth-of-type(even){flex-direction:row-reverse;background:#231826}
+#moonPanel .moonNodes li{position:relative;text-align:center;font-size:12px;width:20%;color:#c6a9a7;line-height:1.15;cursor:help}
+#moonPanel .moonNodes li:before{content:"";position:absolute;top:15px;height:2px;background:#574253;left:-3px;right:-3px}
+#moonPanel .moonNodes li:last-child:before,#moonPanel .moonNodes:nth-of-type(even) li:first-child:before{right:50%;left:0}
+#moonPanel .moonNodes li:first-child:before,#moonPanel .moonNodes:nth-of-type(even) li:last-child:before{left:50%;right:0}
+#moonPanel .moonNodes:not(:last-of-type) li:last-child:after{content:"↓";position:absolute;bottom:-14px;left:46%;color:#eabb69;z-index:1}
+#moonPanel .moonNodes span{position:relative;display:block;width:31px;line-height:29px;border-radius:50%;border:1px solid #806253;margin:0 auto 6px;background:#271c28}
+#moonPanel .moonNodes .next span,#moonPanel .moonNodes li:hover span{color:#ffdc94;border-color:#efb54f;box-shadow:0 0 9px #fab74b44}
 #moonPanel .moonNodes .owned span{color:#8cffde;border-color:#7edbc2;background:#203438}
-#moonPanel .gridBag{display:grid;grid-template:repeat(6,39px)/repeat(8,1fr);gap:2px;margin:9px 0}
-#moonPanel .gridBag>*{background:#241c2a;border:1px solid #473343;margin:0}
-#moonPanel .gridBag button{background:#462833;z-index:1;cursor:grab;padding:2px;font:20px Georgia}
-#moonPanel button.rare{color:#91d5ff;border-color:#6390ad}
-#moonPanel button.chosen{box-shadow:inset 0 0 0 2px #ffc268}
-#moonPanel .worn{display:grid;grid-template-columns:repeat(3,1fr)}
-#moonPanel .worn button{min-width:0;font-size:12px;padding:7px 3px}
-#moonPanel .worn button:disabled{opacity:.57}
+#moonTip{position:fixed;z-index:12;pointer-events:none;background:#160f20fa;border:1px solid #b68450;padding:14px;width:290px;border-radius:6px;box-shadow:0 10px 24px #000b;font-size:14px;line-height:1.55}
+#moonTip b{color:#ffda8f;font-size:16px}
+#moonTip small{display:block;color:#cebfca}
+#moonTip p{margin:6px 0;color:#eadcd2}
+#moonTip hr{border:0;border-bottom:1px solid #573c43}
+#moonTip .positive{color:#86e2af}
+#moonTip .negative,#moonTip em{color:#ff8c76}
 #moonPanel canvas{width:100%;border:1px solid #795141}
 </style></head>
 <body>
@@ -552,7 +585,7 @@ body:has(#decision:not([hidden])):has(#veil:not([hidden])) #toast{display:none}
 <div id="share"><h2>Пригласить друзей</h2><p>Подключитесь к одной сети Wi-Fi и откройте ссылку или отсканируйте код.</p>
 <canvas id="qr"></canvas><input id="url" aria-label="Ссылка на игру" readonly><button class="action" id="copy">Скопировать ссылку</button>
 </div>
-<div id="rules" hidden><h2>Как играть</h2><small>BloodMoon II · 3.0.0-pvpve.1</small>
+<div id="rules" hidden><h2>Как играть</h2><small>BloodMoon II · 3.0.0-pvpve.2</small>
 <div class="help">
 <p><b>1. Соберите отряд.</b> Войдите в лобби и пригласите до 7 друзей. Первый игрок выбирает длительность охоты и арены и начинает матч. Если вы один, выйдет бот. «Быстрая партия» запускает 3 минуты охоты и минуту арены. В пустом лобби можно попробовать героя с подсказками.</p>
 <p><b>Управление.</b> Нажмите значок клавиатуры, выберите цифру и нажмите боковую кнопку мыши М4 или М5. Рывок без движения повторяет последнее направление. После появления героя сначала сделайте шаг. Светлое кольцо отмечает цель автоатаки.</p>

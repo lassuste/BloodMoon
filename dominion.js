@@ -3,7 +3,7 @@ const moonPanel=$('moonPanel'), moonHud=$('moonHud');
 const moonFlags=['#65e2cf','#ff755f','#a3acff','#ffbf55','#bbef73','#e193ff','#ff8abb','#70c1ff'];
 const moonSigns='◆✦▲✚●✶⬟■';
 const moonBranches=[
- ['Снайпер','Прицельный выстрел','Метка на 4 с','Пробитие цели','Усиленная метка'],
+ ['Снайпер','Точный выстрел','Метка на 4 с','Пробитие цели','Усиленная метка'],
  ['Ловчий','Растяжка на 7 с','Замедление','Шире зона','Вторая ловушка'],
  ['Застрельщик','Веер из семи стрел','Ускорение после рывка','Сильнее залп','Ответный залп после рывка'],
  ['Пиромант','Вспышка огня','Ожог на 3 с','Сильнее горение','Взрыв горящих целей'],
@@ -14,13 +14,13 @@ const moonBranches=[
  ['Дуэлянт','Парирование','Контрудар','Дольше окно','Усиленное отражение'],
  ['Тень','Скрытность и скорость','Удар из тени','Дольше скрытность','Ускорение на выходе'],
  ['Алхимик','Облако яда','Отравление','Накопление яда','Долгий яд после выхода'],
- ['Преследователь','Метка и ускорение','Бонус против раненых','Усиление метки','Уход после добивания'],
+ ['Преследователь','Метка и ускорение','Бонус против раненых','Долгая метка','Уход после добивания'],
  ['Ледяное копьё','Выстрел льдом','Сквозное копьё','Сильнее удар','Раскол на три осколка'],
  ['Метель','Ледяной вихрь','Расширение','Замедление группы','Долгий холод'],
  ['Ледяной панцирь','Блок и холод','След после рывка','Дольше блок','Ускорение при попадании'],
  ['Цепь','Цепной разряд','Ещё одна цель','Ещё одна цель','Бонус за плотную группу'],
- ['Грозовая метка','Грозовая зона','Повторные разряды','Сильнее разряды','Тройной финальный удар'],
- ['Громовой рывок','Прыжок с разрядом','Усиление удара','Сброс рывка','Ускорение при приземлении']
+ ['Грозовая метка','Грозовая зона','Дольше гроза','Сильнее разряды','Тройной финальный удар'],
+ ['Громовой рывок','Прыжок с разрядом','Усиление удара','Сброс рывка','Ускорение после рывка']
 ];
 const moonSlots=['Оружие','Вторая рука','Шлем','Корпус','Перчатки','Сапоги','Амулет','Кольцо I','Кольцо II','Зелье'];
 const moonWeapons=['Короткий лук','Огненный жезл','Меч','Парные кинжалы','Ледяной посох','Грозовой молот'];
@@ -57,18 +57,18 @@ function moonCmd(name,choice=0,slot=0){
 function moonOpen(id){
  const was=manualAim();pane=pane===id?'':id;
  if(was!==manualAim())moonAim=[0,0];
- moonCache='';chosen=dragID=0;moonUI()
+ moonCache='';chosen=dragID=0;treeBranch=-1;bagCategory=0;hideMoonTip();moonUI()
 }
 function moonAt(at){return Math.hypot(me.x-at[0],me.y-at[1])}
 function moonFocus(){
- const others=state.units.filter(u=>u.sprite<6&&u.room===0&&u.id!==me.id&&moonAt(u.at)<=680).sort((a,b)=>moonAt(a.at)-moonAt(b.at));
+ const others=state.units.filter(u=>u.sprite<6&&u.room===0&&u.id!==me.id&&moonAt(u.at)<=state.sight).sort((a,b)=>moonAt(a.at)-moonAt(b.at));
  moonCmd('focus',me.target?0:others[0]?.id||0)
 }
 function moonNearby(){
  const tower=!me.room&&state.towers.find(t=>moonAt(t.at)<=144);
  const item=state.loot.filter(i=>i.room===me.room&&moonAt(i.at)<=95).sort((a,b)=>moonAt(a.at)-moonAt(b.at))[0];
  const event=!me.room&&state.encounter?.at&&moonAt(state.encounter.at)<=100&&!state.encounter.used;
- let door=me.room<0?moonAt([-255,0])<105?'На полигон':moonAt([255,0])<105?'В общий мир':'':moonAt(me.room?[0,260]:me.home)<105?'На базу':'';
+ let door=me.room<0?moonAt([-255,0])<105?'На полигон':moonAt([255,0])<105?'В общий мир':'':moonAt(me.room?[0,state.farm[2]]:me.home)<105?'На базу':'';
  if(door)return ['door',door];
  if(tower&&tower.owner===me.flag&&tower.stock&&moonAt(tower.at)<=62)return ['chest','Забрать ☾ '+tower.stock];
  if(event)return ['event',['Защитить','Закрыть','Забрать','Реликвия','Амулет · 30 з.'][state.encounter.kind]];
@@ -114,11 +114,12 @@ function moonClick(e){
 }
 function leaveRealm(){
  resetKeys();state=prev=me=null;lastPhase=-1;lastUI='';pane='';
- moonPanel.hidden=moonHud.hidden=true;document.body.classList.remove('dominion')
+ hideMoonTip();moonPanel.hidden=moonHud.hidden=true;document.body.classList.remove('dominion')
 }
 function acceptRealm(s){
  const fresh=!state?.realm||state.round!==s.round||state.me!==s.me;
  if(fresh){
+  treeBranch=-1;bagCategory=0;hideMoonTip();
   resetKeys();$('close').click();lastUI=moonCache=moonHudCache=pane='';chosen=dragID=0;moonAim=[0,0];
   document.body.classList.toggle('dominion',!!s.me);document.body.classList.toggle('play',!!s.me);
   $('lobby').hidden=true;$('setup').hidden=!!s.me;
@@ -144,61 +145,233 @@ function moonItem(i){
 }
 const moonPower=i=>i?i.level+i.bonus:0;
 const moonEquip=s=>me.bag.find(i=>i.slot===s&&i.place===-1);
-function moonInfo(i){
- const p=moonPower(i),equipped=moonEquip(i.slot),diff=p-moonPower(equipped);
- const props=['Удар +'+p*2,'Броня +'+p,'HP +'+p*4,'HP +'+p*9,'Удар +'+p,'Скорость +'+p*4,'HP +'+p*6,'Удар +'+p,'Откат −'+p*.25+' с','Лечение 35 HP'];
- return `<b>${moonItem(i)}${i.rare?' ✧':''}</b> · ${i.hero<0?'Все классы':names[i.hero]}
- <small>${moonSlots[i.slot]} · ${i.w}×${i.h} · Ур. ${i.level} · Требуется ${i.level} ур.</small>
- ${props[i.slot]}${i.slot>1&&i.slot<6?' · Броня +'+p:''}${i.heavy?' · +25% урона, пауза +18%, обе руки':''}
- ${i.place!==-1&&i.slot<9?' · Сила '+(diff>=0?'+':'')+diff+(i.heavy&&moonEquip(1)?' · снимет вторую руку':i.slot===1&&moonEquip(0)?.heavy?' · снимет оружие':''):''}`
-}
+let bagCategory=0,treeBranch=-1;
+const itemType=i=>i.slot<2?1:i.slot<6?2:i.slot<9?3:0;
+const artTag=i=>`<img draggable="false" alt="" class="itemArt" src="${moonArt(i)}">`;
 const mb=(name,title,id=0,disabled=false,extra='')=>`<button data-op="${name}" data-id="${id}" ${disabled?'disabled':''} ${extra}>${title}</button>`;
-function moonPack(){
- const base=me.room<0,items=me.bag,i=items.find(a=>a.id===chosen);
- function tile(v,k){
-  const grid=k===undefined;
-  const pos=grid?`style="grid-area:${1+Math.floor(v.place/8)} / ${1+v.place%8} / span ${v.h} / span ${v.w}"`:'';
-  const text=grid?'⚔◈♜♛✊♟♦○○✚'[v.slot]:moonSlots[k]+(v?' +'+moonPower(v):k===1&&moonEquip(0)?.heavy?' ×':' —');
-  return mb('inspect',text,v?.id||0,!v,`class="${v?.rare?'rare':''} ${i&&v===i?'chosen':''}" title="${v?moonItem(v):moonSlots[k]}" draggable="${!!v}" ${grid?'':'data-slot="'+k+'"'} ${pos}`)
- }
- const cells=Array.from({length:48},(_,j)=>`<div data-cell="${j}" style="grid-area:${1+Math.floor(j/8)} / ${1+j%8}"></div>`).join('');
- return `<small>${me.combat?'Смена через '+me.combat+' с':'Выберите предмет или перетащите в слот'}</small>
- <div class="worn">${moonSlots.slice(0,9).map((_,k)=>tile(moonEquip(k),k)).join('')}</div>
- <div class="gridBag">${cells}${items.filter(a=>a.place>=0).map(v=>tile(v)).join('')}</div>
- ${i?'<article>'+moonInfo(i)+'<br>'+(
- i.place===-2?mb('retrieve','Взять',i.id):
- (i.place===-1?mb('remove','Снять',i.id,me.combat):i.slot===9?mb('drink','Выпить',i.id):mb('equip','Надеть',i.id,me.combat||i.level>me.level||i.hero>=0&&i.hero!==me.hero))+
- (base&&i.slot!==9?mb('forge','Перековать · 8 руды',i.id,me.combat||me.ore<8||me.forges>=3):'')+
- (i.place>=0?base?mb('store','В сундук',i.id)+mb('sell','Продать · '+Math.floor(i.price/2),i.id,i.starter):mb('drop','Выбросить',i.id):''))+'</article>':''}
- ${base?'<b>Сундук · '+me.bank+' золота · '+me.storedOre+' руды</b><br>'+mb('deposit','Внести всё')+mb('withdraw','Забрать всё')+'<br>'+items.filter(a=>a.place===-2).map(v=>mb('inspect',moonItem(v),v.id)).join(''):''}`
+const statUnits={hp:'Здоровье',attack:'Урон',speed:'Скорость',reduction:'Защита',interval:'Удар каждые',cooldown:'Откат навыка'};
+function statValue(key,value){
+ const n=Number(value.toFixed(2)).toLocaleString('ru');
+ if(key==='interval'||key==='cooldown')return n+' с';
+ return key==='reduction'?n+'%':n
 }
-moonPanel.ondragstart=e=>{dragID=+e.target.dataset.id;e.dataTransfer.setData('text/plain',String(dragID))};
+function equipmentStats(){
+ const s=me.stats;
+ return {hp:me.max,attack:s.Attack,speed:s.Speed,reduction:s.Reduction*100,interval:s.Interval,cooldown:s.Cooldown}
+}
+// Compare complete loadouts, including the hand vacated by a two-handed weapon.
+function moonCompare(item){
+ const before=equipmentStats(),after={...before};
+ const worn=Array.from({length:9},(_,i)=>moonEquip(i));
+ const next=worn.slice();
+ next[item.slot]=item.place===-1?null:item;
+ if(item.heavy)next[1]=null;
+ if(item.slot===1&&worn[0]?.heavy)next[0]=null;
+ const diff=i=>moonPower(next[i])-moonPower(worn[i]);
+ after.hp+=4*diff(2)+9*diff(3)+6*diff(6);
+ after.speed+=4*diff(5);
+ after.attack=(before.attack/(worn[0]?.heavy?1.25:1)+2*diff(0)+diff(4)+diff(7))*(next[0]?.heavy?1.25:1);
+ after.interval=before.interval/(worn[0]?.heavy?1.18:1)*(next[0]?.heavy?1.18:1);
+ after.reduction=Math.min(48,next.slice(1,6).reduce((sum,i)=>sum+1.5*moonPower(i),0));
+ after.cooldown=Math.max(8,12-moonPower(next[8])*.25-me.ranks[me.active]*.11);
+ const changes=[];
+ for(const key in after){
+  const delta=after[key]-before[key];
+  if(Math.abs(delta)<.001)continue;
+  const gain=['interval','cooldown'].includes(key)?delta<0:delta>0;
+  changes.push(`<div>${statUnits[key]} <span class="${gain?'positive':'negative'}">${statValue(key,before[key])} → ${statValue(key,after[key])}</span></div>`)
+ }
+ if(item.heavy&&worn[1])changes.push('Снимется '+moonItem(worn[1]));
+ if(item.slot===1&&worn[0]?.heavy)changes.push('Снимется '+moonItem(worn[0]));
+ return changes.join('')||'Показатели не изменятся'
+}
+function moonInfo(i){
+ const wrong=i.hero>=0&&i.hero!==me.hero;
+ return `<b>${moonItem(i)}</b>
+ <small>${i.hero<0?'Все классы':names[i.hero]} · Ур. ${i.level} · ${i.w}×${i.h}${i.heavy?' · Обе руки':''}</small>
+ ${wrong?'<em>Другой класс</em>':me.level<i.level?'<em>Нужен уровень '+i.level+'</em>':''}
+ ${i.slot===9?'Восстанавливает 35 HP':'<hr>'+(i.place===-1?'Если снять':'Если надеть')+moonCompare(i)}`
+}
+function gearButton(v,slot){
+ const grid=slot===undefined;
+ const title=grid?moonItem(v):moonSlots[slot];
+ const pos=grid?`style="grid-area:${1+Math.floor(v.place/8)} / ${1+v.place%8} / span ${v.h} / span ${v.w}"`:'';
+ const tags=grid?'':'data-slot="'+slot+'"';
+ const classes=[v?.rare?'rare':'',v?.id===chosen?'chosen':'',v?'':'empty'].join(' ');
+ const img=v?artTag(v):artTag({slot,hero:me.hero});
+ const subtitle=grid?'':`<small>${slot===1&&moonEquip(0)?.heavy?'Две руки':title}</small>`;
+ return mb('inspect',img+subtitle,v?.id||0,false,`class="${classes}" aria-label="${title}" draggable="${!!v}" ${tags} ${pos}`)
+}
+function itemActions(i){
+ const base=me.room<0;
+ if(i.place===-2)return mb('retrieve','Взять',i.id);
+ const list=[];
+ if(i.place===-1)list.push(mb('remove','Снять',i.id,me.combat));
+ else if(i.slot===9)list.push(mb('drink','Выпить',i.id,me.hp===me.max));
+ else list.push(mb('equip','Надеть',i.id,me.combat||i.level>me.level||i.hero>=0&&i.hero!==me.hero));
+ if(base&&i.slot!==9)list.push(mb('forge','Перековать · 8 руды',i.id,me.combat||me.ore<8||me.forges>=3));
+ if(i.place>=0){
+  if(base)list.push(mb('store','В сундук',i.id),mb('sell','Продать · '+Math.floor(i.price/2),i.id,i.starter));
+  else list.push(mb('drop','Выбросить',i.id))
+ }
+ return list.join('')
+}
+function moonPack(){
+ const items=me.bag.filter(i=>i.place>=0),selected=me.bag.find(i=>i.id===chosen);
+ const tabs=['Все вещи','Оружие','Броня','Аксессуары'].map((v,n)=>mb('filter',v,n,false,bagCategory===n?'class="on"':'')).join('');
+ const cells=Array.from({length:48},(_,j)=>`<div data-cell="${j}" style="grid-area:${1+Math.floor(j/8)} / ${1+j%8}"></div>`).join('');
+ const grid=items.map(v=>{
+  if(!bagCategory||bagCategory===itemType(v))return gearButton(v);
+  return `<div class="occupied" aria-label="Занято" style="grid-area:${1+Math.floor(v.place/8)} / ${1+v.place%8} / span ${v.h} / span ${v.w}"></div>`
+ }).join('');
+ const stats=Object.entries(equipmentStats()).map(([k,v])=>`<div>${statUnits[k]} <b>${statValue(k,v)}</b></div>`).join('');
+ const chest=me.bag.filter(i=>i.place===-2).map(i=>mb('inspect',artTag(i),i.id,false,'aria-label="'+moonItem(i)+'"')).join('');
+ return `<div class="bagLayout">
+ <section><div class="bagHead">${names[me.hero]} · Ур. ${me.level}</div>
+ <div class="worn">${[0,2,1,4,3,5,7,6,8].map(k=>gearButton(moonEquip(k),k)).join('')}</div></section>
+ <section><div class="bagHead">${tabs}</div>
+ <div class="gridBag">${cells}${grid}</div></section></div>
+ <div class="bagTools"><span>${me.combat?'Смена через '+me.combat+' с':me.xp+' / '+me.need+' опыта'}</span>
+ ${me.gold} зол. · ${me.ore} руды · ${me.coins} ☾ ${mb('sort','Сортировать')}</div>
+ ${selected?'<div class="itemActions"><b>'+moonItem(selected)+'</b> '+itemActions(selected)+'</div>':''}
+ <div class="heroStats">${stats}</div>
+ ${me.room<0?'<details id="vault"><summary>Личный сундук · '+me.bank+' зол. · '+me.storedOre+' руды</summary>'+mb('deposit','Внести ресурсы')+mb('withdraw','Забрать ресурсы')+'<div>'+chest+'</div></details>':''}`
+}
+moonPanel.ondragstart=e=>{
+ const b=e.target.closest('button');
+ if(!b?.draggable){e.preventDefault();return}
+ hideMoonTip();dragID=+b.dataset.id;e.dataTransfer.setData('text/plain',String(dragID))
+};
 moonPanel.ondragover=e=>e.preventDefault();
 moonPanel.ondragend=()=>dragID=0;
 moonPanel.ondrop=e=>{
  e.preventDefault();
- const i=me.bag.find(v=>v.id===dragID),d=e.target.dataset;dragID=0;
- if(!i)return;
+ const i=me.bag.find(v=>v.id===dragID),d=e.target.closest('[data-cell],[data-slot]')?.dataset;dragID=0;
+ if(!i||!d)return;
  if(d.cell!==undefined)moonCmd(i.place===-1?'removeAt':'move',i.id,+d.cell);
  if(+d.slot===i.slot&&i.place>=0)moonCmd('equip',i.id)
 };
+
+// Branch-specific effects are interleaved with permanent character improvements.
+const moonDescriptions=[
+ 'Стрела летит по прямой и наносит 165% силы навыка первой цели.',
+ 'Ловушка ждёт 7 секунд. При срабатывании задевает всех врагов в круге.',
+ 'Семь стрел расходятся веером. Подойдите ближе, чтобы попасть несколькими.',
+ 'Поджигает врагов в круге. Огонь наносит урон каждые полсекунды.',
+ 'На 3 секунды создаёт полосу огня. Перекройте противнику путь.',
+ 'Барьер снижает входящий урон. Используйте перед сильной атакой.',
+ 'Рывок вперёд с ударом по области в конце пути.',
+ 'Снижает входящий урон от серии ударов. На старших ступенях усиливает ответ.',
+ 'Короткое парирование отсекает 90% урона и бьёт атакующего в ответ.',
+ 'Скрывает и ускоряет героя. Первая атака после выхода из тени усилена.',
+ 'Ядовитая завеса остаётся на месте 4 секунды и наносит урон каждые полсекунды.',
+ 'На 2 секунды ускоряет героя и помечает врагов в круге на 4 секунды.',
+ 'Пробивает цель ледяным снарядом и замедляет её на 1,3 секунды.',
+ 'Ледяной вихрь наносит урон и замедляет врагов в круге на 3,5 секунды.',
+ 'Панцирь снижает входящий урон и замедляет атакующего.',
+ 'Молния переходит между соседними врагами. Каждую цель задевает один раз.',
+ 'Грозовое поле бьёт врагов каждые полсекунды в течение 3 секунд.',
+ 'Стремительный рывок с электрическим ударом по области при приземлении.'
+];
+// The three columns describe the effects at nodes 5, 10 and 20.
+const moonMilestones=[
+ ['Отмечает врага на 4 с. Ваши удары по нему сильнее на 35%.','Стрела проходит сквозь первую цель и может поразить следующую.','Урон по отмеченному врагу повышается на 65% вместо 35%.'],
+ ['Растяжка замедляет врагов на 1,3 с.','Радиус срабатывания вырастает до 100.','Вторая растяжка появляется на полпути к цели.'],
+ ['После рывка герой ускоряется на 1,5 с.','Каждая стрела наносит 85% силы приёма.','После рывка выпускает пять стрел назад.'],
+ ['Горение длится 3 с.','Горение наносит 30% силы приёма каждые полсекунды.','Уже горящие враги получают дополнительный удар при попадании.'],
+ ['Расширяет каждую секцию огня до радиуса 50.','Урон огня за полсекунды повышается до 28% силы приёма.','Вдоль первой стены появляется параллельная полоса огня.'],
+ ['Барьер длится 2,94 с.','Барьер поглощает 64% входящего урона.','При ударе по барьеру волна бьёт врагов рядом. Срабатывает раз в 2 с.'],
+ ['В течение 2 с после обычного рывка следующая атака усилена.','Урон в точке приземления повышается на 20%.','После тарана даёт 3 с на усиленную атаку.'],
+ ['После блока даёт 3 с на усиленную атаку.','Блок поглощает 64% урона.','Заблокированные удары наносят ответный урон атакующему.'],
+ ['Парирование усиливает следующий удар в течение 3 с.','Окно парирования увеличивается до 1,31 с.','Ответ при парировании возвращает 105% входящего урона плюс силу второй руки.'],
+ ['Повышает урон первого удара из тени.','Скрытность длится 3,05 с.','Ускорение сохраняется ещё 1,5 с после выхода.'],
+ ['Облако оставляет на противнике яд на 1 с.','Пока враг в облаке, урон яда растёт с каждым попаданием.','Яд остаётся на цели 3 с после выхода.'],
+ ['Удваивает урон по целям с запасом здоровья ниже 45%.','Метка остаётся на цели 6 с.','После убийства героя ускоряет вас на 4 с.'],
+ ['Копьё может поразить до трёх врагов.','Урон копья вырастает до 165% силы навыка.','При первом попадании выпускает три ледяных осколка.'],
+ ['Радиус вихря увеличивается до 165.','Холод удерживается на целях 1,7 с после последнего попадания.','Замедление длится ещё 2,4 с после последнего попадания.'],
+ ['После рывка остаётся ледяная зона на 2 с.','Панцирь поглощает 64% урона.','При попадании по панцирю герой ускоряется на 2 с.'],
+ ['Молния задевает до четырёх врагов.','Молния задевает до пяти врагов.','Переходы после первой цели наносят на 40% больше урона.'],
+ ['Продлевает грозу с 3 до 4 с.','Увеличивает урон разряда до 38% силы навыка.','Последний разряд наносит тройной урон.'],
+ ['Урон разряда при приземлении повышается на 20%.','Громовой рывок мгновенно восстанавливает обычный рывок.','После обычного рывка герой ускоряется на 1,5 с.']
+];
+function moonNode(branch,n){
+ const index=me.hero*3+branch,[,first,second,third,last]=moonBranches[index];
+ const boosts=[
+  ['Мастерство','Усиливает активный приём ветки и ускоряет его восстановление.'],
+  ['Сила','+1 к базовому урону оружия.'],
+  ['Стойкость','+4 к максимальному здоровью.'],
+  ['Проворство','+3 к скорости передвижения.']
+ ];
+ if(n===1)return [first,moonDescriptions[index]];
+ if(n%5!==0)return boosts[n%5-1];
+ const titles=[second,third,'Мастерство IV',last];
+ const desc=n===15?'Переход на IV ступень.':moonMilestones[index][[5,10,20].indexOf(n)];
+ return [titles[n/5-1],desc]
+}
+function branchTip(branch,n){
+ const index=me.hero*3+branch;
+ if(!n)return '<b>'+moonBranches[index][0]+'</b><p>'+moonDescriptions[index]+'</p>';
+ const [title,effect]=moonNode(branch,n);
+ const rank=me.ranks[branch];
+ const status=n<=rank?'Изучено':rank+1===n?'1 очко навыка':'Требуется узел '+(n-1);
+ return `<b>${title} · ${n}</b><p>${effect}</p>
+ <small>${moonBranches[index][0]} · Сила +3% · Откат −0,11 с</small><hr>${status}`
+}
 function moonTree(){
- const lock=me.room>=0;
- return `Очки · <b>${me.points}</b> · Уровень ${me.level}<small>${lock?'Покупка и выбор только на базе':'Первые 4 узла по 1 очку, последний за 2. Требуется предыдущий.'} Каждый ранг усиливает приём на 12% и сокращает откат на 0,45 с до 8 с. Урон по героям 48%.</small>`+
- me.ranks.map((n,k)=>{
-  const [name,first,second,third,last]=moonBranches[me.hero*3+k],active=me.active===k,cost=n===4?2:1;
-  return `<article class="${active?'on':''}"><b>${name}</b> · ${n}/5 ${active?'· '+keyFor('ability'):''} ${me.enchanted===k?'☾':''}
-  <ol class="moonNodes">${[first,second,third,'Быстрее восстановление',last].map((s,j)=>
-   '<li class="'+(n>j?'owned':n===j?'next':'')+'"><span>'+(n>j?'✓':j+1)+'</span>'+s+'</li>').join('')}</ol>
-  ${n<5?mb('learn','Открыть '+(n+1)+' · '+cost+' оч.',k,lock||me.points<cost):''}
-  ${n&&!active?mb('select','Выбрать',k,lock):''}
-  ${n&&me.enchanted!==k?mb('rune','Руна +20% · 6 ☾',k,lock||me.coins<6):''}</article>`
- }).join('')+'<small>Активна одна руна. Открытие узла выбирает ветку.</small>'
+ const lock=me.room>=0,k=treeBranch<0?me.active:treeBranch,n=me.ranks[k];
+ const tabs=me.ranks.map((rank,i)=>{
+  const title=moonBranches[me.hero*3+i][0];
+  return mb('branch',`${title}<small>${rank}/20 ${i===me.active?' · '+keyFor('ability'):''}${me.enchanted===i?' ☾':''}</small>`,i,false,`data-branch="${i}" class="${i===k?'on':''}"`)
+ }).join('');
+ const rows=[];
+ for(let i=1;i<=20;i+=5){
+  const nodes=[];
+  for(let j=i;j<i+5;j++){
+   const [label]=moonNode(k,j);
+   const css=j<=n?'owned':j===n+1?'next':'locked';
+   nodes.push(`<li class="${css}" tabindex="0" data-branch="${k}" data-node="${j}"><span>${j<=n?'✓':j}</span>${label}</li>`)
+  }
+  rows.push('<ol class="moonNodes">'+nodes.join('')+'</ol>')
+ }
+ const learn=n===20?'<b>Ветка завершена</b>':mb('learn','Изучить · '+moonNode(k,n+1)[0],k,lock||!me.points,'class="on"');
+ return `<div class="branchTabs">${tabs}</div>
+ <div class="branchBar"><b>${me.points} очк.</b> ${lock?'Изучение на базе':learn}
+ ${n&&k!==me.active?mb('select','Выбрать',k,lock):''}
+ ${n&&me.enchanted!==k?mb('rune','Руна · 6 ☾',k,lock||me.coins<6,'data-rune="1"'):''}</div>
+ ${rows.join('')}`
 }
 function moonShop(){
- return `Товары сменятся через <b>${timeFmt(me.stock*1000)}</b>${me.shop.map(i=>'<article>'+moonInfo(i)+'<br>'+mb('buy','Купить · '+i.price+(i.lunar?' ☾':' золота'),i.id,i.price>(i.lunar?me.coins:me.gold))+'</article>').join('')}
- ${mb('bag','Сундук и продажа')+mb('tree','Руны и навыки')}`
+ const rows=me.shop.map(i=>`<div class="shopRow" data-sale="${i.id}" tabindex="0">
+ ${artTag(i)}<div><b>${moonItem(i)}</b><small>Ур. ${i.level} · ${i.hero<0?'Все классы':names[i.hero]}</small></div>
+ ${mb('buy',i.price+(i.lunar?' ☾':' зол.'),i.id,i.price>(i.lunar?me.coins:me.gold))}</div>`);
+ return `<div class="bagTools">${me.gold} зол. · ${me.coins} ☾ <span>Обновление <b id="stockClock"></b></span></div>
+ ${rows.join('')}${mb('bag','Продать вещи')+mb('tree','Руны и навыки')}`
 }
+const moonTip=document.createElement('div');
+moonTip.id='moonTip';moonTip.hidden=true;moonTip.setAttribute('role','tooltip');
+document.body.append(moonTip);
+function hideMoonTip(){moonTip.hidden=true}
+function showMoonTip(e){
+ if(!pane||dragID||!me)return hideMoonTip();
+ const el=e.target.closest('[data-branch],[data-rune],[data-sale],[data-op="inspect"]');
+ if(!el)return hideMoonTip();
+ const d=el.dataset;
+ let html;
+ if(d.branch!==undefined)html=branchTip(+d.branch,+d.node||0);
+ else if(d.rune)html='Усиливает выбранную ветку на 20%. Заменяет прежнюю руну.';
+ else{
+  const gear=d.sale?me.shop?.find(i=>i.id===+d.sale):me.bag.find(i=>i.id===+d.id);
+  if(!gear)return hideMoonTip();
+  html=moonInfo(gear)
+ }
+ moonTip.innerHTML=html;moonTip.hidden=false;
+ const r=el.getBoundingClientRect();
+ const left=r.left>moonTip.offsetWidth+20?r.left-moonTip.offsetWidth-12:r.right+12;
+ moonTip.style.left=Math.max(6,Math.min(innerWidth-moonTip.offsetWidth-6,left))+'px';
+ moonTip.style.top=Math.max(6,Math.min(innerHeight-moonTip.offsetHeight-6,r.top-8))+'px'
+}
+moonPanel.onpointerover=moonPanel.onfocusin=showMoonTip;
+moonPanel.onpointerleave=moonPanel.onfocusout=moonPanel.onscroll=hideMoonTip;
 function moonTower(){
  const t=state.towers.find(b=>b.owner===me.flag&&moonAt(b.at)<=144);
  if(!t)return 'Подойдите к своей башне';
@@ -227,7 +400,7 @@ function moonUI(){
   if(moonHudCache!==state.round+'end'+state.host){
    moonHud.innerHTML=moonResults();moonHudCache=state.round+'end'+state.host
   }
-  moonPanel.hidden=true;return
+  hideMoonTip();moonPanel.hidden=true;return
  }
  if(!me.hp)html=`<div class="moonBox"><h3>${me.outOfPlay?'Вы выбыли':'Возрождение через '+me.revive+' с'}</h3>${me.cause} · Осталось героев ${state.alive}<br>${me.outOfPlay?mb('leave','Покинуть матч'):''}</div>`;
  else html=`<div id="moonDock">${me.room<0?mb('shop','Торговец'):key('ability',me.cast?me.cast+' с':moonBranches[3*me.hero+me.active][0])}
@@ -237,6 +410,8 @@ function moonUI(){
  ${tower?mb('tower','Башня'):''}${near?.[0]==='event'&&!state.encounter.kind?mb('event','Перехватить',1):''}</div>`;
  if(html!==moonHudCache){moonHud.innerHTML=moonHudCache=html}
  moonPanel.hidden=!pane;
+ moonPanel.className=pane;
+ if(!pane)hideMoonTip();
  if(!pane||dragID)return;
  const titles={tree:'Древо · '+names[me.hero],bag:'Снаряжение',map:'Земли Луны',shop:'Торговец',tower:'Башня',help:'Охота под Луной'};
  const content={tree:moonTree,bag:moonPack,shop:moonShop,tower:moonTower,
@@ -248,13 +423,20 @@ function moonUI(){
  const next=`<div style="float:right">${mb('close','✕')}</div><h3>${titles[pane]}</h3>${content[pane]()}`;
  if(next!==moonCache){
   const scroll=moonCache?moonPanel.scrollTop:0;
-  moonPanel.innerHTML=moonCache=next;moonPanel.scrollTop=scroll
+  const vaultOpen=$('vault')?.open;
+  hideMoonTip();
+  moonPanel.innerHTML=moonCache=next;moonPanel.scrollTop=scroll;
+  if($('vault'))$('vault').open=!!vaultOpen
  }
+ if($('stockClock'))$('stockClock').textContent=timeFmt(me.stock*1000);
 }
 for(const parent of [moonPanel,moonHud])parent.onclick=e=>{
  const b=e.target.closest('button');if(!b||b.disabled)return;
  const op=b.dataset.op,n=+b.dataset.id;
- if(op==='inspect'){chosen=n;moonUI()}
+ hideMoonTip();
+ if(op==='inspect'){chosen=chosen===n?0:n;moonUI()}
+ else if(op==='filter'){bagCategory=n;chosen=0;moonUI()}
+ else if(op==='branch'){treeBranch=n;moonUI()}
  else if(op==='close')moonOpen('');
  else if(['leave','back','rematch'].includes(op))send(op,{round:state.round});
  else if(op in bindings||['shop','tower'].includes(op))moonAction(op);
