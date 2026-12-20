@@ -182,10 +182,10 @@ partial class Game {
     void Strike(Effect e,Body t){
         var f=e.owner;
         switch(e.kind){
-            case EffectKind.Rain: Hit(f,t,e.power);break;
+            case EffectKind.Rain: Hit(f,t,e.power,false,"Дождь стрел");break;
             case EffectKind.FireRing:
             case EffectKind.Flames:
-                Hit(f,t,e.power);
+                Hit(f,t,e.power,false,e.kind==EffectKind.FireRing?"Огненная нова":"Пылающий след");
                 if(t.hp>0)Burn(f,t);
                 break;
             case EffectKind.Ram:
@@ -195,7 +195,7 @@ partial class Game {
                     Push(t,a);
                 }
                 if(player==null)Hit(f,t,e.power);
-                else Contact(f,player,e.power);
+                else Contact(f,player,e.power,"Таран");
                 break;
             case EffectKind.Poison: Poison(f,t,e.power);break;
             case EffectKind.IceRing:
@@ -225,7 +225,7 @@ partial class Game {
                 if(e.next<e.duration&&e.age+1e-8>=e.next){
                     e.next+=Balance.EffectTick;
                     var target=Nearest(f,e.radius);
-                    if(target!=null){Hit(f,target,e.power);Arc(f,target);}
+                    if(target!=null){Hit(f,target,e.power,false,"Грозовой шторм");Arc(f,target);}
                 }
                 continue;
             }

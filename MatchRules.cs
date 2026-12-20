@@ -78,7 +78,7 @@ partial class Game {
         foreach(var p in party)if(!p.away&&p.hp<=0)p.hp=Math.Ceiling(p.max*.35);
         ClearMap();
         phase=3;time=test?.5:Balance.Preparation;zone=Arena;elapsed=0;Position(395);
-        foreach(var p in party){p.ResetInventory(true);p.arenaHP=p.hp;}
+        foreach(var p in party){p.ResetArenaStats();p.ResetInventory(true);p.arenaHP=p.hp;}
         mobs.Clear();gems.Clear();shots.Clear();children.Clear();effects.Clear();arcs.Clear();drops.Clear();lures.Clear();
         if(traitor!=null){
             int opponents=party.Count(p=>!p.away&&p!=traitor);

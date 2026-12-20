@@ -1045,6 +1045,18 @@ partial class Game {
     void Act(Peer peer,string op){
         Input(peer,new Command{op=op,seq=peer.lastAction+1,round=round});
     }
+    void ArenaReport(){
+        var f=Add(0);var t=Add(1);
+        phase=4;t.shield=10;
+        Hit(f,t,15);Hit(null,t,8,true,"Круг");
+        Close(t.absorbed,10,"shield contribution");
+        Close(t.arenaTaken,13,"actual damage");Close(t.circleTaken,8,"circle amount");
+        Close(f.arenaDone,5,"PVP excludes shield");
+        Hit(f,t,3);Hit(f,t,900);
+        Check(t.recentHits.Count==3&&t.recentHits.Peek().Contains("Круг"),"last three hits");
+        Close(t.arenaTaken,t.max,"no overkill");
+        t.Reset();Check(t.recentHits.Count==0&&t.absorbed==0&&t.arenaTaken==0,"report reset");
+    }
     void CardForecast(){
         for(int hero=0;hero<6;hero++){
             var f=Add(hero);
@@ -1099,6 +1111,7 @@ partial class Game {
         Check(outcome=="playing"&&finalists.Length==0,"reset draw");
     }
     public static void Main(){
+        new Game().ArenaReport();
         new Game().CardForecast();
         new Game().ActionChecks();
         new Game().LastTick(Mode.Duel,0);

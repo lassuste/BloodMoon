@@ -31,7 +31,13 @@ class Body{
 partial class Fighter:Body{
     public string name;
     public int hero,level,xp,kills,frags,picks,deaths;
-    public double damageDone,damageTaken,arenaHP;
+    public double damageDone,damageTaken,arenaHP,arenaDone,arenaTaken,circleTaken,absorbed;
+    public double neutralDamage;
+    public readonly Queue<string> recentHits=new Queue<string>(3);
+    public void ResetArenaStats(){
+        recentHits.Clear();
+        neutralDamage=arenaDone=arenaTaken=circleTaken=absorbed=0;
+    }
     public double lastPick,choiceIntervals;
     public int huntPicks;
     public bool bot,away;
@@ -132,7 +138,7 @@ partial class Fighter:Body{
     }
     public void Reset(){
         lesson=0;walked=0;autoPicks=0;defeat="";firstAbility=firstDash=-1;
-        ResetHunt();ResetInventory(false);
+        ResetArenaStats();ResetHunt();ResetInventory(false);
         evolutions.Clear();nextRecipe=0;
         offer=0;rerolled=canReroll=quickCast=strongCast=longCast=false;
         damageDone=damageTaken=arenaHP=lastPick=choiceIntervals=0;deaths=huntPicks=0;
@@ -499,14 +505,29 @@ partial class Game{
             if(phase==4&&f!=null)damage*=Balance.ArenaScale(f.level);
             if(player.shield>0){
                 double absorbed=Math.Min(player.shield,damage);
+                if(phase==4)player.absorbed+=absorbed;
                 player.shield-=absorbed;
                 damage-=absorbed;
                 if(player.shieldTime<=0&&player.shield<player.ShieldMax)player.shieldTime=Balance.BarrierTime;
             }
         }
         double actual=Math.Min(damage,target.hp);
-        if(phase==4&&f!=null&&target is Fighter&&actual>0&&firstContact<0)firstContact=elapsed;
+        if(phase==4&&target is Fighter&&actual>0){
+            var victim=(Fighter)target;
+            victim.arenaTaken+=actual;
+            if(cause=="Круг")victim.circleTaken+=actual;
+            if(f!=null){
+                if(firstContact<0)firstContact=elapsed;
+                f.arenaDone+=actual;
+            }
+            if(victim.recentHits.Count==3)victim.recentHits.Dequeue();
+            // The player name is sanitized on join. All causes are server constants.
+            string source=(f==null?"":f.name+" · ")+(cause??(f==null?"Опасность арены":"Атака"));
+            victim.recentHits.Enqueue("["+(int)(elapsed*1000)+",\""+source+"\","+Math.Round(actual*100)+"]");
+            if(actual>=target.hp)victim.defeat=source;
+        }
         if(f!=null)f.damageDone+=actual;
+        if(phase==4&&f!=null&&target is Mob)f.neutralDamage+=actual;
         if(f!=null&&target is Mob&&((Mob)target).type==Balance.Herald)f.bossDamage+=actual;
         if(target is Fighter)((Fighter)target).damageTaken+=actual;
         target.hp-=damage;if(damage>=1)target.flash=.105;
@@ -533,10 +554,7 @@ partial class Game{
         }else{
             if(f!=null)f.frags++;
             var dead=(Fighter)target;
-            if(phase==4){
-                if(firstElimination<0)firstElimination=elapsed;
-                dead.defeat=(f==null?"":f.name+" · ")+(cause??(f==null?"Опасность арены":"Атака"));
-            }
+            if(phase==4&&firstElimination<0)firstElimination=elapsed;
             dead.ClearCombat();
             dead.deaths++;dead.haste=0;
             if(phase==2)DeathMark(dead);
@@ -544,9 +562,9 @@ partial class Game{
         }
     }
     // Only physical contact enters here. Reflections, waves and zone damage use Hit directly.
-    void Contact(Body attacker,Fighter victim,double damage){
+    void Contact(Body attacker,Fighter victim,double damage,string cause=null){
         double hp=victim.hp;
-        Hit(attacker as Fighter,victim,damage,false,attacker is Mob?"Монстр":"Клинки");
+        Hit(attacker as Fighter,victim,damage,false,cause??(attacker is Mob?"Монстр":"Клинки"));
         double loss=hp-victim.hp;
         var mob=attacker as Mob;
         if(loss>0&&victim.hp>0&&mob!=null&&mob.type==Balance.Parasite&&victim.parasiteImmunity<=0){
@@ -777,7 +795,7 @@ partial class Game{
                     Hit(f,first,Balance.ChainBonus*Balance.Damage[f.hero]*Balance.ArenaAttack);
                 break;
             }
-            Hit(f,next,power);
+            Hit(f,next,power,false,"Цепная молния");
             if(next.hp>0&&f.evolutions.Contains(Balance.Toxic))Poison(f,next,1);
             Arc(from,next);
             seen.Add(next.id);
@@ -833,7 +851,7 @@ partial class Game{
                 if(f.hero==3&&t.venom>0)damage*=1+Balance.WeakSpot;
                 if(b.attack&&b.crit&&t.hp<=t.max*Balance.ExecuteHP&&f.evolutions.Contains(Balance.Execute))
                     damage*=1+Balance.ExecuteBonus;
-                Hit(f,t,damage,false,"Снаряд");
+                Hit(f,t,damage,false,b.secondary?"Вторичный снаряд":"Снаряд");
                 if(f.hp>0&&f.hero==5&&++f.directHits>=Balance.OverloadHits){
                     f.directHits=0;
                     Pulse(f,t,EffectKind.Pulse,Balance.OverloadRadius,Balance.OverloadDamage);
@@ -847,7 +865,7 @@ partial class Game{
                 }
                 if(f.hero==1){
                     foreach(var other in pool)if(other!=t&&!Ally(f,other)&&other.hp>0&&other.guard<=0&&other.Dist(t)<68){
-                        Hit(f,other,b.power*.48);
+                        Hit(f,other,b.power*.48,false,"Взрыв сферы");
                         if(other.hp>0)Burn(f,other);
                     }
                 }
@@ -921,7 +939,7 @@ partial class Game{
             mode,field,winningTeam,success,wave,bosses,density,mapSize,frequency,curses,supplies,bossEnabled,moonEnabled,
             players=party.Select(p=>new {
                 p.id,p.hero,p.team,p.bot,p.away,p.level,p.kills,p.frags,p.deaths,
-                p.arenaHP,p.autoPicks,p.firstAbility,p.firstDash,p.hp,p.max,p.rank,p.damageDone,p.damageTaken,
+                p.arenaHP,p.autoPicks,p.firstAbility,p.firstDash,p.hp,p.max,p.rank,p.damageDone,p.damageTaken,p.arenaDone,p.arenaTaken,p.circleTaken,p.absorbed,
                 p.rerolled,p.quickCast,p.strongCast,p.longCast,p.evolutions,p.marks,p.itemsUsed,p.cleansed,p.pact,p.usedShrine,p.bossDamage,p.bossXP,
                 meanPickSeconds=p.huntPicks>1?(double?)(p.choiceIntervals/(p.huntPicks-1)):null
             }).ToArray()
@@ -1063,7 +1081,10 @@ partial class Game{
             foreach(var p in party)sb.Append('"').Append(p.id).Append("\":[")
                 .Append((int)Math.Round(p.damageDone)).Append(',').Append((int)Math.Round(p.damageTaken))
                 .Append(',').Append((int)Math.Ceiling(p.arenaHP)).Append(',').Append(p.itemsUsed)
-                .Append(',').Append((int)Math.Round(p.bossDamage)).Append("],");
+                .Append(',').Append((int)Math.Round(p.bossDamage)).Append(',')
+                .Append((int)Math.Round(p.arenaDone)).Append(',').Append((int)Math.Round(p.arenaTaken)).Append(',')
+                .Append((int)Math.Round(p.absorbed)).Append(',').Append(p.arenaTaken>0?(int)Math.Round(100*p.circleTaken/p.arenaTaken):-1)
+                .Append(',').Append((int)Math.Round(p.damageDone-p.arenaDone-p.neutralDamage)).Append("],");
             Trim(sb);sb.Append('}');
         }
         sb.Append(",\"phase\":").Append(phase).Append(",\"t\":").Append((int)(time*1000)).Append(",\"elapsed\":").Append((int)(elapsed*1000)).Append(",\"zone\":").Append((int)zone).Append(",\"host\":").Append(Host).Append(",\"round\":").Append(round).Append(",\"win\":").Append(winner).Append(",\"duration\":").Append(duration).Append(",\"arenaTime\":").Append(arenaTime).Append(",\"edge\":").Append(Edge).Append(",\"arenaRadius\":").Append(Arena).Append(",\"p\":[");
@@ -1118,6 +1139,7 @@ partial class Game{
                     +",\"defeat\":\""+p.defeat+"\",\"practice\":"+(practice?1:0);
             }
             if(p!=null&&p.cards.Length>0&&(phase==2||phase==3))own+=",\"forecast\":"+p.Forecast(phase==3);
+            if(p!=null&&phase==5)own+=",\"recentHits\":["+string.Join(",",p.recentHits)+"]";
             if(p!=null&&practice)own+=",\"lesson\":"+p.lesson;
             if(p!=null&&peer.replies.Count>0)
                 own+=",\"replies\":["+string.Join(",",peer.replies.Select(r=>r.json))+"]";

@@ -145,7 +145,7 @@ function resultPart(parent,tag,style,text){
 }
 function resultPlayer(panel,s,p,position){
  const [id,player,hero]=p;
- const [done,taken,hpIn,used,boss]=s.totals[id];
+ const [done,taken,hpIn,used,boss,pvp,arenaLoss,blocked,circle,hunt]=s.totals[id];
  const left=position<0;
  const details=resultPart(panel,'details','summaryPlayer'+(p===me?' personal':''));
  details.name='players';details.dataset.player=id;
@@ -169,6 +169,16 @@ function resultPlayer(panel,s,p,position){
  metric('Нанёс урона',done);metric('Получил',taken);metric('Смерти',p[33]);
  metric('Монстры',p[9]);metric('Предметы',used);
  if(hpIn>0)metric('Старт арены',hpIn+' HP');else metric('Осталось',p[5]+' HP');
+ if(hpIn){
+  metric('Урон героям',pvp);metric('Потери на арене',arenaLoss);
+  if(hunt)metric('Урон на охоте',hunt);
+  if(blocked)metric('Поглощено щитом',blocked);
+  if(circle>=0)metric('Доля круга',circle+'%')
+ }
+ if(p===me&&s.recentHits?.length){
+  resultPart(inner,'small','','Последние попадания на арене');
+  for(const [ms,source,loss] of s.recentHits)resultPart(inner,'p','hitLine',timeFmt(ms)+' · '+source+' · −'+(loss/100).toLocaleString('ru-RU')+' HP')
+ }
  if(boss)metric('Вестнику',boss);
  if(p[43])metric('За вклад','+'+p[43]+' опыта');
  const tags=resultPart(inner,'div','resultTags');
@@ -192,12 +202,17 @@ function results(s,host){
  resultPart(panel,'div','roundLine',subtitle+'  ·  '+timeFmt(s.elapsed)+'  ·  № '+s.seed);
  if(s.outcome==='draw')resultPart(panel,'p','','Последние герои погибли одновременно. Ничья между игроками · '+s.finalists.map(id=>s.p.find(p=>p[0]===id)[1]).join(', '));
  if(s.outcome==='abandoned')resultPart(panel,'p','','Матч завершён из-за выхода участника.');
+ const [,,,,,dealt,,shield,zoneShare]=s.totals[s.me];
+ if(s.arenaHP){
+  const summary=[s.defeat,'Старт · '+s.arenaHP+' HP',zoneShare>=0?'Урон круга · '+zoneShare+'%':'',
+   shield?'Щит поглотил '+shield:'Урон героям · '+dealt].filter(Boolean);
+  resultPart(panel,'p','personalRecap',summary.join('  /  '))
+ }
+ if(s.autoPicks)resultPart(panel,'p','','Автовыбор улучшений · '+s.autoPicks);
  if(s.timedOut)resultPart(panel,'p','', 'Время вышло. '+$('tieHelp').textContent);
  resultPart(panel,'p','expandHint','Нажмите на героя, чтобы увидеть статистику и навыки');
  for(const [rank,id] of s.places.entries())resultPlayer(panel,s,s.p.find(p=>p[0]===id),rank);
  for(const p of s.p)if(!s.places.includes(p[0]))resultPlayer(panel,s,p,-1);
- if(s.defeat)resultPart(panel,'p','',s.defeat+' · На старте арены '+s.arenaHP+' HP');
- if(s.autoPicks)resultPart(panel,'p','','Автовыбор улучшений · '+s.autoPicks);
  if(host){
   const again=resultPart(panel,'button','action','Реванш');
   again.onclick=()=>send('rematch',{round:s.round})
