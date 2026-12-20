@@ -67,6 +67,7 @@ partial class Fighter:Body{
     public double reconnectLeft;
     public double lastX,lastY;
     public int autoPicks;
+    public double firstAbility,firstDash;
     public string defeat="";
     public void ClearCombat(){
         dx=dy=lastX=lastY=0;
@@ -80,7 +81,7 @@ partial class Fighter:Body{
     public double Delay{get{return Balance.Interval[hero]/(1+Balance.RateRank*rank[2])/(pact==Pact.Glass?1+Balance.PactRate:1)/(Running?1+Balance.RunRate:1);}}
     public double Cool{get{return Math.Max(Balance.DashMinimum,Balance.DashCooldown-Balance.DashRank*rank[7]);}}
     public void Reset(){
-        autoPicks=0;defeat="";
+        autoPicks=0;defeat="";firstAbility=firstDash=-1;
         ResetHunt();ResetInventory(false);
         evolutions.Clear();nextRecipe=0;
         offer=0;rerolled=canReroll=quickCast=strongCast=longCast=false;
@@ -119,7 +120,7 @@ partial class Game{
     int Host{get{var h=party.FirstOrDefault(p=>!p.bot&&!p.away);return h==null?0:h.id;}}
     static double Clamp(double x,double min,double max){return Math.Max(min,Math.Min(max,x));}
     bool quick,practice;
-    double firstElimination=-1;
+    double firstElimination=-1,firstContact=-1;
     public void Disconnect(Peer peer){
         var f=peer.player;
         if(f==null||!Battle){Leave(peer);return;}
@@ -150,7 +151,7 @@ partial class Game{
     void StartRound(){
         seed=fixedSeed??rng.Next();
         rng=new Random(seed);
-        firstElimination=-1;
+        firstElimination=firstContact=-1;
         BeginMatch();
     }
     public void Leave(Peer peer){
@@ -407,6 +408,7 @@ partial class Game{
             }
         }
         double actual=Math.Min(damage,target.hp);
+        if(phase==4&&f!=null&&target is Fighter&&actual>0&&firstContact<0)firstContact=elapsed;
         if(f!=null)f.damageDone+=actual;
         if(f!=null&&target is Mob&&((Mob)target).type==Balance.Herald)f.bossDamage+=actual;
         if(target is Fighter)((Fighter)target).damageTaken+=actual;
@@ -809,11 +811,11 @@ partial class Game{
     void SaveStats(double arenaSeconds){
         // Local, opt-in JSON lines. No player names or network addresses.
         var record=new {
-            seed, duration, arenaTime, arenaSeconds, firstElimination, quick, practice, winner, relativeHP, timedOut,
+            seed, duration, arenaTime, arenaSeconds, firstContact, firstElimination, quick, practice, winner, relativeHP, timedOut,
             mode,field,winningTeam,success,wave,bosses,density,mapSize,frequency,curses,supplies,bossEnabled,moonEnabled,
             players=party.Select(p=>new {
                 p.id,p.hero,p.team,p.bot,p.away,p.level,p.kills,p.frags,p.deaths,
-                p.arenaHP,p.autoPicks,p.hp,p.max,p.rank,p.damageDone,p.damageTaken,
+                p.arenaHP,p.autoPicks,p.firstAbility,p.firstDash,p.hp,p.max,p.rank,p.damageDone,p.damageTaken,
                 p.rerolled,p.quickCast,p.strongCast,p.longCast,p.evolutions,p.marks,p.itemsUsed,p.cleansed,p.pact,p.usedShrine,p.bossDamage,p.bossXP,
                 meanPickSeconds=p.huntPicks>1?(double?)(p.choiceIntervals/(p.huntPicks-1)):null
             }).ToArray()

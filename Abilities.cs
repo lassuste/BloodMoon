@@ -68,6 +68,7 @@ partial class Game {
                      Balance.StormDamage*f.CastPower);
                 break;
         }
+        if(phase==4&&f.firstAbility<0)f.firstAbility=elapsed;
         f.cooldown=f.CastCooldown;
     }
     void Dash(Fighter f){
@@ -75,6 +76,7 @@ partial class Game {
         if(f.Hidden)f.active=0;
         double a=Math.Atan2(f.dy,f.dx);
         if(Math.Abs(f.dx)+Math.Abs(f.dy)<.1)a=Math.Atan2(f.lastY,f.lastX);
+        if(phase==4&&f.firstDash<0)f.firstDash=elapsed;
         f.boost=Balance.DashTime;
         f.guard=Math.Max(f.guard,Balance.DashGuard);
         f.dash=f.Cool;

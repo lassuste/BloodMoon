@@ -1005,7 +1005,9 @@ partial class Game {
         Check(host.lastX==0&&guest.arenaHP==37,"arena reset");
         time=0;Tick(1);
         Input(owner,new Command{op="ability"});
+        Check(host.firstAbility==0&&host.firstDash<0,"arena actions only");
         Hit(host,guest,1000,true,"Снаряд");
+        Check(firstContact==0,"first PvP damage");
         Check(guest.defeat==host.name+" · Снаряд"&&firstElimination==0,"defeat");
         Tick(1);
         Check(phase==5,"finished");
