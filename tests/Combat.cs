@@ -1045,6 +1045,19 @@ partial class Game {
     void Act(Peer peer,string op){
         Input(peer,new Command{op=op,seq=peer.lastAction+1,round=round});
     }
+    void LocalMetrics(){
+        var f=Add(0);Add(1);phase=2;
+        statsPath="unused";
+        try{
+            for(int i=0;i<19;i++)RecordTick(2.42);
+            RecordTick(101);
+            Close(TickP95().Value,2.5,"95th percentile");
+            f.level=4;Cards(f);BeginArena();
+            Check(f.pendingBeforeArena==3,"pending at preparation");
+            Reset();
+            Check(!TickP95().HasValue&&f.pendingBeforeArena==0,"metrics reset");
+        }finally{statsPath=null;}
+    }
     void LateRevival(){
         var f=Add(0);Add(1);curses=false;
         Option("lateDeathCap",1);
@@ -1127,6 +1140,7 @@ partial class Game {
         Check(outcome=="playing"&&finalists.Length==0,"reset draw");
     }
     public static void Main(){
+        new Game().LocalMetrics();
         new Game().LateRevival();
         new Game().ArenaReport();
         new Game().CardForecast();

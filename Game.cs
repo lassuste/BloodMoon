@@ -88,7 +88,7 @@ partial class Fighter:Body{
     public string session=Guid.NewGuid().ToString("N");
     public double reconnectLeft;
     public double lastX,lastY;
-    public int autoPicks;
+    public int autoPicks,pendingBeforeArena;
     // Practice flags: walked, dashed, cast, collected XP, chose a card.
     public int lesson;
     public double walked;
@@ -150,7 +150,7 @@ partial class Fighter:Body{
         return "["+string.Join(",",values)+"]";
     }
     public void Reset(){
-        deathCap=0;limitedRevival=false;lesson=0;walked=0;autoPicks=0;defeat="";firstAbility=firstDash=-1;
+        deathCap=0;limitedRevival=false;lesson=0;walked=0;autoPicks=pendingBeforeArena=0;defeat="";firstAbility=firstDash=-1;
         ResetArenaStats();ResetHunt();ResetInventory(false);
         evolutions.Clear();nextRecipe=0;
         offer=0;rerolled=canReroll=quickCast=strongCast=longCast=false;
@@ -176,6 +176,26 @@ partial class Game{
     List<Mob> mobs=new List<Mob>(); List<Gem> gems=new List<Gem>(); List<Bolt> shots=new List<Bolt>();
     Random rng=new Random();
     public static string statsPath;
+    public static volatile bool statsFailed;
+    const int Schema=3;
+    int snapshot,skippedSends,measuredTicks;
+    long sentBytes;
+    // Tenths of a millisecond, with the last bin including ticks >= 100 ms.
+    readonly int[] tickBins=new int[1001];
+    public void RecordTick(double ms){
+        if(!Battle||statsPath==null)return;
+        tickBins[(int)Clamp(Math.Ceiling(ms*10),0,tickBins.Length-1)]++;
+        measuredTicks++;
+    }
+    double? TickP95(){
+        if(measuredTicks==0)return null;
+        int left=(int)Math.Ceiling(measuredTicks*.95);
+        for(int i=0;i<tickBins.Length;i++){
+            left-=tickBins[i];
+            if(left<=0)return i/10.0;
+        }
+        return null;
+    }
     int seed,nextOffer;
     bool relativeHP=true,timedOut;
     int[] places;
@@ -192,6 +212,8 @@ partial class Game{
     }
     void ResetOutcome(){
         foreach(var peer in peers){peer.lastAction=0;peer.replies.Clear();}
+        Array.Clear(tickBins,0,tickBins.Length);
+        snapshot=skippedSends=measuredTicks=0;sentBytes=0;
         outcome="playing";winner=winningTeam=aliveMask=0;timedOut=false;
         finalists=new int[0];places=null;
     }
@@ -950,11 +972,12 @@ partial class Game{
     void SaveStats(double arenaSeconds){
         // Local, opt-in JSON lines. No player names or network addresses.
         var record=new {
+            schema=Schema,round,measuredTicks,tickP95Ms=TickP95(),sentBytes,skippedSends,
             seed, duration, arenaTime, arenaSeconds, firstContact, firstElimination, quick, practice, lateDeathCap, outcome, finalists, winner, relativeHP, timedOut,
             mode,field,winningTeam,success,wave,bosses,density,mapSize,frequency,curses,supplies,bossEnabled,moonEnabled,
             players=party.Select(p=>new {
                 p.id,p.hero,p.team,p.bot,p.away,p.level,p.kills,p.frags,p.deaths,
-                p.arenaHP,p.limitedRevival,p.autoPicks,p.firstAbility,p.firstDash,p.hp,p.max,p.rank,p.damageDone,p.damageTaken,p.arenaDone,p.arenaTaken,p.circleTaken,p.absorbed,
+                p.arenaHP,p.limitedRevival,p.pendingBeforeArena,p.autoPicks,p.firstAbility,p.firstDash,p.hp,p.max,p.rank,p.damageDone,p.damageTaken,p.arenaDone,p.arenaTaken,p.circleTaken,p.absorbed,
                 p.rerolled,p.quickCast,p.strongCast,p.longCast,p.evolutions,p.marks,p.itemsUsed,p.cleansed,p.pact,p.usedShrine,p.bossDamage,p.bossXP,
                 meanPickSeconds=p.huntPicks>1?(double?)(p.choiceIntervals/(p.huntPicks-1)):null
             }).ToArray()
@@ -962,8 +985,9 @@ partial class Game{
         try{
             string line=new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(record);
             System.IO.File.AppendAllText(statsPath,line+Environment.NewLine);
-        }catch(System.IO.IOException){}
-        catch(UnauthorizedAccessException){}
+            statsFailed=false;
+        }catch(System.IO.IOException){statsFailed=true;}
+        catch(UnauthorizedAccessException){statsFailed=true;}
     }
     static double Countdown(double seconds,double dt){
         return seconds<=dt+1e-8?0:seconds-dt;
@@ -1085,6 +1109,7 @@ partial class Game{
 
     public void Broadcast(){
         var sb=new StringBuilder(8000);
+        sb.Append(",\"schema\":").Append(Schema).Append(",\"snapshot\":").Append(++snapshot);
         sb.Append(",\"relativeHP\":").Append(relativeHP?1:0)
             .Append(",\"timedOut\":").Append(timedOut?1:0)
             .Append(",\"recipes\":").Append(Balance.RecipeJson)
@@ -1163,7 +1188,10 @@ partial class Game{
             string layout=land==null?null:land.layout;
             if(layout!=null&&peer.sentLayout!=layout)
                 own+=",\"tiles\":\""+layout+"\",\"regions\":["+string.Join(",",land.regions)+"]";
-            if(peer.Send("{\"me\":"+(p==null?0:p.id)+own+",\"url\":\""+Server.link+"\",\"msg\":\""+peer.notice+"\""+suffix))peer.sentLayout=layout;
+            if(peer.Send("{\"me\":"+(p==null?0:p.id)+own+",\"url\":\""+Server.link+"\",\"msg\":\""+peer.notice+"\""+suffix)){
+                peer.sentLayout=layout;
+                if(Battle&&statsPath!=null)sentBytes+=peer.payloadBytes;
+            }else if(Battle&&statsPath!=null)skippedSends++;
         }
     }
     void Trim(StringBuilder sb){if(sb[sb.Length-1]==',')sb.Length--;}

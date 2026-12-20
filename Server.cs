@@ -16,8 +16,8 @@ using System.Drawing;
 [assembly: AssemblyTitle("Багровая луна II")]
 [assembly: AssemblyProduct("BloodMoon II")]
 [assembly: AssemblyVersion("2.0.0.0")]
-[assembly: AssemblyFileVersion("2.0.0.2")]
-[assembly: AssemblyInformationalVersion("2.0.0-rc.2")]
+[assembly: AssemblyFileVersion("2.0.0.3")]
+[assembly: AssemblyInformationalVersion("2.0.0-rc.3")]
 
 class ActionReply {
     public double life=2;
@@ -31,13 +31,14 @@ class Peer {
     public NetworkStream stream;
     public Fighter player;
     public volatile bool closed;
-    public int busy;
+    public int busy,payloadBytes;
     public string notice="";
     public string sentLayout;
     public bool Send(string msg){
         if(closed || Interlocked.Exchange(ref busy,1)!=0)return false;
         try{
             byte[] raw=Encoding.UTF8.GetBytes(msg);
+            payloadBytes=raw.Length;
             int n=raw.Length,offset=n<126?2:n<65536?4:10;
             byte[] buf=new byte[offset+n];
             buf[0]=129;buf[1]=(byte)(offset==2?n:126);
@@ -110,7 +111,7 @@ class Server {
             openGame.Click+=(s,e)=>LaunchBrowser();
             copy.Click+=(s,e)=>{try{Clipboard.SetText(link);copy.Text="Ссылка скопирована";}catch{address.Focus();address.SelectAll();}};
             using(var timer=new System.Windows.Forms.Timer{Interval=500}){
-                timer.Tick+=(s,e)=>{status.Text=Status();last.Text=lastRemote;};
+                timer.Tick+=(s,e)=>{status.Text=Status();last.Text=Game.statsFailed?"Не удалось записать статистику матча.":lastRemote;};
                 timer.Start();form.Shown+=(s,e)=>LaunchBrowser();Application.Run(form);
             }
         }
@@ -234,9 +235,11 @@ class Server {
             if(now-next>250)next=now;
             next+=1000.0/40;
             lock(game){
+                double start=clock.Elapsed.TotalMilliseconds;
                 game.CheckConnections(.025);
                 game.Update(.025);
                 if(++frame%2==0 && game.peers.Count>0 && (game.Battle||frame%10==0))game.Broadcast();
+                if(Game.statsPath!=null)game.RecordTick(clock.Elapsed.TotalMilliseconds-start);
             }
         }
     }
