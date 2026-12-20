@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 enum EffectKind { Rain, FireRing, Flames, Ram, Poison, IceRing, IceTrail, Shock, Pulse, Storm, Phantom, Revenge }
 
@@ -20,7 +21,8 @@ class Effect : Body {
 
 partial class Game {
     readonly List<Effect> effects=new List<Effect>();
-    IEnumerable<Body> Targets { get {return phase==4?(IEnumerable<Body>)party:mobs;} }
+    IEnumerable<Body> Targets { get {if(phase!=4)return mobs;
+        return mobs.Count==0?(IEnumerable<Body>)party:party.Cast<Body>().Concat(mobs);} }
 
     static bool Visible(Body t){
         var p=t as Fighter;
@@ -29,7 +31,7 @@ partial class Game {
     Body Nearest(Fighter f,double range){
         Body best=null;
         foreach(var t in Targets){
-            if(t==f||!Visible(t))continue;
+            if(Ally(f,t)||!Visible(t))continue;
             double d=t.Dist(f);
             if(d<=range&&Sight(f,t)){range=d;best=t;}
         }
@@ -123,7 +125,7 @@ partial class Game {
         Body target=null;
         double range=clone.radius;
         foreach(var t in Targets){
-            if(t==clone.owner||!Visible(t))continue;
+            if(Ally(clone.owner,t)||!Visible(t))continue;
             double distance=clone.Dist(t);
             if(distance<range&&Sight(clone,t)){range=distance;target=t;}
         }
@@ -138,7 +140,7 @@ partial class Game {
         var e=Area(f,kind,at,radius,.32,power);
         AreaReaction(e);
         foreach(var t in Targets)
-            if(t!=f&&t.hp>0&&e.Contains(t))Hit(f,t,e.power);
+            if(!Ally(f,t)&&t.hp>0&&e.Contains(t))Hit(f,t,e.power);
     }
     void Poison(Fighter f,Body t,double scale){
         // Only the strongest active poison ticks. Other attackers cannot take credit for a pending tick.
@@ -240,7 +242,7 @@ partial class Game {
                 e.next+=Balance.EffectTick;
             }
             foreach(var t in Targets){
-                if(t==f||t.hp<=0||!e.Contains(t))continue;
+                if(Ally(f,t)||t.hp<=0||!e.Contains(t))continue;
                 if(ring){
                     double distance=e.Dist(t);
                     if(distance>e.radius*e.age/e.duration||distance<e.radius*(e.age-dt)/e.duration-24)continue;

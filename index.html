@@ -294,6 +294,28 @@ body.play{touch-action:none}
 #altar [data-slot]:hover,#altar [data-slot]:focus-visible{background:#522033;border-color:#ffc78a}
 #altar span{display:block;color:#89ebc3;font-size:14px;margin-top:5px}
 #altar span+span{color:#ff919b}
+#huntOptions{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+#huntOptions label:has(input){display:flex;align-items:center;gap:7px;min-height:28px;color:#ffe4bd}
+#huntOptions input{width:18px;height:18px;accent-color:#c73642;flex:none;margin:0}
+#moreRules{padding:10px 0;margin:0 0 15px;border-block:1px solid #73504a99;text-align:left}
+#moreRules summary{color:#ffcb83;cursor:pointer;font-size:15px}
+#moreRules small{line-height:1.45;color:#d4b8ac}
+#moreRules .timing{margin-bottom:2px}
+#coreRules{gap:9px;margin:12px 0}
+#coreRules p{margin:0;text-align:left;line-height:1.35;font-size:13px;color:#e6cdbc}
+#coreRules label,#huntOptions label,.timing .rule{min-width:0}
+#coreRules select{font:600 15px "Segoe UI",sans-serif}
+#lobby #note.warn{color:#ff9591}
+#lobby #note{margin:7px 0;font-size:13px}
+#lobby h2{margin-bottom:5px}
+#lobby{padding:15px 18px}
+#roster{max-height:min(20vh,146px)}
+#menu:has(#lobby:not([hidden])) .logo{font-size:30px;margin-bottom:12px}
+#menu:has(#lobby:not([hidden])) .invite{margin-top:7px}
+#sabotage{position:absolute;right:18px;top:min(42vh,310px);border:1px solid #f56150;background:#35132b;color:#ffaf84;font-weight:bold;font-size:14px;padding:10px;border-radius:4px}
+#sabotage:disabled{opacity:.85}
+@media(max-height:700px){#menu:has(#lobby:not([hidden])) .logo{display:none}#lobby{padding:10px 12px}}
+@media(max-width:620px){#sabotage{right:10px;top:185px;font-size:12px}#huntOptions{gap:9px}#huntOptions label{font-size:13px}}
 </style></head>
 <body>
 <canvas class="full" id="scene"></canvas><canvas class="full" id="sparks"></canvas>
@@ -309,12 +331,30 @@ body.play{touch-action:none}
 </div>
 <div id="lobby" hidden><h2>Лобби <small id="count"></small></h2>
 <div id="roster"></div><p id="note"></p>
-<div class="timing"><label>Охота<select id="huntTime"><option value="60">1:00</option><option value="90">1:30</option><option value="180">3:00</option><option value="300">5:00</option><option value="480">8:00</option><option value="600">10:00</option></select></label><label>Арена<select id="duelTime"><option value="60">1:00</option><option value="120">2:00</option><option value="180">3:00</option><option value="300">5:00</option></select></label>
-<label class="rule">Если время арены истекло<select id="tieRule"><option value="1">Больше HP в процентах</option><option value="0">Больше HP в единицах</option></select></label></div>
+<div class="timing" id="coreRules">
+<label class="rule">Режим<select id="mode" data-rule="mode"></select></label>
+<p class="rule" id="modeTip"></p>
+<label class="rule">Поле боя<select id="field" data-rule="field"></select></label>
+<p class="rule" id="fieldTip"></p>
+<label>Охота<select id="huntTime"><option value="60">1:00</option><option value="90">1:30</option><option value="180">3:00</option><option value="300">5:00</option><option value="480">8:00</option><option value="600">10:00</option></select></label><label>Арена<select id="duelTime"><option value="60">1:00</option><option value="120">2:00</option><option value="180">3:00</option><option value="300">5:00</option></select></label>
+</div>
+<details id="moreRules"><summary>Правила матча</summary><div class="timing">
+<label class="rule">Если время арены истекло<select id="tieRule"><option value="1">Больше HP в процентах</option><option value="0">Больше HP в единицах</option></select></label>
+<div id="huntOptions" class="rule">
+<label>Монстры<select data-rule="density"></select></label>
+<label>Карта<select data-rule="size"></select></label>
+<label class="rule">Малые события<select data-rule="frequency"></select></label>
+<label><input type="checkbox" data-rule="curses">Метки смерти</label>
+<label><input type="checkbox" data-rule="supplies">Расходники</label>
+<label><input type="checkbox" data-rule="moon">Кровавая луна</label>
+<label><input type="checkbox" data-rule="boss">Вестник</label>
+<small class="rule">Вестник появляется во время Луны в матчах от 5 минут. В «Охотниках на богов» серия боссов обязательна.</small>
+</div></div></details>
 <button class="action" id="start"></button><button id="leave">Сменить героя</button></div>
 <button class="invite" id="invite">Пригласить друзей</button>
 </main></section>
 <div id="match" class="full" hidden><canvas id="arena"></canvas>
+<button id="sabotage" title="Вызвать метеор над ближайшим видимым героем" hidden></button>
 <button id="interact" hidden></button>
 <div id="inventory" hidden><button class="slot" id="item1"></button><button class="slot" id="item2"></button></div>
 <div id="replace" hidden></div>
@@ -349,6 +389,8 @@ body.play{touch-action:none}
 <div id="rules" hidden><h2>Как играть</h2>
 <div class="help">
 <p><b>1. Соберите отряд.</b> Войдите в лобби и пригласите до 7 друзей. Первый игрок выбирает длительность охоты и арены и начинает матч. Если вы один, выйдет бот.</p>
+<p><b>Режимы.</b> В классике за охотой следует арена. В «Чистой арене» бой начинается без охоты. Условия остальных режимов показаны в лобби. В командах союзники отмечены голубым. В «Предателе» тайная роль открывается на арене. Там предатель получает одноразовый щит на 45 за каждого соперника сверх первого.</p>
+<p><b>Арены.</b> В Колизее стены блокируют снаряды, в Руинах их можно разбить. Когда круг сужается, стены исчезают. В Кузнице уходите от лавы, в Разломе следуйте за кругом. Нежить Могильника не оставляет добычи.</p>
 <p><b>2. Охотьтесь.</b> Оружие стреляет само. Собирайте кристаллы с монстров и выбирайте усиления нажатием или клавишами <b id="pickKeys"></b>. Повышения копятся. Раз за матч можно сменить набор карточек. На уровнях 10, 20 и 30 можно усилить способность. Нажмите на книгу, чтобы увидеть рецепты эволюций. За матч можно выбрать две. Игра продолжится, пока вы читаете. После охоты у вас ещё 7 секунд на выбор. Затем игра выберет первую карточку в каждом оставшемся наборе. Сердце с монстра даёт до 25 HP. После гибели вы вернётесь через 2 секунды с 35% здоровья. На миникарте золотом отмечены четыре стража. С каждого падают три сердца и 20 опыта. Нажмите <b id="mapKey"></b> или коснитесь карты, чтобы увеличить её.</p>
 <p><b>Окружение.</b> Подойдите к объекту и нажмите <b id="interactKey"></b> или кнопку с его названием. Следопыт действует издалека. Кристаллы дают опыт, порталы ведут в противоположную область. Красный круг предупреждает об опасности для всех. Выйдите за его границу до конца отсчёта.</p>
 <p>Кусты прячут от монстров, особенно Ассасина. Чародейка поджигает кусты и бочки, Рыцарь пробивает треснувшие стены рывком. Вьюга замораживает воду и тушит огонь. Молния Громовержца электризует воду. Лёд тает через 6 секунд.</p>
@@ -363,5 +405,5 @@ body.play{touch-action:none}
 </div>
 <button id="ok" class="action">Понятно</button><button id="quit" hidden>Вернуться в лобби</button></div></div></div>
 <div id="toast" hidden></div>
-<script src="art.js"></script><script src="qr.js"></script><script src="terrain.js"></script><script src="hunt.js"></script><script src="client.js"></script>
+<script src="art.js"></script><script src="qr.js"></script><script src="terrain.js"></script><script src="hunt.js"></script><script src="match.js"></script><script src="client.js"></script>
 </body></html>

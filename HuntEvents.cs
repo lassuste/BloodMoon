@@ -16,11 +16,11 @@ class HuntCue {
 partial class Fighter {
     public Pact pact;
     public bool usedShrine;
-    public double bossDamage,parasiteImmunity;
+    public double bossDamage,creditedDamage,parasiteImmunity;
     public int bossXP;
     public void ResetHunt(){
         pact=Pact.None;usedShrine=false;
-        bossDamage=parasiteImmunity=bossXP=0;
+        bossDamage=creditedDamage=parasiteImmunity=bossXP=0;
     }
 }
 
@@ -50,20 +50,25 @@ partial class Game {
         }
         // Keep event locations separate and in walkable, reachable cells.
         sites=sites.OrderBy(i=>random.Next()).ToList();
-        land.Put(sites[0],Tile.Shrine);
+        if(curses)land.Put(sites[0],Tile.Shrine);
         int opposite=Terrain.Region(Terrain.X(sites[0]),Terrain.Y(sites[0]))^3;
         int other=sites.First(i=>Terrain.Region(Terrain.X(i),Terrain.Y(i))==opposite);
-        land.Put(other,Tile.Shrine);
+        if(curses)land.Put(other,Tile.Shrine);
         sites.Remove(other);sites.RemoveAt(0);
         double[] times=duration<=90?new[]{.34}:duration<300?new[]{.29,.65}:
             duration<480?new[]{.27,.48,.66}:new[]{.24,.36,.48,.61,.72};
+        if(frequency==0&&mode!=Mode.Chaos)times=new double[0];
+        else if(duration>90&&(frequency==2||mode==Mode.Chaos)){
+            int count=duration<300?3:duration<480?5:7;
+            times=Enumerable.Range(0,count).Select(i=>.26+.46*i/(count-1)).ToArray();
+        }
         var early=new[]{HuntEvent.Gold,HuntEvent.Invasion,HuntEvent.Meteors}.OrderBy(k=>random.Next()).ToArray();
         for(int i=0;i<times.Length;i++){
             var kind=i==times.Length-1&&times.Length>1?HuntEvent.Chest:early[i%early.Length];
             timeline.Add(new HuntCue{kind=kind,start=times[i]*seconds,cell=sites[i]});
         }
-        timeline.Add(new HuntCue{kind=HuntEvent.Moon,start=Balance.MoonStart*seconds,cell=Terrain.Cell(0,0)});
-        altarCell=sites[times.Length];moonAltarCell=sites[times.Length+1];
+        if(moonEnabled)timeline.Add(new HuntCue{kind=HuntEvent.Moon,start=Balance.MoonStart*seconds,cell=Terrain.Cell(0,0)});
+        altarCell=times.Length==0?-1:sites[times.Length];moonAltarCell=sites[times.Length+1];
     }
     int altarCell,moonAltarCell;
     void AdvanceHunt(double dt){
@@ -114,13 +119,14 @@ partial class Game {
             case HuntEvent.Moon:
                 moon=true;
                 land.Put(moonAltarCell,Tile.Altar);
-                if(duration>=Balance.BossMinimum){
-                    herald=NewMob(Balance.Herald,0,0);
-                    herald.skill=2;
-                    mobs.Add(herald);
-                }
+                if(HasBoss)SummonHerald();
                 break;
         }
+    }
+    void SummonHerald(){
+        bossKilled=false;volley=focusId=breaks=summons=0;
+        herald=NewMob(Balance.Herald,0,0);
+        herald.skill=2;mobs.Add(herald);
     }
     int OpenCell(int center,int index,int distance){
         for(int i=0;i<10;i++){
@@ -214,9 +220,9 @@ partial class Game {
         bossKilled=true;focusId=0;
         // Credit actual damage, excluding overkill. The remainder is common physical loot.
         foreach(var f in party){
-            if(f.away||f.bossDamage<=0)continue;
-            f.bossXP=(int)Math.Floor(Balance.ContributionPool*f.bossDamage/m.max+1e-8);
-            Experience(f,f.bossXP);
+            if(f.away||f.bossDamage<=f.creditedDamage)continue;
+            int xp=(int)Math.Floor(Balance.ContributionPool*(f.bossDamage-f.creditedDamage)/m.max+1e-8);
+            f.bossXP+=xp;f.creditedDamage=f.bossDamage;Experience(f,xp);
         }
         Scatter(m.x,m.y,8,Balance.BossGem);
         Scatter(m.x,m.y,4,-25);
@@ -230,6 +236,6 @@ partial class Game {
             .Append(warning?(int)Math.Ceiling(upcoming.start-elapsed):0);
         sb.Append("],\"herald\":[").Append(herald==null?0:herald.id).Append(',')
             .Append(focusId).Append(',').Append(bossKilled?1:0).Append(',')
-            .Append(duration>=Balance.BossMinimum?1:0).Append(']');
+            .Append(HasBoss?1:0).Append(']');
     }
 }

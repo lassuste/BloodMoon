@@ -43,7 +43,9 @@ class Terrain {
         int x=Math.Abs(X(c)),y=Math.Abs(Y(c));
         return x*x+y*y<380*380||(x-1190)*(x-1190)+(y-1190)*(y-1190)<260*260;
     }
-    public Terrain(int seed){
+    readonly int limit;
+    public Terrain(int seed,int limit=Edge){
+        this.limit=limit;
         var rng=new Random(seed);
         for(int q=3;q>0;q--){
             int j=rng.Next(q+1),t=regions[j];regions[j]=regions[q];regions[q]=t;
@@ -70,17 +72,23 @@ class Terrain {
                 portals[q]=Local(q,7,5+rng.Next(3));
                 cells[portals[q]]=Tile.Portal;
             }
+            // Keep a dry perimeter and exclude unused cells from pathfinding.
+            if(limit<Edge)for(int c=0;c<Count;c++){
+                int distance=Math.Max(Math.Abs(X(c)),Math.Abs(Y(c)));
+                if(distance>limit)cells[c]=Tile.Wall;
+                else if(distance>limit-Size)cells[c]=Tile.Floor;
+            }
             if(Connected()){layout=new string(cells);return;}
         }
         // Open any isolated pockets even if a future prefab closes an entire passage.
-        for(int i=0;i<Count;i++)if(Blocked(i))cells[i]=Tile.Floor;
+        for(int i=0;i<Count;i++)if(Blocked(i)&&Math.Max(Math.Abs(X(i)),Math.Abs(Y(i)))<limit)cells[i]=Tile.Floor;
         layout=new string(cells);
     }
     public bool Blocked(int c){
         return Tile.Solid(cells[c])||cells[c]==Tile.Water&&!frozen[c];
     }
     public bool Fits(double x,double y,int radius,bool dry=false){
-        if(Math.Abs(x)>Edge-radius||Math.Abs(y)>Edge-radius)return false;
+        if(Math.Abs(x)>limit-radius||Math.Abs(y)>limit-radius)return false;
         int a=Cell(x-radius,y-radius),b=Cell(x+radius,y+radius);
         for(int j=a/Width;j<=b/Width;j++)for(int i=a%Width;i<=b%Width;i++){
             int c=j*Width+i;

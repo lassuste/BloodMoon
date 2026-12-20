@@ -8,6 +8,8 @@ static class Balance {
     public static readonly double[] Interval = {.41,.59,.77,.31,.52,.65};
     public static readonly int[] ShotSpeed = {490,380,415,555,445,480};
 
+    public const int TraitorShield=45, BossCount=3, BossPause=10, WaveInterval=12, SabotageWait=24;
+    public const int WallHealth=80, LavaRadius=87, LavaDps=19, LavaPeriod=6, GravePeriod=7;
     public const int Shaman=9,Parasite=10,Herald=11;
     public const int BossMinimum=300, BossRange=680, BossShot=14, SummonLimit=15, BreakLimit=2;
     public const int ContributionPool=120, BossGem=12, GoldReward=32, AuraRange=155;

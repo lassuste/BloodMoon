@@ -840,7 +840,105 @@ partial class Game {
         Check(f.pact==Pact.Berserker&&f.hp==hp&&second.pact==Pact.Glass,"arena keeps pacts");
         Reset();Check(f.pact==Pact.None&&!f.usedShrine&&f.max==Balance.HP[0],"new round clears pacts");
     }
+    void MatchSettings(){
+        var host=Add(0);Add(1);
+        Input(peers[1],new Command{op="option",name="density",choice=2});
+        Check(density==1,"only the host selects density");
+        Input(peers[0],new Command{op="option",name="density",choice=2});
+        Option("density",3);Option("mode",-1);
+        Check(density==2&&mode==Mode.Classic,"validated options");
+        Option("mode",2);Input(peers[0],new Command{op="start"});
+        Check(phase==0,"reject undersized teams");
+        Option("mode",6);Check(InvalidStart()!="","traitor requires three");
+        Option("mode",3);duration=60;Check(InvalidStart()!="","no one-minute boss series");
+        Option("mode",0);Option("frequency",0);Option("moon",0);Option("supplies",0);Option("curses",0);
+        Input(peers[0],new Command{op="start"});
+        Input(peers[0],new Command{op="option",name="density",choice=0});
+        time=.01;Tick(1);
+        Check(Edge==1440&&density==2&&timeline.Count==0&&!land.layout.Contains("L"),"locked compact hunt");
+        elapsed=55;AdvanceHunt(.025);DeathMark(host);DropItem(NewMob(8,0,0));
+        Check(!moon&&herald==null&&host.marks.Count==0&&drops.Count==0&&!land.layout.Contains("A"),"disabled features");
+        Reset();Option("size",3);Option("frequency",2);Option("moon",1);Option("boss",0);
+        duration=300;StartMap();ScheduleHunt(300);elapsed=241;AdvanceHunt(.025);
+        Check(Edge==2000&&moon&&herald==null&&timeline.Count==6,"frequent events without boss");
+        foreach(int size in new[]{1440,1760,2000})for(int i=0;i<30;i++){
+            var map=new Terrain(i,size);
+            Check(map.Connected()&&map.Fits(1190,1190,140)&&!map.Fits(size,0,15),"bounded connected map");
+            Check(map.portals.All(id=>map.cells[id]==Tile.Portal),"portals survive scaling");
+        }
+    }
+    void VariantFields(){
+        var f=Add(2);var other=Add(0);
+        mode=Mode.Duel;selectedField=Field.Coliseum;BeginMatch();
+        Check(phase==3&&land==null&&f.hp==f.max&&f.level==1&&walls.Count==4,"equal arena start");
+        Close(f.Radius,other.Radius,"equal positions");
+        phase=4;f.x=0;f.y=0;other.x=400;other.y=0;
+        Check(!Sight(f,other),"cover");
+        ArenaSlide(f,500,0,15,true);
+        Check(f.x<190&&walls.Count==4,"dash blocked");
+        Check(!Projectile(new Bolt{vx=1000,power=100},.5)&&walls.Count==4,"coliseum blocks shots");
+        elapsed=1;FieldTick(.025);Check(walls[0].y>0,"moving cover");
+        zone=360;FieldTick(.025);Check(walls.Count==0,"exits remain reachable");
+        field=Field.Ruins;SetupField();
+        Check(!Projectile(new Bolt{vx=1000,power=100},.5)&&walls.Count==3,"ruins destructible");
+        f.x=0;ArenaSlide(f,-400,0,15,true);Check(f.x< -300&&walls.Count==2,"ram breaks ruins");
+        field=Field.Forge;SetupField();FieldTick(.025);f.guard=0;f.x=lava[0].x;f.y=lava[0].y;
+        FieldTick(.5);Close(f.hp,f.max,"lava warns");
+        FieldTick(1.05);Check(f.hp<f.max,"lava damage");
+        field=Field.Cemetery;SetupField();FieldTick(.025);
+        Check(mobs.Count>0&&Targets.Contains(mobs[0]),"neutral monsters targetable");
+        double hp=f.hp;
+        Hit(f,mobs[0],1000);
+        Check(gems.Count==0&&drops.Count==0&&f.hp==hp&&f.xp==0,"no arena rewards");
+        field=Field.Rift;SetupField();elapsed=21;FieldTick(.025);
+        Check(center.Radius>100&&center.Radius+zone<=Arena,"moving zone");
+        Reset();Check(center.Radius==0&&lava.Count==0&&walls.Count==0,"field reset");
+    }
+    void TeamsAndRoles(){
+        var f=Add(4);var enemy=Add(1);var ally=Add(0);Add(2);
+        mode=Mode.Teams;BeginMatch();BeginArena();phase=4;
+        Check(f.team==ally.team&&enemy.team!=f.team,"teams alternate");
+        foreach(var p in party)p.guard=0;
+        f.x=f.y=ally.x=ally.y=0;
+        Hit(f,ally,30);Cast(f);UpdateEffects(.025);
+        Check(ally.hp==ally.max&&ally.StatusFlags==0&&Nearest(f,1200)!=ally,"no friendly control or damage");
+        Hit(f,enemy,10000);Check(!ArenaDecided(),"team still alive");
+        Hit(f,party.Last(),10000);Check(ArenaDecided(),"last surviving team");
+        Finish();Check(winningTeam==f.team,"team result");
+        Reset();mode=Mode.Traitor;BeginMatch();time=.01;Tick(1);
+        Check(party.Count(p=>PrivateRole(p)!="")==1,"one private role");
+        elapsed=huntLength*.31;
+        Sabotage(party.First(p=>p!=traitor));Check(hazards.Count==0,"role authorization");
+        Sabotage(traitor);Sabotage(traitor);
+        Check(hazards.Count==1&&hazards[0].warning>0&&sabotage>0,"neutral telegraph and cooldown");
+        BeginArena();
+        Check(traitor.shield==2*Balance.TraitorShield&&PrivateRole(traitor)=="","revealed role");
+        Reset();mode=Mode.Chaos;BeginMatch();
+        Check(party.All(p=>p.level==4&&p.rank.Sum()==3),"random starting skills");
+        Reset();Check(f.hero==4&&f.level==1&&f.team==0&&traitor==null,"restore original hero");
+    }
+    void CooperativeModes(){
+        var f=Add(0);var other=Add(2);
+        mode=Mode.Survival;BeginMatch();time=.01;Tick(2);
+        Check(wave==1&&mobs.Count>0,"first wave");
+        f.hp=other.hp=0;ModeTick(.025);
+        Check(phase==5&&!success&&winner==0,"shared defeat");
+        Reset();BeginMatch();time=.01;Tick(1);time=.01;Tick(1);
+        Check(phase==5&&success,"survive without PvP");
+        Reset();mode=Mode.Hunters;duration=300;BeginMatch();time=.01;Tick(1);
+        for(int i=1;i<=3;i++){
+            elapsed=bossAt;ModeTick(.025);
+            Check(herald!=null&&herald.hp==herald.max,"next boss");
+            Hit(f,herald,9999);ModeTick(.025);
+            Check(f.bossXP==i*Balance.ContributionPool&&bosses==i,"separate contribution");
+        }
+        Check(phase==5&&success,"boss series win");
+    }
     public static void Main(){
+        new Game().MatchSettings();
+        new Game().VariantFields();
+        new Game().TeamsAndRoles();
+        new Game().CooperativeModes();
         new Game().Altars();
         new Game().EventMonsters();
         new Game().BossFight();

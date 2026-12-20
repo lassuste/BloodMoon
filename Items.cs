@@ -53,6 +53,7 @@ partial class Game {
     void DeathMark(Fighter f){
         // A pre-death command must not consume a saved charge after respawning.
         f.inventoryVersion++;
+        if(!curses)return;
         double before=f.CastCooldown;
         var choices=((Mark[])Enum.GetValues(typeof(Mark))).Where(k=>!f.marks.Contains(k)).ToArray();
         if(f.marks.Count>=Balance.MarkLimit)f.marks.RemoveAt(0);
@@ -61,11 +62,11 @@ partial class Game {
         f.cooldown*=f.CastCooldown/before;
     }
     void DropItem(Mob m){
-        if(phase!=2)return;
+        if(phase!=2||!supplies)return;
         bool elite=m.Role==MonsterRole.Elite;
         if(m.type!=8&&(!elite||rng.NextDouble()>=Balance.ItemChance))return;
         if(drops.Count>=Balance.DropLimit)drops.RemoveAt(0);
-        var d=new Drop{id=++serial,x=m.x,y=m.y,item=(Item)rng.Next((int)Item.Health,(int)Item.Scroll+1)};
+        var d=new Drop{id=++serial,x=m.x,y=m.y,item=(Item)rng.Next((int)Item.Health,(int)Item.Scroll+(curses?1:0))};
         Dry(d,4);drops.Add(d);
     }
     static void Collect(Fighter f,int slot,Drop d){

@@ -24,7 +24,7 @@ partial class Game {
     static int Cell(Body b){return Terrain.Cell(b.x,b.y);}
     static int RadiusOf(Body b){return b is Fighter?15:b is Mob&&((Mob)b).Heavy?28:12;}
     void StartMap(){
-        land=new Terrain(seed);
+        Edge=HuntEdge();land=new Terrain(seed,Edge);
         land.ramImpact=c=>React(c,Element.Impact);
     }
     void ClearMap(){
@@ -34,16 +34,22 @@ partial class Game {
     }
     void Travel(Body b,double dt,bool ram=false){
         if(land==null){
+            if(walls.Count>0){
+                b.flash-=dt;b.guard-=dt;ArenaSlide(b,b.vx*dt,b.vy*dt,RadiusOf(b),ram);return;
+            }
             b.Step(dt);b.x=Clamp(b.x,-Edge,Edge);b.y=Clamp(b.y,-Edge,Edge);
             return;
         }
         b.flash-=dt;b.guard-=dt;
         land.Slide(b,b.vx*dt,b.vy*dt,RadiusOf(b),ram);
     }
-    bool Sight(Body from,Body to){return land==null||land.Clear(from,to,0);}
+    bool Sight(Body from,Body to){if(land!=null)return land.Clear(from,to,0);
+        if(field==Field.Coliseum)foreach(var wall in walls)if(wall.Crosses(from,to))return false;
+        return true;}
     void Push(Body b,double angle){
         double dx=Math.Cos(angle)*Balance.Push,dy=Math.Sin(angle)*Balance.Push;
         if(land!=null)land.Slide(b,dx,dy,RadiusOf(b));
+        else if(walls.Count>0)ArenaSlide(b,dx,dy,RadiusOf(b),false);
         else {b.x=Clamp(b.x+dx,-Edge,Edge);b.y=Clamp(b.y+dy,-Edge,Edge);}
     }
     void Dry(Body b,int radius){
@@ -65,7 +71,7 @@ partial class Game {
     }
     readonly Body shotStart=new Body();
     bool Projectile(Bolt b,double dt){
-        if(land==null){b.Step(dt);return true;}
+        if(land==null)return FieldProjectile(b,dt);
         double dx=b.vx*dt,dy=b.vy*dt;
         int n=(int)(Math.Max(Math.Abs(dx),Math.Abs(dy))/6)+1;
         for(int i=0;i<n;i++){

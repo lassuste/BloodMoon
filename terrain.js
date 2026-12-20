@@ -8,11 +8,11 @@ const zoneNames=['Огонь','Взрыв','Яд','Капкан','Разряд',
 const zoneColors=['#ff8b37','#ff414b','#a1ea4d','#ffdb77','#76edff','#bdefff','#f1e7f6','#8acfff','#cf86fa','#ff793f','#ff2951','#ffa947'];
 const cellX=i=>i%50*80-1960,cellY=i=>Math.floor(i/50)*80-1960;
 function readTerrain(s,previous){
- if(s.phase!==1&&s.phase!==2)return;
+ if(!s.inHunt)return;
  if(s.tiles){
   if(previous?.seed!==s.seed||previous?.round!==s.round||!previous.tiles)delete maps[false];
   s.features=[];
-  for(let i=0;i<s.tiles.length;i++)if(s.tiles[i]!=='.')s.features.push(i)
+  for(let i=0;i<s.tiles.length;i++)if(s.tiles[i]!=='.'&&Math.abs(cellX(i))<s.edge&&Math.abs(cellY(i))<s.edge)s.features.push(i)
  }else{
   s.tiles=previous?.tiles;s.features=previous?.features;s.regions=previous?.regions
  }
@@ -135,6 +135,14 @@ function terrainTile(k,x,y,id,t){
 }
 function drawTerrain(s,cx,cy,scale,t){
  if(!s.tiles)return;
+ const e=s.edge;
+ for(const sign of [-1,1]){
+  const offset=sign>0?e:-e-1200;
+  rect(offset,-e-1200,1200,e*2+2400,'#090815ee');
+  rect(-e,offset,e*2,1200,'#090815ee');
+  rect(sign*e-2,-e,4,e*2,'#ac6450');
+  rect(-e,sign*e-2,e*2,4,'#ac6450')
+ }
  for(const id of s.features){
   const x=cellX(id),y=cellY(id);
   if(Math.abs(x-cx)*scale>W/2+120||Math.abs(y-cy)*scale>H/2+130)continue;
