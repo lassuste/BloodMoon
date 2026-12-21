@@ -1363,9 +1363,52 @@ partial class Dominion {
     static Dominion Session(int count,int seed){
         return new Dominion(Enumerable.Range(1,count).Select(i=>new Fighter{id=i,hero=(i-1)%6,name="Test"+i}).ToList(),seed);
     }
+    static void VerifyVault(){
+        var run=Session(2,91);
+        var h=run.players[0];
+        var sword=run.Create(0,0,1,false,true);
+        h.bag.Add(sword);
+        run.Inventory(h,new Command{name="storeAt",choice=sword.id,slot=1});
+        Expect(sword.place==0,"cannot rearrange without open vault");
+        h.y=150;
+        run.Inventory(h,new Command{name="vault"});
+        run.Inventory(h,new Command{name="storeAt",choice=sword.id,slot=30});
+        Expect(sword.place==-2&&sword.vaultCell==30,"2x3 fits bottom right");
+        foreach(int slot in new[]{-1,7,31,32,48}){
+            run.Inventory(h,new Command{name="storeAt",choice=sword.id,slot=slot});
+            Expect(sword.vaultCell==30,"invalid target keeps original position");
+        }
+        var ring=run.Create(0,6,1);
+        h.bag.Add(ring);
+        run.Inventory(h,new Command{name="storeAt",choice=ring.id,slot=47});
+        Expect(ring.place==0,"cannot overlap footprint");
+        run.Inventory(h,new Command{name="retrieveAt",choice=sword.id,slot=0});
+        Expect(sword.place==-2&&sword.vaultCell==30,"occupied bag retains vault item");
+        run.Inventory(h,new Command{name="storeAt",choice=sword.id,slot=29});
+        Expect(sword.vaultCell==29,"can shift over own footprint");
+        for(int i=0;i<42;i++){
+            var gem=run.Create(0,6,1);
+            Expect(Pack(h,gem,true),"fill vault");
+            h.bag.Add(gem);
+        }
+        run.Inventory(h,new Command{name="store",choice=ring.id});
+        Expect(ring.place==0&&h.bag.Count(g=>g.place==-2)==43,"full chest is atomic");
+        SortBag(h);
+        Expect(h.bag.Where(i=>i.place==-2).All(i=>Fits(h,i,i.vaultCell,true)),"vault independent of bag");
+        run.Inventory(h,new Command{name="retrieveAt",choice=sword.id,slot=30});
+        Expect(sword.place==30&&sword.vaultCell==-1,"release chest footprint");
+        run.Inventory(h,new Command{name="store",choice=ring.id});
+        Expect(ring.place==-2&&ring.vaultCell==29,"first available cell");
+    }
     static void VerifyExpedition(){
+        VerifyVault();
         var run=Session(2,89);
         var h=run.players[0];
+        run.Walk(h,0,-12);Expect(h.moving&&h.facing==2,"face north");
+        run.Walk(h,0,0);Expect(!h.moving&&h.facing==2,"keep facing at rest");
+        run.Walk(h,-10,0);Expect(h.facing==3,"face west");
+        run.Walk(h,10,0);Expect(h.facing==1,"face east");
+        run.Walk(h,0,12);Expect(h.facing==0,"face south");
         var g=run.Create(0,6,1);
         h.bag.Add(g);
         run.Travel(h,0);

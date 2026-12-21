@@ -160,8 +160,8 @@ const heraldHalf=[
  '.....chr..chrhc.','.....hr...hrhc..','.....r....rhc...','..........h.....'
 ];
 addSprite(heraldHalf.map(row=>row+[...row].reverse().join('')).join(' '),['#fff5cd','#c17b62','#421732','#190b1d']);
-function sprite(i){
- let a=patterns[i],c=surface(a[0].length+2,a.length+2),g=c.getContext('2d'),[t,u,o,d]=palettes[i];
+function sprite(i,a=patterns[i]){
+ let c=surface(a[0].length+2,a.length+2),g=c.getContext('2d'),[t,u,o,d]=palettes[i];
  let colors={t,g:u,c:o,d,b:'#160f21',o:'#944d3a',y:'#ffda66',r:'#f22e40',h:'#9b182f',s:'#a38087',w:'#fee2bc'};
  for(let pass=0;pass<2;pass++)a.forEach((row,y)=>[...row].forEach((v,x)=>{if(v!='.'){g.fillStyle=pass?colors[v]:'#0d0815';g.fillRect(x+pass,y+pass,3-pass*2,3-pass*2)}}));
  return c
@@ -409,3 +409,77 @@ function moonStride(sprite,kind,phase){
  return c
 }
 const moonSteps=Array.from({length:17},(_,id)=>[0,1,0,-1].map(phase=>moonStride(id<6?sprites[id]:moonMonsterArt[id-6],id-6,phase)));
+
+// Profiles drawn facing east. Mirror the finished animation for west.
+const profiles=[
+ `......tttt...... .....tggggt..... ....tgcccggt.... ...tgccddccgt... ...gccddddcggt..
+  ..tgcdddcbbbb... ..gcdddcbbbyb... ..gcdddcbbbb.... ..cgccggoooo.... ..cgctgcyygc....
+  .tcgtggcgccg.... .gcgcgcccoog.... .cgdcooggooy.... .gcdcooyyooo.... gcdcccgccgcd....
+  cdcgggddddgc.... ...ccod..dgo.... ...ood...doo....`,
+ `...ttt.......... ....ggt......... .....cgt........ .....gcgt....... ....tgccgt......
+  ...tgcggggt..... ..tgyyyyyygt.... .ggccccccccgggt. ...dgggcbbbby... ...dgcgcbbbo....
+  ...gccggcyyg.... ..tgcgtgggcg.... ..gcgggccoyyo... ..gcgcooocoyw... .tgcgggcyycg....
+  .gcggcccyyccg... tgcgccdgcyycgt.. gccdddgcgcyycg..`,
+ `...rrrrrrr...... ..rrhhhhhrr..... .rr.....hr...... .r...ttttttt....
+  ....tgggggggt... ....ggccggttgt.. ....gcggcbbbb... ....gccgcbyyy... ....ggggggggt...
+  ...hrrrtgggg.... ..rrrtgggggr.... ..rrtggccggrg... .rrhgcgggcggg... .rhhcgcgggooo...
+  rhhrccooooyyo... rhhrggcccgggg... rhr.ccgdddgcc... rr..ggd..dgg....`,
+ `......gggg...... .....gccggg..... ....gccdcggg.... ...gccdddccgg... ...gcddddbbbbg..
+  ..gcccddbbbyb... ..dcgggcbbbbb... ..dcccccgggg.... .rrrhrrrrrrr.... rrh.gcggcccg....
+  h..ggcgggcccg... ..ggccgccocgg... ..gcc.oggooyoo.. ..dgc.ooocgg.ww. .wggccgggcgd....
+  .wgcgggddgcg.... .cgcgdd..dcg.... ...god...dgo....`,
+ `....tt......t... ....tgt....tg... ...tgcgttttgt... ...ggcgggggggt.. ...gcgtggttgct..
+  ..tgccgwwwwwt... ..gccgwwbbbyw... ..gccgwgwwww.... ..gccgggtwtt.... .tgggctggtggt...
+  .gctgtggcgycg... tgctgcggccgcg... gcggccgggcgggo.. gctgcoooyycg.w.. cggcgccggtcg....
+  cgggcccggtcgt... .gcgddgcggtcgt.. .gcccgcddgggggt.`,
+ `........y....... ....y..yty..y... ....gyggtggyg... ....ggttttggt...
+  ...tggccgggggt.. ...gcddcggbbbb.. ...gcddcgbybyb.. ..tgcggcgbbbb... ..ggccgggtttt...
+  .tgggggctgggt... .gcgtggccyycg... tgccgggcccgcc... gcccgccgggcooo.. gccgcoggggoyoo..
+  cgcccoooyyoo.... cgccggggccgg.... .ccgcggddcgg.... ...cgcd..dcg....`
+].map(s=>s.trim().split(/\s+/));
+const backs=[
+ `......tttt...... .....tggggt..... ....tggggcgt.... ...tgggccgcgt... ...ggcccgcccg...
+  ..tgccgcccdcg... ..gcgccccdddc... ..cggccccdddc... .tgccggggcccg... .gcggccccgggcg..`,
+ `.........t...... ........tg...... .......tgc...... ......tgccc..... .....tgcccd.....
+  ....tgcggggc.... ..ttgyyyyyyygt.. .ggcccccccccccg. ...dggooooggd... ...goooooooog...`,
+ `......rrr....... .....rhhhrrr.... .....rh...rrr... ....ttrrtt..r... ...tggrrggt.....
+  ...tggggggc..... ...cggccggc..... ...cggccggc..... ...gggggggg..... ..rrrrrrrrrrr...`,
+ `.....ggggg...... ....tggcccg..... ...tgcccddcg.... ..tgcccddcdcg... ..gccdccccdcg...
+  ..gcccggccdcg... ..dcccccggccd... ...dgggggggd.... ...drrhhrrrdrr.. ..tcrrrrrrrdc.rr`,
+ `..t....tt....t.. ..gt..tggt..tg.. ..cgtggttggtgc.. ...ggggttgggg... ...tccggggcct...
+  ...tgtggggtgt... ...tgggttgggt... ...tggcttcggt... ..tggggttggggt.. .tggggggggggggt.`,
+ `.......yy....... ....y.ytty.y.... ...ygggyygggy... ...gccttttccg... ..tgccggggccgt..
+  ..gcggccccggcg.. ..gcccggggcccg.. ..tgccggggccgt.. .ttgggccccgggtt. tgggcggggggcgggt`
+].map(s=>s.trim().split(/\s+/));
+const insignia=[
+ ['..t..','.ttt.','t.t.t','..t..','..t..'],
+ ['...t.','..tg.','.tygt','tgtyg','.ggg.'],
+ ['..t..','..t..','ttttt','..t..','..t..'],
+ ['t...t','.t.t.','..y..','.t.t.','t...t'],
+ ['t.t.t','.ttt.','ttwtt','.ttt.','t.t.t'],
+ ['..yy.','.yy..','yyyyy','..yy.','.yy..']
+];
+function heroBack(id){
+ const cloak=['tggcggggggggcggt','gcgggccccccgggcg','cogcgccddccgcgoc','.ogcgccddccgcgo.','..gcgccddccgcg..','..gcgccddccgcg..','.tgcgccddccgcgt.','.gggggggggggggg.'];
+ const rows=cloak.map((line,y)=>{
+  const mark=insignia[id][y-1];
+  if(mark)line=[...line].map((p,x)=>mark[x-5]&&mark[x-5]!=='.'?mark[x-5]:p).join('');
+  return id===2?line.replaceAll('c','h').replaceAll('g','r'):line
+ });
+ return sprite(id,[...backs[id],...rows,...patterns[id].slice(-2)])
+}
+function sideStep(id,phase){
+ const boot=id===2||id===5?'g':id===4?'t':'o';
+ const feet=phase===0?['.....bb..bb.....','.....ooo.ooo....']:
+  phase>0?['...oob....bo....','...oo.....oooo..']:['.....bo..boo....','....ooo..oo.....'];
+ return sprite(id,[...profiles[id],...feet.map(line=>line.replaceAll('o',boot))])
+}
+function mirrorStep(frame){
+ const c=surface(frame.width,frame.height),ctx=c.getContext('2d');
+ ctx.translate(c.width,0);ctx.scale(-1,1);ctx.drawImage(frame,0,0);
+ return c
+}
+const moonHeroSteps=profiles.map((_,id)=>{
+ const phases=[0,1,0,-1],right=phases.map(p=>sideStep(id,p)),back=heroBack(id);
+ return [moonSteps[id],right,phases.map(p=>moonStride(back,-1,p)),right.map(mirrorStep)]
+});

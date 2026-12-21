@@ -212,10 +212,22 @@ function moonInfo(i){
  ${wrong?'<em>Другой класс</em>':me.level<i.level?'<em>Нужен уровень '+i.level+'</em>':''}
  ${i.slot===9?'Восстанавливает 35 HP':moonCompare(i)}`
 }
+function gridArea(cell,w=1,h=1){
+ return `grid-area:${1+Math.floor(cell/8)} / ${1+cell%8} / span ${h} / span ${w}`
+}
+function itemGrid(vault){
+ const attr=vault?'data-vault-cell':'data-cell';
+ const cells=Array.from({length:48},(_,j)=>`<div ${attr}="${j}" style="${gridArea(j)}"></div>`).join('');
+ const items=me.bag.filter(v=>vault?v.place===-2:v.place>=0).map(v=>{
+  if(vault||!bagCategory||bagCategory===itemType(v))return gearButton(v);
+  return `<div class="occupied" aria-label="Занято" style="${gridArea(v.place,v.w,v.h)}"></div>`
+ }).join('');
+ return `<div class="gridBag ${vault?'stored':'packGrid'}" aria-label="${vault?'Личный сундук':'Рюкзак'}">${cells}${items}</div>`
+}
 function gearButton(v,slot){
  const grid=slot===undefined;
  const title=grid?moonItem(v):moonSlots[slot];
- const pos=grid?`style="grid-area:${1+Math.floor(v.place/8)} / ${1+v.place%8} / span ${v.h} / span ${v.w}"`:'';
+ const pos=grid?`style="${gridArea(v.place===-2?v.vaultCell:v.place,v.w,v.h)}"`:'';
  const tags=grid?'':'data-slot="'+slot+'"';
  const classes=[v?'tier'+v.rarity:'',v?.id===chosen?'chosen':'',v?'':'empty'].join(' ');
  const img=v?artTag(v):artTag({slot,hero:me.hero});
@@ -242,46 +254,73 @@ function itemActions(i){
  return list.join('')
 }
 function moonPack(){
- const items=me.bag.filter(i=>i.place>=0),selected=me.bag.find(i=>i.id===chosen);
+ const selected=me.bag.find(i=>i.id===chosen);
  const tabs=['Все вещи','Оружие','Броня','Аксессуары'].map((v,n)=>mb('filter',v,n,false,bagCategory===n?'class="on"':'')).join('');
- const cells=Array.from({length:48},(_,j)=>`<div data-cell="${j}" style="grid-area:${1+Math.floor(j/8)} / ${1+j%8}"></div>`).join('');
- const grid=items.map(v=>{
-  if(!bagCategory||bagCategory===itemType(v))return gearButton(v);
-  return `<div class="occupied" aria-label="Занято" style="grid-area:${1+Math.floor(v.place/8)} / ${1+v.place%8} / span ${v.h} / span ${v.w}"></div>`
- }).join('');
+ const actions=selected?'<div class="itemActions"><b>'+moonItem(selected)+'</b> '+itemActions(selected)+'</div>':'';
  const stats=Object.entries(equipmentStats()).map(([k,v])=>`<div>${statUnits[k]} <b>${statValue(k,v)}</b></div>`).join('');
  const belt=[0,1].map(n=>{
   const v=me.bag.find(i=>i.place===-3-n);
   return mb('inspect','<kbd>'+keyFor('item'+(n+1))+'</kbd>'+(v?artTag(v):'1×1'),v?.id||0,false,`data-belt="${n}" class="${v?'tier'+v.rarity:'empty'}" title="Зелье или аксессуар" draggable="${!!v}"`)
  }).join('');
- const chest=me.bag.filter(i=>i.place===-2).map(i=>mb('inspect',artTag(i),i.id,false,'draggable="true" class="tier'+i.rarity+'" aria-label="'+moonItem(i)+'"')).join('');
  return `<div class="bagLayout">
  <section><div class="bagHead">${names[me.hero]} · Ур. ${me.level}</div>
  <div class="worn">${[0,2,1,4,3,5,7,6,8].map(k=>gearButton(moonEquip(k),k)).join('')}</div></section>
  <section><div class="bagHead">${tabs}</div>
- <div class="gridBag">${cells}${grid}</div></section></div>
+ ${itemGrid(false)}</section></div>
  <div class="bagTools"><div class="belt">${belt}</div><span>${me.combat?'Смена через '+me.combat+' с':me.xp+' / '+me.need+' опыта'}</span>
  ${me.gold} зол. · ${me.ore} руды · ${me.coins} ☾ ${mb('sort','Сортировать')}</div>
- ${selected?'<div class="itemActions"><b>'+moonItem(selected)+'</b> '+itemActions(selected)+'</div>':''}
+ ${me.vault?'':actions}
  <div class="heroStats">${stats}</div>
- <section id="vault" data-vault>
- ${me.vault?`<div class="bagTools"><b>Личный сундук</b> ${me.bank} зол. · ${me.storedOre} руды ${mb('deposit','Внести')}${mb('withdraw','Забрать')}</div>
- <div class="stored">${chest||'Перетащите вещь сюда'}</div>`:
- 'В сундук ↓  ·  Чтобы забрать вещи, нажмите '+keyFor('interact')+' у сундука на базе'}</section>`
+ ${me.vault?`<section id="vault" class="bagLayout">
+ <div class="vaultTools"><b>Личный сундук</b>
+ ${actions||`<span>${me.bank} зол. · ${me.storedOre} руды</span>
+ <div>${mb('deposit','Внести',0,!me.gold&&!me.ore)}${mb('withdraw','Забрать',0,!me.bank&&!me.storedOre)}</div>
+ <small>Перетащите вещь между сетками</small>`}</div>
+ ${itemGrid(true)}</section>`:
+ '<section id="vault" data-vault>В сундук ↓  ·  Чтобы забрать вещи, нажмите '+keyFor('interact')+' у сундука на базе</section>'}`
 }
 moonPanel.ondragstart=e=>{
  const b=e.target.closest('button');
  if(!b?.draggable){e.preventDefault();return}
  hideMoonTip();dragID=+b.dataset.id;e.dataTransfer.setData('text/plain',String(dragID))
 };
-moonPanel.ondragover=e=>e.preventDefault();
-moonPanel.ondragend=()=>dragID=0;
-moonPanel.ondrop=e=>{
+// Resolve the underlying cell even when the item covers its own drop target.
+function gridTarget(e){
+ const grid=e.target.closest('.gridBag');
+ if(!grid)return null;
+ const box=grid.getBoundingClientRect();
+ const col=Math.floor((e.clientX-box.left)*8/box.width);
+ const row=Math.floor((e.clientY-box.top)*6/box.height);
+ if(col<0||col>=8||row<0||row>=6)return null;
+ return grid.children[row*8+col]
+}
+function clearDrop(){
+ for(const cell of moonPanel.querySelectorAll('.dropCell,.badDrop'))cell.classList.remove('dropCell','badDrop')
+}
+moonPanel.ondragover=e=>{
  e.preventDefault();
- const i=me.bag.find(v=>v.id===dragID),d=e.target.closest('[data-cell],[data-slot],[data-belt],[data-vault]')?.dataset;dragID=0;
+ clearDrop();
+ const cell=gridTarget(e),item=me.bag.find(i=>i.id===dragID);
+ if(!cell||!item)return;
+ const vault=cell.dataset.vaultCell!==undefined,pos=+(cell.dataset.vaultCell??cell.dataset.cell);
+ const x=pos%8,y=Math.floor(pos/8);
+ const blocked=vault&&item.place===-1||x+item.w>8||y+item.h>6||me.bag.some(i=>{
+  if(i===item||(vault?i.place!==-2:i.place<0))return false;
+  const p=vault?i.vaultCell:i.place,u=p%8,v=Math.floor(p/8);
+  return x<u+i.w&&u<x+item.w&&y<v+i.h&&v<y+item.h
+ });
+ for(let b=y;b<Math.min(6,y+item.h);b++)for(let a=x;a<Math.min(8,x+item.w);a++)
+  cell.parentElement.children[8*b+a].classList.add(blocked?'badDrop':'dropCell')
+};
+moonPanel.ondragend=()=>{clearDrop();dragID=0};
+moonPanel.ondrop=e=>{
+ e.preventDefault();clearDrop();
+ const i=me.bag.find(v=>v.id===dragID),d=(gridTarget(e)||e.target.closest('[data-slot],[data-belt],[data-vault]'))?.dataset;dragID=0;
  if(!i||!d)return;
+ if(d.vaultCell!==undefined&&i.place!==-1)moonCmd('storeAt',i.id,+d.vaultCell);
  if(d.vault!==undefined&&(i.place>=0||i.place<=-3))moonCmd('store',i.id);
  if(d.belt!==undefined&&i.slot>=6)moonCmd('belt',i.id,+d.belt);
+ if(d.cell!==undefined&&i.place===-2&&bagCategory&&bagCategory!==itemType(i))bagCategory=0;
  if(d.cell!==undefined)moonCmd(i.place===-2?'retrieveAt':i.place===-1?'removeAt':'move',i.id,+d.cell);
  if(+d.slot===i.slot&&i.place>=0)moonCmd('equip',i.id)
 };
@@ -455,7 +494,7 @@ function moonUI(){
  <article>Зачистите гарнизон и удерживайте кольцо. Заберите монеты в центре. Удерживайте все башни и улучшите каждую башню и её гарнизон до III уровня или останьтесь последним в живых.</article>
  <article>После третьей смерти есть ещё одна попытка. При смерти теряется четверть золота и руды вне сундука. Проклятие снижает урон на 10% на 45 с.</article>
  <article>Подбирайте бирюзовые кристаллы опыта. ${keyFor('item1')} / ${keyFor('item2')} · зелья и аксессуары. ${keyFor('focus')} или щелчок по врагу · цель PvP. Режим при открытой панели настраивается отдельно. Движение и бой продолжаются.</article>${state.solo?mb('back','Вернуться в лобби'):mb('leave','Покинуть матч')}`};
- const next=`<div style="float:right">${mb('close','✕')}</div><h3>${titles[pane]}</h3>${content[pane]()}`;
+ const next=`<div class="panelClose">${mb('close','✕')}</div><h3>${titles[pane]}</h3>${content[pane]()}`;
  if(next!==moonCache){
   const scroll=moonCache?moonPanel.scrollTop:0;
   hideMoonTip();
@@ -474,5 +513,8 @@ for(const parent of [moonPanel,moonHud])parent.onclick=e=>{
  else if(op==='close')moonOpen('');
  else if(['leave','back','rematch'].includes(op))send(op,{round:state.round});
  else if(op in bindings||['shop','tower'].includes(op))moonAction(op);
- else moonCmd(op,n,op==='learn'?me.ranks[n]:Number(b.dataset.index||0))
+ else{
+  if(op==='retrieve')bagCategory=0;
+  moonCmd(op,n,op==='learn'?me.ranks[n]:Number(b.dataset.index||0))
+ }
 };

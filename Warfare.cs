@@ -31,7 +31,7 @@ partial class Dominion {
     object UnitView(Pawn p,Hunter viewer){
         var h=p as Hunter;
         var mob=p as Beast;
-        return new {p.id,p.moving,at=XY(p),p.room,hp=Seconds(p.hp),max=(int)p.max,
+        return new {p.id,p.moving,p.facing,at=XY(p),p.room,hp=Seconds(p.hp),max=(int)p.max,
             sprite=h==null?6+p.kind:h.Hero,name=h==null?"":h.seat.name,
             flag=h!=null?h.flag:mob.tower==null?-1:mob.tower.owner==null?-2:mob.tower.owner.flag,
             hit=p.flash>0,shield=h!=null&&h.block>0,wind=mob!=null&&mob.windup>0&&Visible(viewer,mob.room,mob.strike)?XY(mob.strike):null,
@@ -105,15 +105,16 @@ partial class Dominion {
     }
     void Walk(Pawn p,double dx,double dy){
         double x=p.x,y=p.y;
-        p.moving=dx*dx+dy*dy>.001;
         p.x=Bound(x+dx,p.room==0?Edge:p.room>0?MoonRules.FarmX:365);
         p.y=Bound(y+dy,p.room==0?Edge:p.room>0?MoonRules.FarmY:225);
-        if(p.room!=0)return;
-        foreach(var o in rocks){
+        if(p.room==0)foreach(var o in rocks){
             if(Math.Abs(o.x-p.x)>60||o.Dist(p)>=60)continue;
             double a=o.Angle(p);
             p.x=o.x+60*Math.Cos(a);p.y=o.y+60*Math.Sin(a);
         }
+        dx=p.x-x;dy=p.y-y;
+        p.moving=dx*dx+dy*dy>.001;
+        if(p.moving)p.facing=Math.Abs(dx)>Math.Abs(dy)+.001?(dx>0?1:3):(dy>0?0:2);
     }
     static bool Hostile(Hunter h,Pawn target){
         var m=target as Beast;

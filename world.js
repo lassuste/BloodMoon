@@ -204,6 +204,36 @@ function moonFort(b,t){
  const msg=b.guards?'Стража '+b.guardLevel+' · '+b.guards:b.contested?'Захват оспорен':b.owner===me.flag?'Ваша башня':'Захват '+b.progress+'% · '+b.need+' с';
  label(msg,x,y+78,c,15);if(b.progress)bar(x-55,y+86,110,7,b.progress/100,c)
 }
+// The terrain reveal uses the same server bitset as both maps. Keep the
+// mask independent of the camera so revisiting a tile never darkens it.
+let farmBits=null,farmMask;
+function farmFog(){
+ if(farmBits===me.explored)return farmMask;
+ farmBits=me.explored;
+ const data=atob(farmBits),cols=68,rows=47,cell=8,pad=8;
+ const mask=farmMask||surface(cols*cell+pad*2,rows*cell+pad*2),ctx=mask.getContext('2d');
+ ctx.save();
+ ctx.fillStyle='#080611';ctx.fillRect(0,0,mask.width,mask.height);
+ ctx.globalCompositeOperation='destination-out';
+ ctx.shadowColor='#000';ctx.shadowBlur=6;
+ ctx.beginPath();
+ for(let n=0;n<cols*rows;n++)if(data.charCodeAt(n>>3)&(1<<(n%8)))
+  ctx.rect(pad+n%cols*cell,pad+Math.floor(n/cols)*cell,cell,cell);
+ ctx.fill();ctx.restore();
+ farmMask=mask;
+ return mask
+}
+function drawFarmFog(){
+ const mask=farmFog(),[ex,ey]=state.farm;
+ const x=-ex-40,y=-ey-40,w=mask.width*5,h=mask.height*5;
+ g.save();
+ g.imageSmoothingEnabled=true;
+ g.drawImage(mask,x,y,w,h);
+ // Outside the mask is beyond the perimeter fence.
+ g.fillStyle='#080611';
+ g.beginPath();g.rect(x-2400,y-2400,w+4800,h+4800);g.rect(x,y,w,h);g.fill('evenodd');
+ g.restore()
+}
 function moonDrawMap(ctx,size,inset=false){
  const farm=me.room>0;
  const scale=size/(farm?2*state.farm[0]:inset?760:state.edge*2),origin=inset?me.home:[0,0];
@@ -298,7 +328,7 @@ function renderRealm(now){
  }
  for(const u of state.units)if(u.room===me.room){
   const flying=[7,9,16].includes(u.sprite),frame=u.moving&&!flying?(Math.floor(t*9+u.id)%4):0;
-  const [a,b]=u.at,hero=u.sprite<6,s=moonSteps[u.sprite][frame],c=hero||u.flag>=0?moonTint(u.flag):'#fc775b';
+  const [a,b]=u.at,hero=u.sprite<6,s=hero?moonHeroSteps[u.sprite][u.facing][frame]:moonSteps[u.sprite][frame],c=hero||u.flag>=0?moonTint(u.flag):'#fc775b';
   const scale=hero?3:u.sprite===14?2.7:2.35,w=s.width*scale,h=s.height*scale;
   disk(a,b,20,'#0a051b88');
   if(u.shield||u.id===me.target||u.id===me.id||u.cold)disk(a,b-6,u.shield?35:23,u.cold?'#9ae6ff':u.shield?'#82bffd':c,2);
@@ -327,7 +357,8 @@ function renderRealm(now){
   }
   g.restore()
  }
- if(!base){
+ if(me.room>0)drawFarmFog();
+ else if(!base){
   const shadow=g.createRadialGradient(me.x,me.y,0,me.x,me.y,state.sight);
   shadow.addColorStop(0,'#08061600');shadow.addColorStop(.63,'#0906180c');
   shadow.addColorStop(.90,'#0c081956');shadow.addColorStop(1,'#080611');

@@ -14,6 +14,7 @@ class Pawn:Body {
     // Negative room = personal cave, positive = personal farm, zero = overworld.
     public int room,kind;
     public bool moving;
+    public int facing; // 0 down, 1 right, 2 up, 3 left
     public double slow,stun,burnUntil,nextBurn,markUntil;
     public Hunter markedBy,burnOwner;
     public double burnPower;
@@ -197,8 +198,9 @@ partial class Dominion {
     void Travel(Hunter h,int room){
         foreach(var b in bolts)if(b.shooter==h)b.end=0;
         foreach(var e in effects)if(e.owner==h)e.end=0;
-        h.vault=false;h.room=room;h.target=0;h.aimed=false;
+        h.moving=false;h.vault=false;h.room=room;h.target=0;h.aimed=false;
         h.x=room==0?h.home.x:0;h.y=room==0?h.home.y:room>0?MoonRules.FarmDoor-65:0;
+        if(room>0)h.Explore();
         h.vx=h.vy=h.boost=h.hidden=h.block=h.haste=h.counter=h.burnUntil=h.markUntil=h.stun=h.slow=0;
         h.revision++;h.think=0;h.castFromBranch=false;
     }
@@ -308,7 +310,7 @@ partial class Dominion {
                 h.coins,h.gold,h.ore,h.bank,h.storedOre,h.forges,h.enchanted,h.outOfPlay,h.cause,h.target,held=towers.Count(b=>b.owner==h),
                 curse=Seconds(h.curse),revive=Seconds(h.revive),cast=Seconds(h.cast),dash=Seconds(h.dash),combat=Seconds(h.combat),
                 stats=new {h.Attack,h.Speed,h.Interval,h.Reduction,h.Cooldown},
-                bag=h.bag.Select(ItemView),shop=h.room<0?h.shop.Select(ItemView):null,stock=Seconds(h.refresh-clock)},
+                bag=h.bag.Where(i=>h.vault||i.place!=-2).Select(ItemView),shop=h.room<0?h.shop.Select(ItemView):null,stock=Seconds(h.refresh-clock)},
             bases=players.Where(p=>Sees(h,p.home)).Select(p=>new {p.flag,at=XY(p.home)}),
             towers=towers.Where(t=>Sees(h,t)).Select(t=>new {at=XY(t),number=towers.IndexOf(t)+1,opening=t.openUntil>clock,underAttack=t.claim!=null,owner=t.owner==null?-1:t.owner.flag,
                 name=t.owner==null?"Нейтральная":t.owner.seat.name,t.building,t.guardLevel,t.stock,

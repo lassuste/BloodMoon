@@ -5,7 +5,7 @@ using System.Linq;
 class Gear {
     // -1 worn, -2 in the vault, -3/-4 belt, non-negative = top-left cell of the backpack.
     public int id,slot,level,hero,place,bonus,price;
-    public int rarity;
+    public int rarity,vaultCell=-1;
     public bool rare{get{return rarity>=2;}}
     public bool heavy,lunar,starter;
     public int Width{get{return heavy||slot==3?2:1;}}
@@ -52,7 +52,7 @@ partial class Dominion {
     readonly List<Treasure> drops=new List<Treasure>();
     static object ItemView(Gear g){
         if(g==null)return null;
-        return new {g.id,g.slot,g.place,g.hero,g.level,g.heavy,g.rare,g.rarity,g.bonus,g.price,g.lunar,g.starter,w=g.Width,h=g.Height};
+        return new {g.id,g.slot,g.place,g.vaultCell,g.hero,g.level,g.heavy,g.rare,g.rarity,g.bonus,g.price,g.lunar,g.starter,w=g.Width,h=g.Height};
     }
     Gear Create(int hero,int slot,int level,bool rare=false,bool heavy=false){
         return new Gear{id=++serial,hero=slot>=6?-1:hero,level=level,slot=slot,rarity=rare?2:0,
@@ -77,18 +77,27 @@ partial class Dominion {
         rare.lunar=true;rare.price=6;h.shop.Add(rare);
         h.refresh+=MoonRules.Stock;h.revision++;
     }
-    static bool Fits(Hunter h,Gear item,int pos){
+    static bool Fits(Hunter h,Gear item,int pos,bool vault=false){
         if(pos<0||pos>=48||pos%8+item.Width>8||pos/8+item.Height>6)return false;
         foreach(var g in h.bag){
-            if(g==item||g.place<0)continue;
-            if(pos%8<g.place%8+g.Width&&pos%8+item.Width>g.place%8&&
-                pos/8<g.place/8+g.Height&&pos/8+item.Height>g.place/8)return false;
+            int cell=vault?(g.place==-2?g.vaultCell:-1):g.place;
+            if(g==item||cell<0)continue;
+            if(pos%8<cell%8+g.Width&&pos%8+item.Width>cell%8&&
+                pos/8<cell/8+g.Height&&pos/8+item.Height>cell/8)return false;
         }
         return true;
     }
-    static bool Pack(Hunter h,Gear item){
-        for(int i=0;i<48;i++)if(Fits(h,item,i)){item.place=i;return true;}
-        return false;
+    // Validate the entire footprint before touching the source slot.
+    static bool Pack(Hunter h,Gear item,bool vault=false,int? target=null){
+        if(target.HasValue&&!Fits(h,item,target.Value,vault))return false;
+        int cell=target??0;
+        if(!target.HasValue){
+            while(cell<48&&!Fits(h,item,cell,vault))cell++;
+            if(cell==48)return false;
+        }
+        item.vaultCell=vault?cell:-1;
+        item.place=vault?-2:cell;
+        return true;
     }
     static string Equip(Hunter h,Gear gear){
         if(gear.place==-1||gear.place==-2||gear.slot==9)return "Сначала возьмите вещь в рюкзак";
@@ -208,11 +217,18 @@ partial class Dominion {
         }
         Gear item=h.bag.Find(g=>g.id==n);
         if(item==null)return;
-        if((item.place>=0||item.place<=-3)&&c.name=="store"){item.place=-2;return;}
+        if(c.name=="store"||c.name=="storeAt"){
+            if(item.place==-1||(!access&&(c.name=="storeAt"||item.place==-2)))return;
+            bool exact=c.name=="storeAt";
+            if(!Pack(h,item,true,exact?(int?)c.slot:null))
+                h.Say(exact?"Здесь предмет не помещается":"В сундуке нет места");
+            else if(!access)h.Say("Вещь в сундуке");
+            return;
+        }
         if(item.place==-2){
             if(!access)return;
-            if(c.name=="retrieveAt"&&Fits(h,item,c.slot))item.place=c.slot;
-            else if(c.name=="retrieve"&&!Pack(h,item))h.Say("Рюкзак заполнен");
+            if(c.name=="retrieveAt"&&!Pack(h,item,false,c.slot))h.Say("Здесь предмет не помещается");
+            if(c.name=="retrieve"&&!Pack(h,item))h.Say("Рюкзак заполнен");
             return;
         }
         if(item.place>=0||item.place<=-3){
@@ -223,7 +239,7 @@ partial class Dominion {
                 item.place=pos;return;
             }
             if(item.place<=-3&&c.name=="unbelt"){if(!Pack(h,item))h.Say("Рюкзак заполнен");return;}
-            if(c.name=="move"&&Fits(h,item,c.slot)){item.place=c.slot;return;}
+            if(c.name=="move"){if(!Pack(h,item,false,c.slot))h.Say("Здесь предмет не помещается");return;}
             if(c.name=="drink"&&item.slot==9&&h.hp<h.max){
                 h.hp=Math.Min(h.max,h.hp+35);h.bag.Remove(item);return;
             }

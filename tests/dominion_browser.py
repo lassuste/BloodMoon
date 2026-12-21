@@ -57,7 +57,7 @@ with sync_playwright() as pw:
         wait("!moonTip.hidden && moonTip.innerText.includes('Если надеть')")
         p.click('.gridBag button')
         p.click('[data-op="store"]')
-        wait('me.bag.some(i=>i.place===-2)')
+        wait('!me.bag.some(i=>i.slot===0)')
         assert not p.locator('#vault .stored').count()
         if p.evaluate('me.x < -15'):
             p.keyboard.down('d')
@@ -68,10 +68,33 @@ with sync_playwright() as pw:
         p.keyboard.up('s')
         p.keyboard.press('e')
         wait("me.vault && pane==='bag'")
+        assert p.locator('[data-vault-cell]').count() == p.locator('[data-cell]').count() == 48
+        for width, height in [(1280,720),(1366,768),(1440,900),(1920,1080)]:
+            p.set_viewport_size(dict(width=width,height=height))
+            top, bottom = [p.locator(css).bounding_box() for css in ['.packGrid','.stored']]
+            assert all(top[k] == bottom[k] for k in ('x','width','height')), (top,bottom)
+            assert bottom['y'] > top['y'] + top['height']
+            assert p.evaluate('moonPanel.scrollHeight <= moonPanel.clientHeight')
+        p.set_viewport_size(dict(width=1366,height=768))
         p.drag_and_drop('#vault .stored button','[data-cell="0"]')
         wait('me.bag.some(i=>i.slot===0 && i.place===0)')
-        p.drag_and_drop('.gridBag button','#vault .stored')
-        wait('me.bag.some(i=>i.place===-2)')
+        p.drag_and_drop('.packGrid button','[data-vault-cell="14"]')
+        wait('me.bag.some(i=>i.place===-2 && i.vaultCell===14)')
+        # Move down one row, releasing on the bottom half of the same 1x2 item.
+        box = p.locator('.stored button').bounding_box()
+        x, y = box['x'] + box['width']/2, box['y'] + box['height']/4
+        p.mouse.move(x, y)
+        p.mouse.down()
+        p.mouse.move(x, y + box['height']/2, steps=8)
+        wait("document.querySelectorAll('.dropCell').length===2")
+        p.mouse.up()
+        wait('me.bag.some(i=>i.place===-2 && i.vaultCell===22)')
+        p.drag_and_drop('.stored button','[data-vault-cell="35"]')
+        wait('me.bag.some(i=>i.place===-2 && i.vaultCell===35)')
+        p.keyboard.press('Escape')
+        wait('!pane && !me.vault')
+        p.keyboard.press('e')
+        wait("me.vault && me.bag.some(i=>i.place===-2 && i.vaultCell===35)")
         p.drag_and_drop('#vault .stored button','[data-cell="1"]')
         wait('me.bag.some(i=>i.slot===0 && i.place===1)')
         p.keyboard.down('w')
@@ -89,6 +112,11 @@ with sync_playwright() as pw:
             wait("!moonTip.hidden && moonTip.innerText.includes('19')")
         p.keyboard.press('Escape')
         wait('me.manual && !pane')
+        for key, direction in [('d',1),('s',0),('w',2),('a',3)]:
+            p.keyboard.down(key)
+            wait(f'state.units.some(u=>u.id===me.id && u.facing==={direction} && u.moving)')
+            p.keyboard.up(key)
+            wait(f'state.units.some(u=>u.id===me.id && u.facing==={direction} && !u.moving)')
         p.keyboard.down('a')
         wait('me.x < -207')
         p.keyboard.up('a')
@@ -96,12 +124,18 @@ with sync_playwright() as pw:
         wait('me.room>0')
         wait('me.explored && voiceBuffer?.duration > 17')
         start = p.evaluate('me.explored')
+        def opacity(x,y):
+            return p.evaluate("""([x,y])=>farmFog().getContext('2d')
+                .getImageData((x+state.farm[0])/5+8,(y+state.farm[1])/5+8,1,1).data[3]""",[x,y])
+        assert opacity(0,785)==0 and opacity(0,-700)==255
         p.keyboard.press('m')
         wait("pane === 'map' && !!document.querySelector('#moonMap')")
         p.keyboard.down('w')
-        wait('me.y < 650')
+        wait('me.y < 315')
         p.keyboard.up('w')
         assert p.evaluate('me.explored') != start
+        assert p.evaluate('moonAt([0,785])>state.sight')
+        assert opacity(0,785)==0 and opacity(0,-700)==255
         p.keyboard.press('m')
         p.mouse.move(350, 205)
         p.keyboard.press('q')
@@ -112,6 +146,7 @@ with sync_playwright() as pw:
         p.reload()
         wait('state?.realm && me?.room>0 && me.manual')
         assert p.evaluate('me.id') == identity
+        assert opacity(0,785)==0
         p.evaluate("send('back')")
         wait("state.phase===0 && !$('quick').hidden")
         p.click('#leave')
