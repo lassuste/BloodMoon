@@ -122,7 +122,9 @@ partial class Dominion {
     static int Seconds(double v){return Math.Max(0,(int)Math.Ceiling(v-1e-8));}
     static int[] XY(Body p){return new[]{(int)p.x,(int)p.y};}
     static int Region(Body p){return (p.x>0?1:0)+(p.y>0?2:0);}
-    public Dominion(List<Fighter> party,int seed){
+    readonly bool developer;
+    public Dominion(List<Fighter> party,int seed,bool developerMode=false){
+        developer=developerMode&&party.Count(p=>!p.bot)==1&&party.Any(p=>p.bot);
         rng=new Random(seed);serial=Math.Max(serial,party.Max(p=>p.id));
         double turn=rng.NextDouble()*Math.PI*2;
         for(int i=0;i<party.Count;i++){
@@ -266,6 +268,9 @@ partial class Dominion {
         if(c.op!="moon"||c.version!=h.revision)return;
         h.revision++;
         switch(c.name){
+            case "devLevel":case "devItem":
+                if(developer&&!seat.bot)DeveloperAction(h,c);
+                break;
             case "door":UseDoor(h);break;
             case "focus":
                 var enemy=players.Find(p=>p.id==c.choice);
@@ -346,7 +351,7 @@ partial class Dominion {
         if(seat==null)return new JavaScriptSerializer().Serialize(new {realm=true,phase,round,me=0,msg,url=Server.link});
         var h=players.First(p=>p.seat==seat);
         var data=new {
-            realm=true,solo=players.Any(p=>p.seat.bot),host,round,phase,me=h.id,session=seat.session,url=Server.link,msg,
+            realm=true,developer=developer&&!seat.bot,solo=players.Any(p=>p.seat.bot),host,round,phase,me=h.id,session=seat.session,url=Server.link,msg,
             t=(int)(clock*1000),winner,result,edge=Edge,sight=MoonRules.Sight,farm=new[]{MoonRules.FarmX,MoonRules.FarmY,MoonRules.FarmDoor},count=towers.Count,alive=players.Count(p=>!p.outOfPlay),
             finalist=leader==null?"":leader.seat.name,hold=leader==null?0:Seconds(deadline-clock),
             prices=MoonRules.SkillPrices,

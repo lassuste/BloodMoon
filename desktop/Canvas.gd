@@ -35,9 +35,26 @@ var clock := 0.0
 var selected := 0
 var drag := {}
 var point := Vector2.ZERO
+var map_left := true
 var hero := 0
 var upgraded_at := -5.0
 var chest_frame := 0.0
+
+# Translate drawing, hover and the click/drag rectangles as a single unit.
+func draw_anchored(offset: Vector2, draw_content: Callable):
+	var first=targets.size()
+	var cursor=point
+	point-=offset
+	draw_set_transform(offset)
+	draw_content.call()
+	draw_set_transform(Vector2.ZERO)
+	point=cursor
+	for i in range(first,targets.size()):
+		var rect: Rect2=targets[i][0]
+		targets[i][0]=Rect2(rect.position+offset,rect.size)
+
+func panel_offset():
+	return Vector2(position.x,-position.y) if player else Vector2.ZERO
 
 func toast(value):
 	message = value
@@ -127,10 +144,20 @@ func camera_zoom():
 		return 1.62 if sheet else 1.72
 	return 1.0
 
+func sidebar_width():
+	return clampf(round(get_viewport_rect().size.x*.19),260,332)
+
 func view_offset():
 	if player.room<0:
 		var follow=Vector2(0.52 if sheet else 0.30,0.41)
-		return world_center()-camera_position()*follow*camera_zoom()-Vector2(0 if sheet else 65,0)
+		var offset=world_center()-camera_position()*follow*camera_zoom()
+		if not sheet:
+			# Keep both door captions clear of the HUD as the player walks across the room.
+			var sidebar=sidebar_width()+19
+			var left=-position.x+(sidebar if map_left else 0)
+			var right=1440+position.x-(0 if map_left else sidebar)
+			offset.x=clampf(offset.x,left+525,right-555)
+		return offset
 	return world_center()-camera_position()+camera_kick
 
 func camera_position():
@@ -157,8 +184,10 @@ func wrapped(value,width,size=16):
 func draw_notice():
 	if Time.get_ticks_msec()<message_end:
 		var width=clampf(ThemeDB.fallback_font.get_string_size(message,0,-1,16).x+42,250,890)
-		paint_box(Rect2(720-width/2,104,width,40))
-		caption(message,Vector2(720,130),GOLD)
+		var center=world_center().x if sheet and player else MID.x
+		var top=104-position.y if player else 104
+		paint_box(Rect2(center-width/2,top,width,40))
+		caption(message,Vector2(center,top+26),GOLD)
 	if not drag.is_empty():
 		icon(drag,point,50)
 		return
@@ -169,8 +198,8 @@ func draw_notice():
 	var h=30+card.size()*25
 	for row in card:
 		if row[0]=="": h-=12
-	var x=PANEL.position.x-384 if sheet else clampf(point.x+16,12,1056)
-	var y=clampf(point.y-35,12,884-h)
+	var x=PANEL.position.x+panel_offset().x-384 if sheet else clampf(point.x+16,12-position.x,1056+position.x)
+	var y=clampf(point.y-35,12-position.y,884+position.y-h)
 	if sheet and player:
 		var avatar=view_offset()+here()*camera_zoom()
 		if Rect2(x,y,370,h).grow(42).has_point(avatar-Vector2(0,20)):

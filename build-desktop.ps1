@@ -10,7 +10,7 @@ function Invoke-BloodMoonGodot {
 Invoke-BloodMoonGodot --import
 if ($Test) {
     & .\build.ps1 -Test
-    foreach ($testPath in 'tests\desktop_smoke.gd','tests\desktop_lan.gd') {
+    foreach ($testPath in 'tests\desktop_smoke.gd','tests\desktop_lan.gd','tests\desktop_developer.gd') {
         Invoke-BloodMoonGodot --script (Join-Path $PSScriptRoot $testPath)
     }
 }

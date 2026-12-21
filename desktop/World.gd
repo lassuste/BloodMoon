@@ -147,8 +147,7 @@ func terrain():
 		chest(Vector2(16,150),chest_frame)
 		caption("Полигон",Vector2(-255,72),GOLD,20)
 		caption("Общий мир",Vector2(255,72),GOLD,20)
-		caption("Личная зона",Vector2(-255,94),MINT,15)
-		caption("PvPvE" if player.level>=3 else "Уровень %d / 3"%player.level,Vector2(255,94),MINT if player.level>=3 else GOLD,15)
+		if player.level<3: caption("Уровень %d / 3"%player.level,Vector2(255,94),GOLD,15)
 		caption("Торговец",Vector2(0,-189),GOLD)
 		caption("Личный сундук",Vector2(0,193),GOLD)
 		return
@@ -156,10 +155,12 @@ func terrain():
 		draw_texture(FARM,Vector2(-1440,-1040))
 		caption("На базу",Vector2(0,910),GOLD)
 		return
-	var origin = (here()/960).floor()
-	for j in range(-1,2):
-		for i in range(-1,2):
-			var corner = (origin+Vector2(i,j))*960
+	var visible_area=Rect2(-position-view_offset(),get_viewport_rect().size)
+	var first=(visible_area.position/960).floor()
+	var last=(visible_area.end/960).ceil()
+	for j in range(first.y,last.y):
+		for i in range(first.x,last.x):
+			var corner = Vector2(i,j)*960
 			var tile=LAND[region(corner+Vector2(480,480))]
 			# Vegetation is baked into the ground. Keep its vertical axis upright.
 			var mirror=hash(Vector2i(corner))&1
@@ -170,7 +171,7 @@ func terrain():
 		draw_line(Vector2(edge,-state.edge),Vector2(edge,state.edge),BORDER,5)
 		draw_line(Vector2(-state.edge,edge),Vector2(state.edge,edge),BORDER,5)
 	var danger = clampf(1.0-here().length()/2600,0,1)
-	draw_rect(Rect2(here()-MID,2*MID),Color(0.65,0.06,0.10,danger*0.22))
+	draw_rect(visible_area,Color(0.65,0.06,0.10,danger*0.22))
 	for rock in state.rocks:
 		var pos = xy(rock)
 		var col = [0,4,2,3][region(pos)]
@@ -374,7 +375,7 @@ func draw_unit(u):
 			draw_polyline(PackedVector2Array([top+Vector2(-8,8),top,top+Vector2(8,8)]),Color("#fff078"),4)
 
 func draw_world():
-	draw_rect(Rect2(Vector2.ZERO,MID*2),Color("#0c0914"))
+	draw_rect(Rect2(-position,get_viewport_rect().size),Color("#0c0914"))
 	draw_set_transform(view_offset(),0,Vector2.ONE*camera_zoom())
 	terrain()
 	var loot_label=""
@@ -456,8 +457,8 @@ func sight_on_map(bounds: Rect2, pos: Vector2, radius: float, color: Color):
 
 func cave_map(area,inset):
 	var center=area.get_center()
-	var scale_map=(area.size.x-12)/790.0
-	draw_texture_rect(CAVE,Rect2(center-Vector2(450,350)*scale_map,Vector2(900,700)*scale_map),false)
+	var scale_map=(area.size.x-4)/772.0
+	draw_texture_rect_region(CAVE,area.grow(-2),Rect2(64,104,772,492))
 	for mark in [[Vector2(0,-118),"Торговец",GOLD],[Vector2(16,150),"Сундук",GOLD],
 			[Vector2(-255,0),"Полигон",MINT],[Vector2(255,0),"Общий мир",RED if player.level<3 else MINT]]:
 		var pos=center+mark[0]*scale_map
@@ -472,6 +473,12 @@ func cave_map(area,inset):
 	draw_circle(me,7,INK)
 	draw_circle(me,4,Color.WHITE)
 
+func map_size(width):
+	var height=width
+	if player.room<0: height=4+round((width-4)*492.0/772.0)
+	elif player.room>0: height=4+round((width-4)*1880.0/2720.0)
+	return Vector2(width,height)
+
 func map_view(area: Rect2,inset=false):
 	paint_box(area)
 	if player.room<0:
@@ -480,9 +487,9 @@ func map_view(area: Rect2,inset=false):
 	var farm=player.room>0
 	var center=area.get_center()
 	var extent=Vector2(1360,940) if farm else Vector2.ONE*state.edge
-	var window=Vector2(810,810) if inset and not farm else extent
+	var window=Vector2(690,690) if inset and not farm else extent
 	var focus=Vector2(0,10) if farm else here().clamp(window-extent,extent-window)
-	var scale_map=(area.size.x-12)/(2*window.x)
+	var scale_map=(area.size.x-4)/(2*window.x)
 	var zero=center-focus*scale_map
 	var location=Rect2(center-window*scale_map,window*2*scale_map)
 	var inner=location.grow(-4)

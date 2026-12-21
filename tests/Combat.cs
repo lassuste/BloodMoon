@@ -1528,7 +1528,36 @@ partial class Dominion {
         Expect(h.Charted(At(0,0))&&start.Select((b,i)=>(current[i]&b)==b).All(v=>v),"permanent world exploration");
         Expect(!run.Sees(h,At(0,0)),"exploration is not live vision");
     }
+    static void VerifyDeveloper(){
+        var human=new Fighter{id=1,hero=0,name="Test"};
+        var other=new Fighter{id=2,hero=1,name="Second"};
+        var party=new[]{human,other}.ToList();
+        foreach(bool solo in new[]{false,true}){
+            other.bot=solo;
+            foreach(bool enabled in new[]{false,true}){
+                var run=new Dominion(party,11,enabled);
+                var h=run.players[0];
+                int initial=h.bag.Count;
+                var level=new Command{op="moon",name="devLevel",choice=5,version=h.revision};
+                run.Input(human,level);
+                run.Input(human,level);
+                run.Input(human,new Command{op="moon",name="devItem",choice=10,slot=4,hero=0,level=6,version=h.revision});
+                if(!solo||!enabled){
+                    Expect(h.level==1&&h.bag.Count==initial,"developer blocked outside test game");
+                    continue;
+                }
+                Expect(h.level==6&&h.points==5,"developer levels once");
+                var item=h.bag.Last();
+                Expect(item.heavy&&item.level==6&&item.rarity==4&&item.place>=0,"developer weapon");
+                run.Input(human,new Command{op="moon",name="devItem",choice=20,slot=9,level=-1,version=h.revision});
+                Expect(h.bag.Count==initial+1,"invalid developer item");
+                run.Input(other,new Command{op="moon",name="devLevel",choice=10,version=run.players[1].revision});
+                Expect(run.players[1].level==1,"developer host only");
+            }
+        }
+    }
     public static void Verify(){
+        VerifyDeveloper();
         VerifyWeapons();
         VerifyChart();
         VerifyExpedition();
@@ -1641,7 +1670,18 @@ partial class Dominion {
         game.Damage(other,h,30);Expect(h.hp<h.max&&h.combat>0,"PvP");
         var armor=h.Worn(3);
         game.Inventory(h,new Command{name="remove",choice=armor.id});
-        Expect(armor.place==-1,"combat gear lock");
+        Expect(armor.place>=0,"remove armor during combat");
+        game.Inventory(h,new Command{name="equip",choice=armor.id});
+        Expect(armor.place==-1&&h.combat>0,"equip armor during combat");
+        var weapon=h.Worn(0);
+        game.Inventory(h,new Command{name="removeAt",choice=weapon.id,slot=3});
+        Expect(weapon.place==3,"drag weapon off during combat");
+        game.Inventory(h,new Command{name="equip",choice=weapon.id});
+        Expect(h.Worn(0)==weapon,"equip weapon during combat");
+        var charm=game.Create(h.Hero,6,1);
+        charm.place=-3;h.bag.Add(charm);
+        game.Inventory(h,new Command{name="equip",choice=charm.id});
+        Expect(h.Worn(6)==charm&&h.combat>0,"belt equip in combat");
         h.gold=80;h.ore=100;h.coins=12;
         game.Damage(other,h,10000);
         Expect(h.hearts==2&&h.gold==60&&h.ore==75&&h.coins==12&&other.frags==1,"PvP death");

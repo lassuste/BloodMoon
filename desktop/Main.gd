@@ -46,6 +46,7 @@ func _ready():
 		bindings[k]=settings.get_value("keys",k,bindings[k])
 	for k in preferences:
 		preferences[k]=clampi(settings.get_value("audio",k,preferences[k]),0,100)
+	map_left=settings.get_value("play","map_left",true)
 	panel_mouse=settings.get_value("play","panel_mouse",false)
 	aim_mouse=settings.get_value("play","aim_mouse",false)
 	AudioServer.set_bus_mute(0,settings.get_value("play","muted",false))
@@ -91,17 +92,18 @@ func save_settings():
 	for k in bindings: settings.set_value("keys",k,bindings[k])
 	settings.set_value("play","hero",hero)
 	settings.set_value("play","aim_mouse",aim_mouse)
+	settings.set_value("play","map_left",map_left)
 	settings.set_value("play","panel_mouse",panel_mouse)
 	settings.set_value("play","muted",AudioServer.is_bus_mute(0))
 	for field in [nickname,endpoint]:
 		settings.set_value("play",field.placeholder_text,field.text)
 	settings.save("user://settings.cfg")
 
-func begin(solo,local):
+func begin(solo,local,developer:=false):
 	save_settings()
 	sheet=""
 	get_viewport().gui_release_focus()
-	net.begin(nickname.text,hero,"" if local else endpoint.text.strip_edges(),solo)
+	net.begin(nickname.text,hero,"" if local else endpoint.text.strip_edges(),solo,developer)
 
 func stop_audio():
 	music.stop()
@@ -186,6 +188,11 @@ func receive(data):
 	if data.get("hold",0)>0 and previous.get("hold",0)==0:
 		tone(660,155,1.2)
 	if reset:
+		if active_round!=int(data.round):
+			dev_class=int(player.hero)
+			dev_slot=0
+			dev_tier=0
+			dev_level=0
 		result_index=0
 		tower_lids.clear()
 		kick_time=0
@@ -377,6 +384,17 @@ func handle(action):
 		"hero": hero=arg
 		"host": begin(false,true)
 		"solo": begin(true,true)
+		"developer": begin(true,true,true)
+		"map_side":
+			map_left=not map_left
+			save_settings()
+		"dev_class": dev_class=posmod(dev_class+arg,db.names.size())
+		"dev_slot": dev_slot=arg
+		"dev_tier": dev_tier=arg
+		"dev_level": dev_level=0 if arg==0 else clampi(item_level()+arg,1,100)
+		"dev_give":
+			if state.get("developer",false):
+				net.action("devItem",dev_slot,dev_tier,{"hero":dev_class,"level":item_level()})
 		"join":
 			if endpoint.text.strip_edges()=="": toast("Введите адрес сервера")
 			else: begin(false,false)
@@ -449,7 +467,7 @@ func place_item(item):
 				else: net.action("belt",item.id,dest[1])
 
 func bind_key(code):
-	if code in [KEY_LEFT,KEY_RIGHT,KEY_UP,KEY_DOWN,KEY_F11]:
+	if code in [KEY_LEFT,KEY_RIGHT,KEY_UP,KEY_DOWN,KEY_F8,KEY_F11]:
 		toast("Эта клавиша занята")
 		return
 	var other=bindings.find_key(code)
@@ -460,6 +478,9 @@ func bind_key(code):
 
 func _input(event):
 	if event is InputEventKey and event.pressed and not event.echo:
+		if event.keycode==KEY_F8 and state.get("developer",false) and state.phase==2 and player.hp and not waiting_key:
+			open_sheet("dev")
+			return
 		if event.keycode==KEY_F11:
 			fullscreen()
 			return
@@ -501,12 +522,17 @@ func _input(event):
 		drag={}
 		clicked=[]
 
+func title_background():
+	var view=get_viewport_rect().size
+	var size=MID*2*maxf(view.x/1440,view.y/900)
+	draw_texture_rect(TITLE,Rect2(Vector2(MID.x-size.x/2,-position.y),size),false)
+
 func _draw():
 	targets.clear()
 	tip=""
 	card=[]
 	if not player:
-		draw_texture_rect(TITLE,Rect2(0,0,1440,900),false)
+		title_background()
 		draw_rect(Rect2(54,52,538,796),Color("#100c19df"))
 		if net.status:
 			text_at(net.status,83,400,23,GOLD)
@@ -522,7 +548,7 @@ func _draw():
 		draw_hud()
 	if sheet:
 		if not player: targets.clear()
-		panel()
+		draw_anchored(panel_offset(),panel)
 	if net.status and player: caption(net.status,MID,GOLD,22)
 	draw_notice()
 
@@ -542,6 +568,7 @@ func draw_menu():
 	button(Rect2(395,656,168,45),"Подключиться",["join"])
 	button(Rect2(83,737,235,44),"Управление",["panel","options"])
 	button(Rect2(328,737,235,44),"Выйти",["quit"])
+	button(Rect2(308,795,255,41),"Режим разработчика",["developer"],false,true,"Игра с ботом · F8 открывает выдачу уровней и предметов")
 	text_at("Версия "+ProjectSettings.get_setting("application/config/version"),83,820,14,MUTED)
 
 func draw_lobby():
@@ -560,7 +587,7 @@ func draw_lobby():
 		text_at("Ждём начала матча…",83,725,20,MINT)
 	button(Rect2(83,763,480,47),"В главное меню",["exit_match"])
 
-func draw_hud():
+func draw_health():
 	paint_box(Rect2(19,18,332,83))
 	text_at("%s  ·  Ур. %d"%[db.names[player.hero],player.level],32,48,17,flag_color(player.flag))
 	text_at("♥ ".repeat(int(player.hearts)) if player.hearts else "Последняя жизнь",196,48,15,RED,143,2)
@@ -568,13 +595,32 @@ func draw_hud():
 	caption("%d / %d"%[player.hp,player.max],Vector2(185,74),PAPER,14)
 	bar(Rect2(33,84,304,6),player.xp/player.need,MINT)
 	draw_belt()
-	if player.curse: caption("Проклятие · −10% урона · %d с"%player.curse,Vector2(185,210),RED)
-	var y=245
+
+func draw_hud():
+	draw_anchored(-position,draw_health)
+	var warning_y=830+position.y
+	if player.curse: caption("Проклятие · −10% урона · %d с"%player.curse,Vector2(world_center().x,warning_y+35),RED)
 	for t in state.towers:
 		if t.owner==player.flag and t.underAttack:
-			paint_box(Rect2(20,y-25,310,38),Color("#712232"))
-			caption("Захват вашей башни №%d · %d%%"%[t.number,t.progress],Vector2(174,y),PAPER)
-			y+=40
+			var center_x=world_center().x
+			paint_box(Rect2(center_x-155,warning_y-25,310,38),Color("#712232"))
+			caption("Захват вашей башни №%d · %d%%"%[t.number,t.progress],Vector2(center_x,warning_y),PAPER)
+			warning_y-=40
+	draw_anchored(Vector2(0,-position.y),draw_match_status)
+	if not sheet:
+		var width=sidebar_width()
+		var x=19-position.x if map_left else 1440+position.x-width-19
+		var y=(199 if map_left else 18)-position.y
+		draw_anchored(Vector2(x,y),draw_sidebar.bind(width))
+	if not player.hp:
+		targets.clear()
+		draw_rect(Rect2(-position,get_viewport_rect().size),Color("#0c0819b9"))
+		caption("Вы выбыли" if player.outOfPlay else "Возрождение через %d с"%player.revive,MID,GOLD,34)
+		caption(player.cause+"   ·   Осталось героев · %d"%state.alive,MID+Vector2(0,42))
+		if player.outOfPlay: button(Rect2(560,536,320,50),"В главное меню",["exit_match"])
+		return
+
+func draw_match_status():
 	var place="Убежище" if player.room<0 else ("Полигон" if player.room>0 else db.moonRegions[region(here())])
 	var center=537 if sheet else 720
 	caption(place+"    ·    "+clock_text(state.t/1000),Vector2(center,46),GOLD,21)
@@ -587,21 +633,16 @@ func draw_hud():
 		var message_text="%s · До победы %d с"%[state.finalist,state.hold]
 		paint_box(Rect2(center-177,153,354,40),Color("#702136"),GOLD)
 		caption(message_text,Vector2(center,179),GOLD,16)
-	if not sheet:
-		var map_box=Rect2(1212,25,200,200)
-		map_view(map_box,true)
-		targets.append([map_box,["key","map"]])
-		caption(key_name("map")+" · Карта",Vector2(1312,248),GOLD,15)
-		button(Rect2(1212,262,142,36),"Меню · Esc",["panel","options"])
-		button(Rect2(1362,262,50,36),"?",["panel","help"],false,true,"Правила и управление")
-	if not player.hp:
-		targets.clear()
-		draw_rect(Rect2(0,0,1440,900),Color("#0c0819b9"))
-		caption("Вы выбыли" if player.outOfPlay else "Возрождение через %d с"%player.revive,MID,GOLD,34)
-		caption(player.cause+"   ·   Осталось героев · %d"%state.alive,MID+Vector2(0,42))
-		if player.outOfPlay: button(Rect2(560,536,320,50),"В главное меню",["exit_match"])
-		return
-	if not sheet: draw_actions()
+
+func draw_sidebar(width):
+	var map_box=Rect2(Vector2.ZERO,map_size(width))
+	map_view(map_box,true)
+	targets.append([map_box,["key","map"]])
+	var y=map_box.end.y+7
+	button(Rect2(0,y,width*.46,33),key_name("map")+" · Карта",["key","map"])
+	button(Rect2(width*.46+4,y,width*.54-44,33),"Меню · Esc",["panel","options"])
+	button(Rect2(width-36,y,36,33),"?",["panel","help"],false,true,"Правила и управление")
+	if player.hp: draw_actions(width,y+40)
 
 func draw_belt():
 	for i in 2:
@@ -622,7 +663,7 @@ func draw_belt():
 			tip=item_name(item) if item else "Быстрый слот · зелье или аксессуар"
 		targets.append([box,["key",id]])
 
-func draw_actions():
+func draw_actions(width,top):
 	var obj=nearby()
 	var rows=[]
 	if obj:
@@ -641,29 +682,29 @@ func draw_actions():
 	rows.append(["bag","Рюкзак"])
 	rows.append(["aim","Мышь" if manual() else "Авто"])
 	if player.room==0 and not manual(): rows.append(["focus","Снять цель" if player.target else "Цель PvP"])
-	paint_box(Rect2(1212,308,200,12+rows.size()*32),Color("#100c19df"))
+	paint_box(Rect2(0,top,width,10+rows.size()*30),Color("#100c19df"))
 	for i in rows.size():
 		var id=rows[i][0]
-		var y=314+i*32
-		var area=Rect2(1217,y,190,31)
+		var y=top+5+i*30
+		var area=Rect2(5,y,width-10,29)
 		var highlight=(id=="interact" and obj.size()>0) or (id=="tree" and player.points>0)
 		if area.has_point(point) or highlight: draw_rect(area,Color("#533342"))
-		paint_box(Rect2(1221,y+3,55,24),Color("#302033"))
-		text_at(key_name(id),1221,y+20,13,GOLD,55,1)
-		var title=rows[i][1]
-		var size=14
-		while size>11 and ThemeDB.fallback_font.get_string_size(title,0,-1,size).x>121: size-=1
-		text_at(title,1284,y+21,size,GOLD if highlight else PAPER,121)
-		if area.has_point(point): tip=title
+		paint_box(Rect2(9,y+3,59,23),Color("#302033"))
+		text_at(key_name(id),9,y+20,13,GOLD,59,1)
+		text_at(rows[i][1],79,y+20,14,GOLD if highlight else PAPER,width-88)
 		if id!="interact": targets.append([area,["key",id]])
-	var bottom=327+rows.size()*32
+	var bottom=top+17+rows.size()*30
 	if obj and obj[0]=="event" and state.encounter.kind==0:
-		button(Rect2(1212,bottom,200,34),"Перехватить",["cmd","event",1])
+		button(Rect2(0,bottom,width,31),"Перехватить",["cmd","event",1])
+		bottom+=36
 	if own_tower():
-		button(Rect2(1212,bottom,200,34),"Башня",["panel","tower"])
+		button(Rect2(0,bottom,width,31),"Башня",["panel","tower"])
+		bottom+=36
+	if state.get("developer",false):
+		button(Rect2(0,bottom,width,31),"F8 · Разработчик",["panel","dev"])
 
 func draw_results():
-	draw_texture_rect(TITLE,Rect2(0,0,1440,900),false)
+	title_background()
 	paint_box(Rect2(127,68,1186,764))
 	var title={"towers":"Все башни улучшены","survival":"Последний выживший","draw":"Ничья"}
 	text_at(title.get(state.result,"Матч завершён"),160,132,30,GOLD,1120,1,true)

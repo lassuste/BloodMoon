@@ -238,11 +238,11 @@ function itemActions(i){
  const base=me.room<0;
  if(i.place===-2)return me.vault?mb('retrieve','Взять',i.id):'';
  const list=[];
- if(i.place===-1)list.push(mb('remove','Снять',i.id,me.combat));
+ if(i.place===-1)list.push(mb('remove','Снять',i.id,false));
  else if(i.slot===9){
   list.push(mb('drink','Выпить',i.id,me.hp===me.max));
  }
- else list.push(mb('equip','Надеть',i.id,me.combat||i.level>me.level||i.hero>=0&&i.hero!==me.hero));
+ else list.push(mb('equip','Надеть',i.id,i.level>me.level||i.hero>=0&&i.hero!==me.hero));
  if(i.place<=-3)list.push(mb('unbelt','В рюкзак',i.id));
  if(i.place>=0&&i.slot>=6)for(let j=0;j<2;j++)list.push(mb('belt','На '+keyFor('item'+(j+1)),i.id,false,'data-index="'+j+'"'));
  if(base&&i.slot!==9)list.push(mb('forge','Перековать · 8 руды',i.id,me.combat||me.ore<8||me.forges>=3));
@@ -267,7 +267,7 @@ function moonPack(){
  <div class="worn">${[0,2,1,4,3,5,7,6,8].map(k=>gearButton(moonEquip(k),k)).join('')}</div></section>
  <section><div class="bagHead">${tabs}</div>
  ${itemGrid(false)}</section></div>
- <div class="bagTools"><div class="belt">${belt}</div><span>${me.combat?'Смена через '+me.combat+' с':me.xp+' / '+me.need+' опыта'}</span>
+ <div class="bagTools"><div class="belt">${belt}</div><span>${me.xp+' / '+me.need+' опыта'}</span>
  ${me.gold} зол. · ${me.ore} руды · ${me.coins} ☾ ${mb('sort','Сортировать')}</div>
  ${me.vault?'':actions}
  <div class="heroStats">${stats}</div>
@@ -304,7 +304,7 @@ moonPanel.ondragover=e=>{
  if(!cell||!item)return;
  const vault=cell.dataset.vaultCell!==undefined,pos=+(cell.dataset.vaultCell??cell.dataset.cell);
  const x=pos%8,y=Math.floor(pos/8);
- const blocked=me.combat&&item.place===-1||x+item.w>8||y+item.h>6||me.bag.some(i=>{
+ const blocked=x+item.w>8||y+item.h>6||me.bag.some(i=>{
   if(i===item||(vault?i.place!==-2:i.place<0))return false;
   const p=vault?i.vaultCell:i.place,u=p%8,v=Math.floor(p/8);
   return x<u+i.w&&u<x+item.w&&y<v+i.h&&v<y+item.h
@@ -511,7 +511,7 @@ function moonUI(){
  if(!pane||dragID)return;
  const titles={tree:'Древо · '+names[me.hero],bag:'Снаряжение',map:me.room>0?'Полигон':'Земли Луны',shop:'Торговец',tower:'Башня',help:'Охота под Луной'};
  const content={tree:moonTree,bag:moonPack,shop:moonShop,tower:moonTower,
- map:()=>'<canvas id="moonMap" width="370" height="370"></canvas><small>Белая точка — вы · дом — база. '+(me.room>0?'Путь открывается по мере разведки. Красные точки — враги в поле зрения.':'Квадрат — башня · ромб — событие. Обзор дают герой, свои башни и вход с базы.')+'</small>',
+ map:()=>'<canvas id="moonMap" width="370" height="370"></canvas>',
  help:()=>`<article>${walkKeys()} · движение. ${keyFor('interact')} · дверь, предмет, событие или сундук. Выход слева ведёт на полигон. На 3-м уровне вернитесь к правой двери.</article>
  <article>Зачистите гарнизон и удерживайте кольцо. Заберите монеты в центре. Удерживайте все башни и улучшите каждую башню и её гарнизон до III уровня или останьтесь последним в живых.</article>
  <article>После третьей смерти есть ещё одна попытка. При смерти теряется четверть золота и руды вне сундука. Проклятие снижает урон на 10% на 45 с.</article>

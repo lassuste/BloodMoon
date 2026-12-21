@@ -94,7 +94,6 @@ func item_tip(item):
 func wear_block(item):
 	if item.hero>=0 and item.hero!=player.hero: return "Предмет другого класса"
 	if player.level<item.level: return "Нужен уровень %d"%item.level
-	if player.combat: return "После боя · %d с"%player.combat
 	return ""
 
 func forge_block():
@@ -138,7 +137,7 @@ func grid(origin,vault):
 	if drag and Rect2(origin,Vector2(360,270)).has_point(point):
 		var pos = ((point-origin)/45).floor()
 		var footprint = Rect2(pos,Vector2(drag.w,drag.h))
-		var valid = Rect2(0,0,8,6).encloses(footprint) and not (drag.place==-1 and player.combat>0)
+		var valid = Rect2(0,0,8,6).encloses(footprint)
 		for other in player.bag:
 			if other.id==drag.id or (vault and other.place!=-2) or (not vault and other.place<0): continue
 			var index = int(other.vaultCell if vault else other.place)
@@ -329,14 +328,15 @@ func key_name(id):
 	return OS.get_keycode_string(code)
 
 func panel():
-	var height={"tower":660,"shop":728,"help":650,"map":745}.get(sheet,770)
+	var height={"tower":660,"shop":728,"help":650,"dev":725}.get(sheet,770)
+	if sheet=="map": height=86+map_size(614).y
 	if sheet=="bag" and not player.vault:
 		height=700 if item_by_id(selected) else 590
 	var box=Rect2(PANEL.position,Vector2(PANEL.size.x,height))
 	draw_rect(box.grow(5),Color("#08051088"))
 	paint_box(box)
 	draw_line(box.position,box.position+Vector2(box.size.x,0),Color("#cc935a"),2)
-	var titles={"bag":"Снаряжение","map":"Убежище" if player.get("room",0)<0 else ("Полигон" if player.get("room",0)>0 else "Земли Луны"),"tree":"Древо навыков","tower":"Улучшения","shop":"Торговец","options":"Настройки","help":"Охота под Луной"}
+	var titles={"dev":"Режим разработчика","bag":"Снаряжение","map":"Убежище" if player.get("room",0)<0 else ("Полигон" if player.get("room",0)>0 else "Земли Луны"),"tree":"Древо навыков","tower":"Улучшения","shop":"Торговец","options":"Настройки","help":"Охота под Луной"}
 	text_at(titles[sheet],775,76,25,GOLD,-1,0,true)
 	button(Rect2(1350,49,42,38),"×",["panel",""])
 	match sheet:
@@ -344,15 +344,51 @@ func panel():
 		"tree": draw_tree()
 		"shop": draw_shop()
 		"tower": draw_tower_menu()
-		"map":
-			map_view(Rect2(780,100,600,600))
-			if player.room<0:
-				text_at("Слева полигон · Справа общий мир · Белая точка — вы",780,736,16,PAPER,600,1)
-			else:
-				text_at("Белая точка — вы    ·    Дом — база    ·    Красные точки — враги",780,729,16,PAPER,600,1)
-				text_at("Светлый круг — текущий обзор. Пройденный путь сохраняется.",780,756,15,MUTED,600,1)
+		"map": map_view(Rect2(Vector2(774,100),map_size(614)))
+		"dev": draw_developer()
 		"options": draw_options()
 		"help": draw_help()
+
+var dev_slot:=0
+var dev_tier:=0
+var dev_class:=0
+var dev_level:=0
+
+func item_level():
+	return dev_level if dev_level else mini(100,int(player.level))
+
+func draw_developer():
+	if not state.get("developer",false): return
+	text_at("Уровень героя · %d"%player.level,782,130,19,PAPER)
+	for i in 3:
+		var step=[1,5,10][i]
+		button(Rect2(1045+i*114,100,103,43),"+%d"%step,["cmd","devLevel",step],false,player.level<100)
+	draw_line(Vector2(780,166),Vector2(1380,166),BORDER)
+	text_at("Класс предмета",782,209,17,PAPER)
+	button(Rect2(1045,180,48,40),"‹",["dev_class",-1])
+	text_at(db.names[dev_class],1095,207,18,GOLD,230,1)
+	button(Rect2(1327,180,48,40),"›",["dev_class",1])
+	for i in 11:
+		var item={"hero":dev_class if i<6 or i==10 else -1,"slot":0 if i==10 else i,"heavy":i==10}
+		var box=Rect2(782+i%6*100,245+i/6*89,93,81)
+		var title="Двуручное" if i==10 else db.moonSlots[i]
+		button(box,"",["dev_slot",i],dev_slot==i,true,item_name(item))
+		icon(item,box.get_center()-Vector2(0,9),48)
+		text_at(title,box.position.x,box.end.y-7,13,PAPER,93,1)
+	var potion=dev_slot==9
+	text_at("Редкость",782,459,17,PAPER)
+	for i in 5:
+		var box=Rect2(782+i*120,474,115,41)
+		button(box,"",["dev_tier",i],i==(0 if potion else dev_tier),not potion)
+		text_at(db.tiers[i],box.position.x,500,14,Color(db.tierColors[i]),115,1)
+	text_at("Уровень вещи · %d"%(1 if potion else item_level()),782,565,17,PAPER)
+	for i in 5:
+		var step=[-10,-1,0,1,10][i]
+		var label="Герой" if step==0 else "%+d"%step
+		button(Rect2(1022+i*72,537,67,40),label,["dev_level",step],step==0 and dev_level==0,not potion)
+	var chosen={"hero":dev_class if dev_slot<6 or dev_slot==10 else -1,"slot":0 if dev_slot==10 else dev_slot,"heavy":dev_slot==10}
+	text_at(item_name(chosen),782,630,18,Color(db.tierColors[0 if potion else dev_tier]),592,1)
+	button(Rect2(782,660,592,54),"Добавить в рюкзак",["dev_give"],true)
 
 func draw_help():
 	var steps=[
@@ -385,7 +421,8 @@ func draw_options():
 		button(Rect2(783,542,592,40),"Обычное наведение · "+("мышь" if aim_mouse else "авто"),["main_aim"])
 		button(Rect2(783,591,592,40),"При открытой панели · "+("мышь" if panel_mouse else "авто"),["panel_aim"])
 		text_at("Поддерживаются M4 и M5. Стрелки всегда управляют движением.",783,661,15,MUTED)
-		button(Rect2(783,680,592,38),"Восстановить клавиши",["defaults"])
+		button(Rect2(783,680,287,38),"Восстановить клавиши",["defaults"])
+		button(Rect2(1082,680,293,38),"Миникарта · "+("слева" if map_left else "справа"),["map_side"])
 	else:
 		var names=["Бой и голоса","Музыка","Окружение","Яркость вспышек","Тряска камеры"]
 		var keys=preferences.keys()

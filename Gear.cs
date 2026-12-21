@@ -173,9 +173,38 @@ partial class Dominion {
         }
         ScatterGear(m,m.room,gear);
     }
+    void DeveloperAction(Hunter h,Command c){
+        if(c.name=="devLevel"){
+            if(c.choice!=1&&c.choice!=5&&c.choice!=10)return;
+            int count=Math.Min(c.choice,100-h.level);
+            if(count<=0){h.Say("Достигнут предел тестовой прокачки");return;}
+            for(int i=0;i<count;i++)GainLevel(h);
+            h.Say("Уровень "+h.level+" · Очки навыков +"+count);
+            return;
+        }
+        if(c.choice<0||c.choice>10||c.slot<0||c.slot>=RarityPower.Length||
+           c.hero<0||c.hero>=6||c.level<1||c.level>100)return;
+        bool heavy=c.choice==10;
+        bool potion=c.choice==9;
+        var item=Create(c.hero,heavy?0:c.choice,potion?1:c.level,false,heavy);
+        if(!potion){
+            item.rarity=c.slot;
+            item.bonus=RarityPower[item.rarity];
+            item.price+=5*item.bonus;
+        }
+        if(!Pack(h,item)){h.Say("В рюкзаке нет места");return;}
+        h.bag.Add(item);
+        h.Say("Предмет добавлен в рюкзак");
+    }
+    void GainLevel(Hunter h){
+        h.level++;
+        h.points++;
+        h.levels.Add((int)clock);
+    }
     void LevelUp(Hunter h){
         while(h.xp>=MoonRules.Need(h.level)){
-            h.xp-=MoonRules.Need(h.level);h.level++;h.points++;h.levels.Add((int)clock);
+            h.xp-=MoonRules.Need(h.level);
+            GainLevel(h);
             h.Say("Уровень "+h.level+" · +1 очко навыков");h.revision++;
         }
     }
@@ -251,7 +280,6 @@ partial class Dominion {
         if(c.name=="store"||c.name=="storeAt"){
             if(item.place==-1){
                 if(!access||c.name!="storeAt")return;
-                if(h.combat>0){h.Say("Смена снаряжения после боя");return;}
                 if(Pack(h,item,true,c.slot))h.Recalculate();
                 else h.Say("Здесь предмет не помещается");
                 return;
@@ -266,7 +294,7 @@ partial class Dominion {
         if(item.place==-2){
             if(!access)return;
             if(c.name=="equip"){
-                h.Say(h.combat>0?"Смена снаряжения после боя":Equip(h,item));
+                h.Say(Equip(h,item));
                 return;
             }
             if(c.name=="retrieveAt"&&!Pack(h,item,false,c.slot))h.Say("Здесь предмет не помещается");
@@ -293,7 +321,6 @@ partial class Dominion {
                 h.ore-=8;h.forges++;item.bonus=RarityPower[item.rarity]+rng.Next(1,5);h.Recalculate();h.Say("Перековано · бонус +"+item.bonus);return;
             }
         }
-        if(h.combat>0){h.Say("Смена снаряжения после боя");return;}
         if(c.name=="equip")h.Say(Equip(h,item));
         if(c.name=="removeAt"&&item.place==-1){
             if(Fits(h,item,c.slot)){item.place=c.slot;h.Recalculate();}

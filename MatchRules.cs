@@ -78,7 +78,7 @@ partial class Game {
             }
         }
         if(mode==Mode.Dominion){
-            realm=new Dominion(party,seed);
+            realm=new Dominion(party,seed,Server.DeveloperMode);
             phase=2;time=0;elapsed=0;
             return;
         }

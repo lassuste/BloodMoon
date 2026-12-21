@@ -86,6 +86,7 @@ class Server {
     static volatile string lastRemote="Ожидание подключения";
     static string localUrl;
     static bool pinned;
+    public static bool DeveloperMode {get; private set;}
     static string Status(){
         int clients=0;
         lock(game)foreach(var p in game.peers)if(p.remote&&!p.closed)clients++;
@@ -197,6 +198,7 @@ class Server {
         bool test=Array.IndexOf(args,"--test")>=0;
         int desktop=Array.IndexOf(args,"--desktop");
         bool headless=Array.IndexOf(args,"--headless")>=0||test||desktop>=0;
+        DeveloperMode=desktop>=0&&Array.IndexOf(args,"--local")>=0&&Array.IndexOf(args,"--developer")>=0;
         Game.test=test;
         int at=Array.IndexOf(args,"--seed"),value;
         if(at>=0&&at+1<args.Length&&int.TryParse(args[at+1],out value))Game.fixedSeed=value;

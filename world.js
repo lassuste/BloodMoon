@@ -155,8 +155,8 @@ function moonGround(x,y,w,h,t){
    moonTorch(d*132,-169,t);moonTorch(d*132,145,t);
    moonProp('ore',d*287,169,2+d)
   }
-  moonGate(-255,0,'Полигон','Личная зона',t);
-  moonGate(255,0,'Общий мир',me.level>=3?'PvPvE':'Уровень '+me.level+' / 3',t,me.level>=3);
+  moonGate(-255,0,'Полигон','',t);
+  moonGate(255,0,'Общий мир',me.level>=3?'':'Уровень '+me.level+' / 3',t,me.level>=3);
   shine(0,-115,120,'#ffc25245');
   g.drawImage(sprites[1],-18,-161,36,49);rect(-70,-123,140,21,'#633337');rect(-74,-125,148,6,'#cb9056');
   moonChest(54,-125,t,pane==='shop','merchant');

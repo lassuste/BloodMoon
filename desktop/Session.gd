@@ -21,7 +21,7 @@ var revision := 0
 var status := ""
 var previous_round := -1
 
-func begin(nickname: String, kind: int, endpoint: String, solo: bool):
+func begin(nickname: String, kind: int, endpoint: String, solo: bool, developer:=false):
 	stop()
 	player_name = nickname
 	hero = kind
@@ -41,7 +41,9 @@ func begin(nickname: String, kind: int, endpoint: String, solo: bool):
 	status = "Запуск сервера…"
 	deadline = Time.get_ticks_msec() + 12000
 	var args = ["--desktop", str(OS.get_process_id()), nonce]
-	if solo: args.append("--local")
+	if solo:
+		args.append("--local")
+		if developer: args.append("--developer")
 	host_pid = OS.create_process(path, args)
 	if host_pid < 0:
 		fail("Ошибка запуска BloodMoonServer.exe")
@@ -92,8 +94,10 @@ func send(op: String, fields := {}):
 		fields["round"] = round_id
 		socket.send_text(JSON.stringify(fields))
 
-func action(command: String, choice := 0, slot := 0):
-	send("moon", {"name":command, "choice":int(choice), "slot":int(slot), "version":revision})
+func action(command: String, choice := 0, slot := 0, extra: Dictionary = {}):
+	var fields={"name":command,"choice":int(choice),"slot":int(slot),"version":revision}
+	fields.merge(extra)
+	send("moon",fields)
 	revision += 1
 
 func poll():
