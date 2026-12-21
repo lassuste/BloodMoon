@@ -6,6 +6,7 @@ using System.Web.Script.Serialization;
 static class MoonRules {
     public const int Edge=4100, Sight=380, Watch=780, DoorSight=365, Ring=144, ExitLevel=3;
     public const int FarmX=1360, FarmY=930, FarmDoor=850, FarmCount=48, Nodes=20, Leash=575, LootPotion=45, LootNormal=75, LootRare=120, Combat=8;
+    public const int ShelterHPPerSecond=4;
     public const int Refill=90, Stock=300, Curse=45, Respawn=8, EventGap=150;
     public static readonly int[] Capture={0,12,18,24}, Income={0,6,10,16}, Cost={0,6,12};
     public static readonly int[] SkillPrices={3,6,9,12};
@@ -231,13 +232,20 @@ partial class Dominion {
         h.hearts--;h.revive=MoonRules.Respawn;
         Travel(h,-h.id);
     }
+    void ExploreOverworld(Hunter h){
+        h.ExploreWorld(h,MoonRules.Sight);
+        // Tower centres can be visible even when the centre of their map cell is outside sight.
+        foreach(var tower in towers){
+            if(!h.Charted(tower)&&Sees(h,tower))h.ExploreWorld(tower,59);
+        }
+    }
     void Travel(Hunter h,int room){
         foreach(var b in bolts)if(b.shooter==h)b.end=0;
         foreach(var e in effects)if(e.owner==h)e.end=0;
         h.moving=false;h.vault=false;h.room=room;h.target=0;h.aimed=false;
         h.x=room==0?h.home.x:0;h.y=room==0?h.home.y:room>0?MoonRules.FarmDoor-65:0;
         if(room>0)h.Explore();
-        if(room==0)h.ExploreWorld(h,MoonRules.Sight);
+        if(room==0)ExploreOverworld(h);
         h.attackAt=-10;
         h.vx=h.vy=h.boost=h.hidden=h.block=h.haste=h.counter=h.burnUntil=h.markUntil=h.stun=h.slow=0;
         h.revision++;h.think=0;h.castFromBranch=false;
@@ -312,7 +320,7 @@ partial class Dominion {
             HeroStep(h);
             if(!Alive(h))continue;
             if(h.room>0)h.Explore();
-            if(h.room==0)h.ExploreWorld(h,MoonRules.Sight);
+            if(h.room==0)ExploreOverworld(h);
             if(h.vault&&!NearVault(h))h.vault=false;
             if(h.room>=0)GatherExperience(h);
         }

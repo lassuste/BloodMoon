@@ -1518,15 +1518,57 @@ partial class Dominion {
         var run=Session(2,81);
         var h=run.players[0];
         run.Travel(h,0);
+        var outpost=run.towers[0];
+        var guard=outpost.defenders[0];
+        var view=run.UnitView(guard,h);
+        Expect(view.GetType().GetProperty("hp").GetValue(view,null).Equals(
+            view.GetType().GetProperty("max").GetValue(view,null)),"full guard health displayed consistently");
+        Expect(run.Sees(h,outpost)&&h.Charted(outpost),"visible starter tower always recorded");
         var start=Convert.FromBase64String(h.worldFog);
         Expect(h.Charted(h.home)&&!h.Charted(At(0,0)),"limited world map");
         h.x=h.y=0;
-        h.ExploreWorld(h,MoonRules.Sight);
+        run.ExploreOverworld(h);
+        Expect(!run.Sees(h,outpost)&&h.Charted(outpost),"landmark persists without live tower details");
         run.Travel(h,-h.id);
         run.Travel(h,0);
         var current=Convert.FromBase64String(h.worldFog);
         Expect(h.Charted(At(0,0))&&start.Select((b,i)=>(current[i]&b)==b).All(v=>v),"permanent world exploration");
         Expect(!run.Sees(h,At(0,0)),"exploration is not live vision");
+    }
+    static void VerifyIceStun(){
+        var run=Session(2,89);
+        var h=run.players[0];
+        h.seat.hero=4;
+        h.ranks[0]=15;
+        run.Travel(h,h.id);
+        run.beasts.Clear();
+        var m=run.SpawnBeast(At(h.x,h.y),h.room,0,1,0);
+        m.x=h.x+16;
+        run.step=.025;
+        foreach(double duration in new[]{.9,.2}){
+            m.slow=1;m.stun=duration;
+            run.Fire(h,0,1,100,4);
+            run.Projectiles();
+            Expect(m.stun==Math.Max(.65,duration),"ice lance preserves longer stuns");
+        }
+    }
+    static void VerifyShelter(){
+        var run=Session(2,89);
+        var h=run.players[0];
+        h.hp=30;
+        h.combat=2;
+        for(int i=0;i<40;i++)run.Step(.025);
+        Expect(h.hp==30,"shelter combat lock");
+        h.combat=0;
+        for(int i=0;i<40;i++)run.Step(.025);
+        Expect(Math.Abs(h.hp-34)<.001,"four shelter HP per second");
+        h.hp=h.max-.02;
+        run.Step(.025);
+        Expect(h.hp==h.max,"shelter health cap");
+        run.Travel(h,h.id);
+        h.hp=30;
+        run.Step(.025);
+        Expect(h.hp==30,"no shelter healing on farm");
     }
     static void VerifyDeveloper(){
         var human=new Fighter{id=1,hero=0,name="Test"};
@@ -1557,6 +1599,8 @@ partial class Dominion {
         }
     }
     public static void Verify(){
+        VerifyIceStun();
+        VerifyShelter();
         VerifyDeveloper();
         VerifyWeapons();
         VerifyChart();

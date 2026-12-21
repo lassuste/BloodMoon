@@ -16,6 +16,19 @@ var received_at = 0.0
 var aim_mouse := false
 var panel_mouse := false
 var tower_lids = {}
+var lava=preload("res://Lava.gd").new()
+var map_zoom := 1
+const PROP_NAMES=["fir","willow","ore","ruin","rock","dummy"]
+
+func bounds():
+	return Vector2(state.farm[0],state.farm[1]) if player.room>0 else Vector2.ONE*state.edge
+
+func update_lava():
+	if player and state.phase==2 and player.room>=0:
+		lava.follow(view_offset(),Rect2(-position,get_viewport_rect().size),bounds())
+	else:
+		lava.hide()
+
 
 # Cached radial textures keep lighting independent of the sprite atlas.
 func radial_texture():
@@ -121,6 +134,35 @@ func draw_flag(pos,owner):
 func chest(pos,frame):
 	draw_texture_rect_region(CHESTS,Rect2(pos-Vector2(36,60),Vector2(72,96)),Rect2(96*int(frame),0,96,96))
 
+# Draw clipped ground tiles for both the camera and the map. Trees are separate
+# so a tile boundary or the edge of a fog cell cannot amputate their crowns.
+func draw_land(area: Rect2, origin: Vector2, factor: float):
+	var first=((area.position-origin)/960/factor).floor()
+	var last=((area.end-origin)/960/factor).ceil()
+	for j in range(first.y,last.y):
+		for i in range(first.x,last.x):
+			var corner=Vector2(i,j)*960
+			var tile=LAND[region(corner+Vector2(480,480))]
+			var start=origin+corner*factor
+			var dest=area.intersection(Rect2(start,Vector2.ONE*960*factor))
+			if not dest.has_area(): continue
+			var source=Rect2((dest.position-start)/factor,dest.size/factor)
+			if hash(Vector2i(corner))&1:
+				source.position.x=960-source.end.x
+				dest.size.x=-dest.size.x
+			draw_texture_rect_region(tile,dest,source)
+
+func draw_props(area: Rect2):
+	for prop in map_props:
+		var pos=prop[0]
+		if not area.has_point(pos): continue
+		var col=PROP_NAMES.find(prop[1])
+		if col<0: continue
+		var variant=posmod(hash(Vector2i(pos)),6)
+		var scale_prop=0.85 if player.room>0 else 0.68
+		var dest=Rect2(pos-Vector2(64,104)*scale_prop,Vector2(128,128)*scale_prop)
+		draw_texture_rect_region(PROPS,dest,Rect2(col*128,variant*128,128,128))
+
 func terrain():
 	if player.room<0:
 		# Extend the surrounding cave walls into the visible margins on wide displays.
@@ -151,27 +193,23 @@ func terrain():
 		caption("Торговец",Vector2(0,-189),GOLD)
 		caption("Личный сундук",Vector2(0,193),GOLD)
 		return
+	var visible_area=Rect2(-position-view_offset(),get_viewport_rect().size)
+	var field=Rect2(-bounds(),bounds()*2)
 	if player.room>0:
-		draw_texture(FARM,Vector2(-1440,-1040))
+		draw_texture_rect_region(FARM,field,Rect2(field.position+Vector2(1440,1040),field.size))
+		# The final exploration row extends 20 units past the south boundary.
+		if fog_texture:
+			var size=fog_texture.get_size()
+			draw_texture_rect_region(fog_texture,field,Rect2(Vector2.ZERO,size*Vector2(1,1860.0/1880)))
+		draw_props(visible_area.grow(110))
 		caption("На базу",Vector2(0,910),GOLD)
 		return
-	var visible_area=Rect2(-position-view_offset(),get_viewport_rect().size)
-	var first=(visible_area.position/960).floor()
-	var last=(visible_area.end/960).ceil()
-	for j in range(first.y,last.y):
-		for i in range(first.x,last.x):
-			var corner = Vector2(i,j)*960
-			var tile=LAND[region(corner+Vector2(480,480))]
-			# Vegetation is baked into the ground. Keep its vertical axis upright.
-			var mirror=hash(Vector2i(corner))&1
-			var extent=Vector2(-960 if mirror else 960,960)
-			draw_texture_rect(tile,Rect2(corner,extent),false)
-	for axis in [-1,1]:
-		var edge=state.edge*axis
-		draw_line(Vector2(edge,-state.edge),Vector2(edge,state.edge),BORDER,5)
-		draw_line(Vector2(-state.edge,edge),Vector2(state.edge,edge),BORDER,5)
-	var danger = clampf(1.0-here().length()/2600,0,1)
-	draw_rect(visible_area,Color(0.65,0.06,0.10,danger*0.22))
+	var ground=visible_area.intersection(field)
+	draw_land(ground,Vector2.ZERO,1.0)
+	var danger=clampf(1.0-here().length()/2600,0,1)
+	draw_rect(ground,Color(0.65,0.06,0.10,danger*0.22))
+	fog(field)
+	draw_props(visible_area.grow(110))
 	for rock in state.rocks:
 		var pos = xy(rock)
 		var col = [0,4,2,3][region(pos)]
@@ -181,8 +219,13 @@ func terrain():
 		draw_texture(GATE,pos-Vector2(120,120))
 		draw_flag(pos+Vector2(0,-65),base.flag)
 		caption("Убежище" if base.flag==player.flag else "Чужая база",pos+Vector2(0,68))
+	var live={}
 	for t in state.towers:
+		live[xy(t.at)]=true
 		draw_tower(t)
+	for at in state.get("landmarks",[]):
+		if not live.has(xy(at)) and visible_area.grow(160).has_point(xy(at)):
+			draw_tower({"at":at},false)
 	if state.encounter and state.encounter.at:
 		var pos = xy(state.encounter.at)
 		draw_circle(pos,70,Color("#ce7cff33"))
@@ -191,9 +234,9 @@ func terrain():
 		draw_texture_rect_region(EVENTS,Rect2(pos-Vector2(64,64),Vector2(128,128)),Rect2(state.encounter.kind*128,0,128,128))
 		caption(state.encounter.name,pos+Vector2(0,48),GOLD)
 
-func draw_tower(t):
+func draw_tower(t,visible_now=true):
 	var pos = xy(t.at)
-	var color = flag_color(t.owner)
+	var color = flag_color(t.owner) if visible_now else MUTED
 	draw_circle(pos,144,Color(color,0.12))
 	draw_circle(pos,144,color,false,2)
 	paint_box(Rect2(pos-Vector2(68,88),Vector2(136,132)),INK,color)
@@ -213,8 +256,11 @@ func draw_tower(t):
 		draw_rect(Rect2(anchor-Vector2(8,29),Vector2(16,58)),color)
 		draw_line(anchor-Vector2(0,17),anchor+Vector2(0,14),PAPER,4)
 		draw_line(anchor-Vector2(6,8),anchor+Vector2(6,-8),PAPER,4)
-	draw_flag(pos+Vector2(0,-98),t.owner)
-	chest(pos,tower_lids.get(t.number,0))
+	if visible_now:
+		draw_flag(pos+Vector2(0,-98),t.owner)
+		chest(pos,tower_lids.get(t.number,0))
+	else:
+		draw_rect(Rect2(pos-Vector2(68,102),Vector2(136,146)),Color("#170f2250"))
 
 func tower_labels(t):
 	var pos=xy(t.at)
@@ -375,7 +421,6 @@ func draw_unit(u):
 			draw_polyline(PackedVector2Array([top+Vector2(-8,8),top,top+Vector2(8,8)]),Color("#fff078"),4)
 
 func draw_world():
-	draw_rect(Rect2(-position,get_viewport_rect().size),Color("#0c0914"))
 	draw_set_transform(view_offset(),0,Vector2.ONE*camera_zoom())
 	terrain()
 	var loot_label=""
@@ -424,23 +469,17 @@ func draw_world():
 		if shot.room!=player.room: continue
 		projectile(shot)
 	if loot_label: caption(loot_label,label_at,GOLD)
-	if player.room>0:
-		fog(Rect2(-1360,-930,2720,1880))
-		# The backdrop has a decorative margin beyond the playable cells.
-		for x in [-1440,1360]: draw_rect(Rect2(x,-1040,80,2080),NIGHT)
-		draw_rect(Rect2(-1360,-1040,2720,110),NIGHT)
-		draw_rect(Rect2(-1360,950,2720,90),NIGHT)
-	elif player.room==0:
-		var edge=state.edge
-		fog(Rect2(-edge,-edge,edge*2,edge*2))
-		for x in [-edge-3000,edge]: draw_rect(Rect2(x,-edge-3000,3000,2*edge+6000),NIGHT)
-		for y in [-edge-3000,edge]: draw_rect(Rect2(-edge,y,edge*2,3000),NIGHT)
+	if player.room==0:
 		for t in state.towers: tower_labels(t)
 	if manual() and player.room>=0:
 		draw_circle(camera_position()+ground_aim(),12,GOLD,false,2)
 	draw_set_transform(Vector2.ZERO)
 
-func home_marker(pos):
+func home_marker(pos,small=false):
+	if small:
+		draw_colored_polygon(PackedVector2Array([pos+Vector2(-5,-1),pos+Vector2(0,-5),pos+Vector2(5,-1),pos+Vector2(4,4),pos+Vector2(-4,4)]),GOLD)
+		draw_rect(Rect2(pos+Vector2(-1,0),Vector2(2,4)),INK)
+		return
 	draw_colored_polygon(PackedVector2Array([pos+Vector2(-7,-1),pos+Vector2(0,-8),pos+Vector2(7,-1),pos+Vector2(6,6),pos+Vector2(-6,6)]),GOLD)
 	draw_rect(Rect2(pos+Vector2(-2,0),Vector2(4,6)),INK)
 
@@ -487,7 +526,7 @@ func map_view(area: Rect2,inset=false):
 	var farm=player.room>0
 	var center=area.get_center()
 	var extent=Vector2(1360,940) if farm else Vector2.ONE*state.edge
-	var window=Vector2(690,690) if inset and not farm else extent
+	var window=extent/map_zoom if inset and not farm else extent
 	var focus=Vector2(0,10) if farm else here().clamp(window-extent,extent-window)
 	var scale_map=(area.size.x-4)/(2*window.x)
 	var zero=center-focus*scale_map
@@ -496,12 +535,8 @@ func map_view(area: Rect2,inset=false):
 	if farm:
 		draw_texture_rect_region(FARM,location,Rect2(80,110,2720,1880))
 	else:
-		var quadrant=extent*scale_map
-		for i in 4:
-			var corner=zero+Vector2(i%2-1,i/2-1)*quadrant
-			var rect=location.intersection(Rect2(corner,quadrant))
-			if rect.has_area():
-				draw_rect(rect,Color(["#203937","#34442b","#553331","#383249"][i]))
+		draw_land(location,zero,scale_map)
+		draw_rect(location,Color("#120e1d3d"))
 		for t in state.towers:
 			var tower_pos=zero+xy(t.at)*scale_map
 			if t.owner==player.flag and location.grow(780*scale_map).has_point(tower_pos):
@@ -512,7 +547,7 @@ func map_view(area: Rect2,inset=false):
 	elif fog_texture:
 		var ratio=fog_texture.get_size()/(extent*2)
 		draw_texture_rect_region(fog_texture,location,Rect2((focus-window+extent)*ratio,window*2*ratio))
-	var size=1.5 if inset else 3.2
+	var size=(0.8 if not farm and map_zoom==1 else 1.4) if inset else 3.2
 	for prop in map_props:
 		var pos=zero+prop[0]*scale_map
 		if not inner.has_point(pos): continue
@@ -527,10 +562,11 @@ func map_view(area: Rect2,inset=false):
 			var pos=xy(rock)
 			if charted(pos) and inner.has_point(zero+pos*scale_map): draw_circle(zero+pos*scale_map,size,Color("#c0ab94"))
 		for base in state.get("entrances",[]):
-			if inner.has_point(zero+xy(base)*scale_map): home_marker(zero+xy(base)*scale_map)
+			if base!=player.home and inner.has_point(zero+xy(base)*scale_map):
+				home_marker(zero+xy(base)*scale_map,inset)
 		for tower in state.get("landmarks",[]):
 			if not inner.has_point(zero+xy(tower)*scale_map): continue
-			draw_rect(Rect2(zero+xy(tower)*scale_map-Vector2(4,4),Vector2(8,8)),MUTED,false,1)
+			draw_rect(Rect2(zero+xy(tower)*scale_map-Vector2(4,4),Vector2(8,8)),GOLD,false,1)
 		for t in state.towers:
 			var marker=zero+xy(t.at)*scale_map
 			if not inner.has_point(marker): continue
@@ -538,7 +574,9 @@ func map_view(area: Rect2,inset=false):
 			draw_rect(Rect2(marker-Vector2(4,4),Vector2(8,8)),flag_color(t.owner))
 		if state.encounter and state.encounter.at and inner.has_point(zero+xy(state.encounter.at)*scale_map):
 			caption("◆",zero+xy(state.encounter.at)*scale_map+Vector2.DOWN*4,Color("#cf80ff"),14)
-		if inner.has_point(zero+xy(player.home)*scale_map): home_marker(zero+xy(player.home)*scale_map)
+		var home=zero+xy(player.home)*scale_map
+		if location.has_point(home):
+			home_marker(home.clamp(inner.position,inner.end),inset)
 	for drop in state.loot:
 		if drop.room==player.room and inner.has_point(zero+xy(drop.at)*scale_map): draw_circle(zero+xy(drop.at)*scale_map,1.3 if inset else 2,MINT if drop.xp else GOLD)
 	for u in state.units:
@@ -546,5 +584,7 @@ func map_view(area: Rect2,inset=false):
 		var pos=zero+xy(u.at)*scale_map
 		if not location.has_point(pos): continue
 		var color=flag_color(u.flag) if u.sprite<6 or u.flag==player.flag else RED
-		draw_circle(pos,4 if u.sprite<6 else (1.8 if inset else 2.6),color)
-	draw_circle(zero+here()*scale_map,4,Color.WHITE)
+		if u.id!=player.id: draw_circle(pos,4 if u.sprite<6 else (1.8 if inset else 2.6),color)
+	var me=(zero+here()*scale_map).clamp(inner.position,inner.end)
+	draw_circle(me,4,INK)
+	draw_circle(me,2.7 if inset else 4,Color.WHITE)

@@ -41,7 +41,7 @@ with sync_playwright() as pw:
  moonProp=(kind,x,y,...args)=>{
   if(layer===4?Math.abs(x)<=1360&&Math.abs(y)<=930:Math.abs(x-ox)<480&&Math.abs(y-oy)<480)
    sceneryPoints[layer].push([x-ox,y-oy,kind]);
-  prop(kind,x,y,...args)
+  // Render the complete sprite in Godot, including crowns crossing the ground tile.
  };
  me.room=1;
  bake("farm",2880,2080,()=>moonGround(0,0,1440,1040,0));

@@ -35,7 +35,7 @@ var clock := 0.0
 var selected := 0
 var drag := {}
 var point := Vector2.ZERO
-var map_left := true
+var map_left := false
 var hero := 0
 var upgraded_at := -5.0
 var chest_frame := 0.0
@@ -145,7 +145,7 @@ func camera_zoom():
 	return 1.0
 
 func sidebar_width():
-	return clampf(round(get_viewport_rect().size.x*.19),260,332)
+	return 200
 
 func view_offset():
 	if player.room<0:

@@ -38,6 +38,7 @@ func set_ambience():
 
 
 func _ready():
+	add_child(lava)
 	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	Engine.max_fps = 120
 	get_window().min_size = Vector2i(960,600)
@@ -46,7 +47,7 @@ func _ready():
 		bindings[k]=settings.get_value("keys",k,bindings[k])
 	for k in preferences:
 		preferences[k]=clampi(settings.get_value("audio",k,preferences[k]),0,100)
-	map_left=settings.get_value("play","map_left",true)
+	map_left=settings.get_value("play","sidebar_left",false)
 	panel_mouse=settings.get_value("play","panel_mouse",false)
 	aim_mouse=settings.get_value("play","aim_mouse",false)
 	AudioServer.set_bus_mute(0,settings.get_value("play","muted",false))
@@ -92,7 +93,7 @@ func save_settings():
 	for k in bindings: settings.set_value("keys",k,bindings[k])
 	settings.set_value("play","hero",hero)
 	settings.set_value("play","aim_mouse",aim_mouse)
-	settings.set_value("play","map_left",map_left)
+	settings.set_value("play","sidebar_left",map_left)
 	settings.set_value("play","panel_mouse",panel_mouse)
 	settings.set_value("play","muted",AudioServer.is_bus_mute(0))
 	for field in [nickname,endpoint]:
@@ -189,6 +190,7 @@ func receive(data):
 		tone(660,155,1.2)
 	if reset:
 		if active_round!=int(data.round):
+			map_zoom=1
 			dev_class=int(player.hero)
 			dev_slot=0
 			dev_tier=0
@@ -275,6 +277,7 @@ func _process(delta):
 		var motion=movement()
 		if walk_time<=0 or motion!=last_motion:
 			walk()
+	update_lava()
 	queue_redraw()
 
 func held(id,arrow):
@@ -498,6 +501,11 @@ func _input(event):
 			if id!=null: use_key(id)
 	if not event is InputEventMouseButton: return
 	point=to_local(event.position)
+	if event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN] and player and player.room==0 and not sheet:
+		var over=hit_at(point)
+		if over and over[1]==["key","map"] and over[0].size.y>40:
+			map_zoom=mini(4,map_zoom*2) if event.button_index==MOUSE_BUTTON_WHEEL_UP else maxi(1,map_zoom/2)
+		return
 	if event.button_index in [MOUSE_BUTTON_XBUTTON1,MOUSE_BUTTON_XBUTTON2] and event.pressed:
 		var code=-int(event.button_index)
 		if waiting_key: bind_key(code)
@@ -640,7 +648,7 @@ func draw_sidebar(width):
 	targets.append([map_box,["key","map"]])
 	var y=map_box.end.y+7
 	button(Rect2(0,y,width*.46,33),key_name("map")+" · Карта",["key","map"])
-	button(Rect2(width*.46+4,y,width*.54-44,33),"Меню · Esc",["panel","options"])
+	button(Rect2(width*.46+4,y,width*.54-44,33),"Меню",["panel","options"],false,true,"Esc · Настройки")
 	button(Rect2(width-36,y,36,33),"?",["panel","help"],false,true,"Правила и управление")
 	if player.hp: draw_actions(width,y+40)
 

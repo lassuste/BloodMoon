@@ -1,7 +1,11 @@
 extends SceneTree
 
 class Driver extends "res://Main.gd":
+	var remembered=0
 	func save_settings(): pass
+	func draw_tower(t,visible_now=true):
+		if not visible_now: remembered+=1
+		super.draw_tower(t,visible_now)
 
 var game
 var failures=0
@@ -100,6 +104,103 @@ func run():
 		check(abs(target(["key","map"]).end.x-width+19)<1,"Map aligned after resize "+str(size))
 		click(["key","bag"])
 		await view()
+	await check_world()
 	game.handle(["exit_match"])
 	await view()
 	quit(0 if not failures else 1)
+
+# Exercise the renderer using a copy of the running match. No position or
+# exploration overrides are sent to the server.
+func render_world(label):
+	game.update_fog()
+	game.update_lava()
+	game.queue_redraw()
+	await view(label)
+
+func check_pixels(label,corner):
+	if DisplayServer.get_name()=="headless": return
+	var image=root.get_texture().get_image()
+	var center=image.get_size()/2
+	var bright=0
+	# The hero's health bar and body must survive the north/south fog boundary.
+	for x in range(center.x-17,center.x+18):
+		for y in range(center.y-65,center.y+5):
+			var pixel=image.get_pixel(x,y)
+			if pixel.g>0.6 and pixel.b>0.52 and pixel.r<0.7: bright+=1
+	check(bright>55,"Visible hero at "+label)
+	var hot=0
+	var changes=0
+	await create_timer(.24).timeout
+	await RenderingServer.frame_post_draw
+	var next=root.get_texture().get_image()
+	for x in range(100,300,5):
+		for y in range(100,275,5):
+			var pos=center+Vector2i(x*signi(int(corner.x)),y*signi(int(corner.y)))
+			var col=image.get_pixelv(pos)
+			if col.r>0.5 and col.r>col.b*2: hot+=1
+			if abs(col.r-next.get_pixelv(pos).r)>0.08: changes+=1
+	check(hot>200 and changes>50,"Animated lava at "+label)
+
+func check_world():
+	game.set_process(false)
+	game.net.stop()
+	game.sheet=""
+	game.upgraded_at=-10
+	game.message_end=0
+	game.previous_positions.clear()
+	game.map_left=false
+	game.state=game.state.duplicate(true)
+	var data=game.state
+	game.player=data["self"]
+	var h=game.player
+	var actor=data.units.filter(func(u): return u.id==h.id)[0]
+	data.units=[actor]
+	data.towers=[]
+	data.entrances=[]
+	data.landmarks=[]
+	data.bases=[]
+	data.rocks=[]
+	data.loot=[]
+	data.shots=[]
+	data.fx=[]
+	data.encounter=null
+	h.home=[-3590,-3380]
+	var bits=PackedByteArray()
+	bits.resize(1250)
+	bits.fill(255)
+	h.worldFog=Marshalls.raw_to_base64(bits)
+	bits.resize(400)
+	h.explored=Marshalls.raw_to_base64(bits)
+	for room in [0,h.id]:
+		h.room=room
+		actor.room=room
+		var edge=game.bounds()
+		for sign_pair in [Vector2(-1,-1),Vector2(1,1),Vector2(1,-1),Vector2(-1,1)]:
+			var corner=edge*sign_pair
+			h.x=corner.x
+			h.y=corner.y
+			actor.at=[h.x,h.y]
+			await render_world("border_%d_%d_%d"%[room,sign_pair.x,sign_pair.y])
+			await check_pixels(str(corner),corner)
+			check(game.lava.visible and game.lava.border==edge,"Lava outside "+str(corner))
+			check((game.view_offset()+game.here()).distance_to(game.MID)<1,"Hero centred at "+str(corner))
+	h.room=0
+	actor.room=0
+	h.x=-1280
+	h.y=-960
+	actor.at=[h.x,h.y]
+	data.landmarks=[[h.x-430,h.y]]
+	await render_world("remembered")
+	check(not game.lava.visible,"No lava in the interior")
+	check(game.remembered>0,"Draw explored tower beyond live sight")
+	var mini=target(["key","map"])
+	check(mini.size==Vector2(200,200) and game.map_zoom==1,"Full world overview in compact frame")
+	for zoom in [2,4,2,1]:
+		var event=InputEventMouseButton.new()
+		event.button_index=MOUSE_BUTTON_WHEEL_UP if zoom>game.map_zoom else MOUSE_BUTTON_WHEEL_DOWN
+		event.position=mini.get_center()
+		event.pressed=true
+		root.push_input(event,true)
+		await render_world("zoom"+str(game.map_zoom))
+		check(game.map_zoom==zoom,"Map wheel zoom "+str(zoom))
+	check(game.map_zoom==1,"Return to overview")

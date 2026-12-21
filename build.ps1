@@ -3,6 +3,7 @@ param(
     [Parameter(ParameterSetName='Tests')][switch]$Test,
     [Parameter(ParameterSetName='Classic')][switch]$Classic,
     [Parameter(ParameterSetName='Dominion')][switch]$Dominion,
+    [Parameter(ParameterSetName='MoonProbe')][switch]$MoonProbe,
     [Parameter(ParameterSetName='Simulation')][switch]$Balance,
     [Parameter(ParameterSetName='Simulation')][int]$SeedOffset=0,
     [Parameter(ParameterSetName='Game')][switch]$Package
@@ -13,6 +14,8 @@ $cs="$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 $target=@('/target:winexe','/out:BloodMoon-II.exe')
 if ($Test) {
     $target=@('/target:exe','/out:CombatTests.exe','/main:Game','tests/Combat.cs')
+} elseif ($MoonProbe) {
+    $target=@('/target:exe','/out:MoonProbe.exe','/main:Dominion','tests/MoonProbe.cs')
 } elseif ($Dominion) {
     $target=@('/target:exe','/out:DominionRuns.exe','/main:Dominion','tests/DominionRuns.cs')
 } elseif ($Classic) {
@@ -25,6 +28,9 @@ if($LASTEXITCODE){throw 'Compilation failed'}
 if ($Test) {
     & .\CombatTests.exe
     if ($LASTEXITCODE) {throw 'Combat tests failed'}
+} elseif ($MoonProbe) {
+    & .\MoonProbe.exe
+    if ($LASTEXITCODE) {throw 'Combat probe failed'}
 } elseif ($Dominion) {
     & .\DominionRuns.exe
     if ($LASTEXITCODE) {throw 'Dominion runs failed'}

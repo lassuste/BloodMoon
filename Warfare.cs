@@ -31,7 +31,7 @@ partial class Dominion {
     object UnitView(Pawn p,Hunter viewer){
         var h=p as Hunter;
         var mob=p as Beast;
-        return new {p.id,p.moving,p.facing,at=XY(p),p.room,hp=Seconds(p.hp),max=(int)p.max,
+        return new {p.id,p.moving,p.facing,at=XY(p),p.room,hp=Seconds(p.hp),max=Seconds(p.max),
             weapon=h==null||h.Worn(0)==null?0:h.Heavy?2:1,
             weaponTier=h==null||h.Worn(0)==null?0:h.Worn(0).rarity,
             swing=h==null?-1:(int)((clock-h.attackAt)*1000),angle=h==null?0:h.attackAngle,
@@ -354,7 +354,7 @@ partial class Dominion {
             Walk(h,h.vx*step*speed,h.vy*step*speed);
         }
         if(h.room<0){
-            if(h.combat<=0)h.hp=Math.Min(h.max,h.hp+step*20);
+            if(h.combat<=0)h.hp=Math.Min(h.max,h.hp+step*MoonRules.ShelterHPPerSecond);
             return;
         }
         if(h.shoot>0||h.hidden>0)return;
@@ -402,7 +402,7 @@ partial class Dominion {
                 if(p.guard>0||!b.hits.Add(p.id))continue;
                 if(!b.basic&&h.Skill==0&&h.Rank>=2)Mark(h,p);
                 if(b.color==4&&p.guard<=0){
-                    if(!b.basic&&h.Skill==12&&h.Rank>=4&&p.slow>0)p.stun=.65;
+                    if(!b.basic&&h.Skill==12&&h.Rank>=4&&p.slow>0)p.stun=Math.Max(p.stun,.65);
                     Chill(p,1.3);
                 }
                 Damage(h,p,b.power);
