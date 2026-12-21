@@ -19,7 +19,7 @@ try {
         }
         if (!$endpoint) { throw 'No loopback listener' }
         $root = "http://127.0.0.1:$($endpoint.LocalPort)"
-        foreach ($resource in '/','/client.js','/art.js','/terrain.js','/hunt.js','/match.js','/classic.js','/dominion.js','/world.js','/qr.js','/status') {
+        foreach ($resource in '/','/client.js','/art.js','/terrain.js','/hunt.js','/match.js','/classic.js','/dominion.js','/world.js','/voices.mp3','/qr.js','/status') {
             $response = Invoke-WebRequest -UseBasicParsing -Uri "$root$resource" -TimeoutSec 5
             if ($response.StatusCode -ne 200 -or !$response.RawContentLength) { throw "Cannot read $resource" }
         }

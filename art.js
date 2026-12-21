@@ -170,7 +170,7 @@ const sprites=patterns.map((_,i)=>sprite(i));
 
 
 // Original inventory miniatures. All drawing stays on the pixel grid.
-const moonArtCache=new Map();
+const moonArtCache=new Map(),moonImages=new Map();
 function moonArt(item){
  const {slot,hero,heavy}=item;
  const key=[slot,hero,heavy].join('/');
@@ -258,30 +258,154 @@ function moonArt(item){
   box(5,10,14,10,steel);box(7,9,10,13,steel);box(6,13,12,6,'#cc3050');
   box(8,17,8,4,'#a01445');box(7,11,2,5,light);box(11,16,4,2,'#ff7784')
  }
+ moonImages.set(key,canvas);
  const src=canvas.toDataURL();moonArtCache.set(key,src);return src
 }
 
-// Distinct silhouettes for the roaming wraith, archer, axe fighter and spitter.
+function moonIcon(i){
+ const key=[i.slot,i.hero,i.heavy].join('/');
+ if(!moonImages.has(key))moonArt(i);
+ return moonImages.get(key)
+}
+// Separate creature silhouettes. The archer is a bone crossbowman, the mage a many-eyed idol.
 const moonMonsterArt={};
-for(const [kind,source] of [[2,8],[3,9],[4,0],[5,11],[6,12]]){
- const sprite=sprites[source],c=surface(sprite.width+10,sprite.height+4),ctx=c.getContext('2d');
- ctx.drawImage(sprite,3,2);
+function creature(kind,rows,palette){
+ const data=rows.trim().split(/\s+/);
+ const c=surface(Math.max(...data.map(s=>s.length))+2,data.length+2),ctx=c.getContext('2d');
+ for(let outline of [1,0])data.forEach((s,y)=>[...s].forEach((ch,x)=>{
+  if(ch==='.')return;
+  ctx.fillStyle=outline?'#100b1b':palette[ch];
+  ctx.fillRect(x+1-outline,y+1-outline,1+2*outline,1+2*outline)
+ }));
+ moonMonsterArt[kind]=c
+}
+const bones={w:'#fff3cd',s:'#b39579',b:'#43273b',r:'#ff4843',g:'#96889c',t:'#ffd07a',d:'#57465f'};
+creature(0,`
+....wwwww.....
+...wswwwww....
+...wbbwbbw..w.
+...wrbwrbs..w.
+....sbbbs...s.
+....w.w.w..sw.
+..gbbsssbg.sw.
+.sg.wwwwws.s..
+.w..sswss..g..
+.s..wwwww.ttt.
+..w...s...sg..
+....ggbgg.....
+.....s.s......
+....w..w......
+....s...s.....
+...ww...ww....`,bones);
+creature(1,`
+r.................r
+sr....w.....w....rs
+bsr...sw...ws...rsb
+bbsr...ggggg...rsbb
+brrsr.gbbbbb.gsr rrb
+brbrsgbyybyybg sbrbb
+bb.bbrbwwbwwbrbb.bb
+b...b.gbbbbbg.b...b
+......sbgggbs......
+.......s...s.......`.replaceAll(' ',''),{...bones,y:'#ffe042',s:'#b63c6a',b:'#391c3e',g:'#72517b'});
+creature(3,`
+......tttt......
+....tttttttt....
+...ttwwwwwwtt...
+...twwwwwwwwt...
+..ttwbbwbbwwtt..
+..twwrbwrbwwwt..
+..twwwwwwwwwwt..
+..twwwwbbwwwst..
+.ttwsswbbsswstt.
+.twsttsssssttwt.
+.twst.ttsst.twt.
+twst..twsst..twt
+ts.t.twwsst.t.st
+s....twsst.t...s
+.....tsst..t....
+....tst.........
+....t...........`,{...bones,t:'#3fbcc7',s:'#86ebdd',w:'#e7ffff',r:'#af3fff'});
+creature(4,`
+....ddddds.......
+...dgggggds......
+...gwwwwwgd....t.
+..dgwbwbwgds...t.
+..ggwrwrwggs...w.
+...ggsssggg...ws.
+....gwswsg...ws..
+..dg.bbb.gd..s...
+..wswwswwsw..s...
+..s..wsw..s..s...
+.ttgtttttttttwttt
+..w..wsw..w..s...
+....ddbdd....ws..
+....s...w.....ws.
+....w...s......w.
+...ww...ww.....t.`,{...bones,g:'#699691',d:'#304e57'});
+creature(5,`
+..w....rrr....w...t..
+..sw..rrrrr..ws..ttt.
+...sstooooootss.gtttg
+....oobboobboo..gwgwg
+....ooyyooyyoo..gdgdg
+....tooooboooot..dtd.
+....owwggggwwo....s..
+..tttsswwwwssttt..s..
+.toootsoooostoooots..
+.osssoottttoosssoss..
+.oowooossssoowoools..
+.ssoootbbbttooossss..
+..ww..tttttt...w..s..
+......drdrdr......s..
+.....dodddood.....s..
+.....oo....oo.....s..
+....sss....sss.......
+...gddd....dddg......`,{...bones,o:'#c45132',l:'#a03e2a',y:'#ffef46',s:'#843730'});
+creature(9,`
+..t.....t.....t..
+..gt...gtg...tg..
+...gtgggtgggtg...
+..gddtttttttddg..
+..gdryrdrdryrdg..
+..gddddtttddddg..
+..gddttwwwttddg..
+...gtwwbrbwwtg...
+...dgttwwwttgd...
+....ddgtttgdd....
+..tttdgggggdttt..
+.tgddttgrygttddgt
+tgddggtttttggddgt
+gdtgdtgdgdgtdgtdg
+t.t..tddgddt..t.t
+....ggd...dgg....
+...tdg.....gdt...`,{...bones,g:'#9b58e0',d:'#3a225d',t:'#eeabff',y:'#ffcb61'});
+for(const [kind,source] of [[2,8],[6,12],[7,9],[8,13],[10,15]]){
+ const sprite=sprites[source],c=surface(sprite.width+(kind===2?6:0),sprite.height+2),ctx=c.getContext('2d');
+ ctx.drawImage(sprite,0,2);
  if(kind===2){
-  ctx.fillStyle='#be7756';ctx.fillRect(c.width-6,4,2,c.height-4);
-  ctx.fillStyle='#f7d994';ctx.fillRect(c.width-7,1,4,5);ctx.fillRect(c.width-6,0,2,2)
- }else if(kind===3){
-  ctx.fillStyle='#98ffe6';ctx.fillRect(4,c.height-4,2,3);ctx.fillRect(10,c.height-5,2,5);
+  ctx.fillStyle='#be7756';ctx.fillRect(c.width-5,4,2,c.height-4);
+  ctx.fillStyle='#f7d994';ctx.fillRect(c.width-6,1,4,5);ctx.fillRect(c.width-5,0,2,2)
  }else if(kind===6){
-  ctx.fillStyle='#ddff70';ctx.fillRect(3,c.height-8,3,4);ctx.fillRect(11,c.height-6,5,2)
- }else{
-  const x=c.width-8;
-  ctx.fillStyle='#ce8752';ctx.fillRect(x,3,2,c.height-6);
-  if(kind===4){
-   for(let y=3;y<c.height-3;y++)ctx.fillRect(x+Math.round(5*Math.sin((y-3)/(c.height-6)*Math.PI)),y,2,1);
-   ctx.fillStyle='#ffeead';ctx.fillRect(x-4,12,12,1)
-  }else{
-   ctx.fillStyle='#999ec0';ctx.fillRect(x-3,4,10,5);ctx.fillStyle='#ffd9b2';ctx.fillRect(x+5,3,2,8)
-  }
+  ctx.fillStyle='#ddff70';ctx.fillRect(3,c.height-6,3,4);ctx.fillRect(7,c.height-5,2,5)
  }
  moonMonsterArt[kind]=c
 }
+// Alternate support and swing legs. Leave the spear and bow fixed to the torso.
+function moonStride(sprite,kind,phase){
+ if(!phase)return sprite;
+ const w=sprite.width,h=sprite.height,c=surface(w,h),ctx=c.getContext('2d');
+ if(kind===7||kind===6){
+  ctx.drawImage(sprite,0,phase>0?2:-1,w,h-(phase>0?2:-1));return c
+ }
+ const cut=h-Math.max(4,Math.floor(h*.24));
+ const right=kind===2?w-6:kind===5?w-5:w,mid=right>>1;
+ ctx.drawImage(sprite,0,0,w,cut,0,0,w,cut);
+ if(right<w)ctx.drawImage(sprite,right,cut,w-right,h-cut,right,cut,w-right,h-cut);
+ for(const side of [-1,1]){
+  const x=side<0?0:mid,width=side<0?mid:right-mid,lift=phase===side?2:0;
+  ctx.drawImage(sprite,x,cut,width,h-cut,x+(lift?-side:0),cut,width,h-cut-lift)
+ }
+ return c
+}
+const moonSteps=Array.from({length:17},(_,id)=>[0,1,0,-1].map(phase=>moonStride(id<6?sprites[id]:moonMonsterArt[id-6],id-6,phase)));

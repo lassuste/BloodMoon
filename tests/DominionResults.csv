@@ -1,7 +1,7 @@
 hero,seed,seconds,condition,winner,firstPoint,level,captures,hearts
-0,41,1282.75,survival,1,60,24,1,0
-1,42,1500.00,ongoing,0,63,23,1,0
-2,43,1346.65,towers,2,46,21,3,1
-3,44,840.22,towers,2,67,16,3,2
-4,45,744.60,towers,2,62,14,3,2
-5,46,1395.73,towers,2,42,26,3,2
+0,41,991.27,survival,1,61,11,1,0
+1,42,984.42,survival,1,54,8,1,0
+2,43,1390.90,survival,1,44,11,1,0
+3,44,1246.38,survival,1,60,12,1,0
+4,45,1500.00,ongoing,0,53,13,1,0
+5,46,1500.00,ongoing,0,49,13,1,2

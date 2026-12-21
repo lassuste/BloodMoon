@@ -1363,7 +1363,65 @@ partial class Dominion {
     static Dominion Session(int count,int seed){
         return new Dominion(Enumerable.Range(1,count).Select(i=>new Fighter{id=i,hero=(i-1)%6,name="Test"+i}).ToList(),seed);
     }
+    static void VerifyExpedition(){
+        var run=Session(2,89);
+        var h=run.players[0];
+        var g=run.Create(0,6,1);
+        h.bag.Add(g);
+        run.Travel(h,0);
+        h.points=1;
+        run.Inventory(h,new Command{name="learn",choice=1,slot=0});
+        Expect(h.points==0&&h.ranks[1]==1,"field study");
+        run.Inventory(h,new Command{name="store",choice=g.id});
+        run.Inventory(h,new Command{name="vault"});
+        run.Inventory(h,new Command{name="retrieve",choice=g.id});
+        Expect(!h.vault&&g.place==-2,"deposit only outside");
+        run.Travel(h,-h.id);
+        h.bank=10;
+        run.Inventory(h,new Command{name="vault"});
+        run.Inventory(h,new Command{name="withdraw"});
+        run.Inventory(h,new Command{name="retrieveAt",choice=g.id,slot=3});
+        Expect(!h.vault&&h.bank==10&&g.place==-2,"remote vault blocked");
+        h.y=150;
+        run.Inventory(h,new Command{name="vault"});
+        run.Inventory(h,new Command{name="retrieveAt",choice=g.id,slot=3});
+        Expect(h.vault&&g.place==3,"drag out");
+        run.Inventory(h,new Command{name="store",choice=g.id});
+        h.y=0;run.Step(.025);
+        Expect(!h.vault&&g.place==-2,"close when walking away");
+        var bottle=run.Create(0,9,1);
+        h.bag.Add(bottle);
+        run.Inventory(h,new Command{name="belt",choice=bottle.id,slot=1});
+        SortBag(h);
+        Expect(bottle.place==-4,"belt survives sort");
+        h.hp-=36;
+        run.Inventory(h,new Command{name="drink",choice=bottle.id});
+        Expect(!h.bag.Contains(bottle)&&h.hp==h.max-1,"drink from belt");
+        var amulet=run.Create(0,6,1);
+        h.bag.Add(amulet);
+        run.Inventory(h,new Command{name="belt",choice=amulet.id,slot=0});
+        run.Inventory(h,new Command{name="equip",choice=amulet.id});
+        Expect(amulet.place==-1&&h.Worn(6)==amulet,"equip quick item");
+        run.Travel(h,h.id);
+        var mob=run.beasts.First(m=>m.room==h.id);
+        Expect(mob.max==75&&MoonRules.Sight==380,"expedition balance");
+        run.Reward(h,mob);
+        var gem=run.drops.First(d=>d.xp>0);
+        run.GatherExperience(h);
+        Expect(h.xp==0&&gem.xp==2,"experience on ground");
+        h.x=gem.x;h.y=gem.y;
+        run.GatherExperience(h);run.GatherExperience(h);
+        Expect(h.xp==2&&!run.drops.Contains(gem),"physical pickup once");
+        h.x=-900;h.y=400;h.Explore();
+        var left=Convert.FromBase64String(h.explored);
+        h.x=900;h.Explore();
+        var right=Convert.FromBase64String(h.explored);
+        Expect(!left.SequenceEqual(right)&&left.Select((b,i)=>(right[i]&b)==b).All(v=>v),"exploration accumulates");
+        run.Travel(h,-h.id);run.Travel(h,h.id);
+        Expect(Convert.FromBase64String(h.explored).SequenceEqual(right),"exploration persists");
+    }
     public static void Verify(){
+        VerifyExpedition();
         for(int i=0;i<30;i++){
             var r=Session(8,i);
             foreach(var b in r.towers)Expect(b.Dist(r.players.OrderBy(p=>b.Dist(p.home)).First().home)>700&&
@@ -1423,7 +1481,9 @@ partial class Dominion {
         game.Travel(other,-other.id);game.Travel(h,0);h.x=t.x;h.y=t.y;
         game.Improve(h,"chest");Expect(h.coins==0,"owner only");
         foreach(var m in t.defenders)m.hp=0;
-        for(int i=0;i<960;i++)game.Control(t);
+        game.Control(t);
+        Expect(other.note.Contains("Захватывают")&&t.claim==h,"early warning");
+        for(int i=1;i<960;i++)game.Control(t);
         Expect(t.owner==h&&t.building==2&&t.guardLevel==1&&t.next==180&&t.stock==16&&!game.Sees(other,t),"recapture");
         game.Improve(h,"chest");game.Improve(h,"chest");Expect(h.coins==16&&t.stock==0,"single withdrawal");
         for(int i=0;i<4;i++){
@@ -1440,6 +1500,10 @@ partial class Dominion {
         game.Step(.025);Expect(game.result=="draw","draw");
         game=Session(4,4);
         foreach(var b in game.towers)b.owner=game.players[2];
+        game.Step(.025);Expect(game.result=="","ownership alone");
+        foreach(var b in game.towers)b.building=3;
+        game.Step(.025);Expect(game.result=="","guards required");
+        foreach(var b in game.towers)b.guardLevel=3;
         game.Step(.025);Expect(game.result=="towers"&&game.winner==3,"conquest");
         game=Session(2,15);
         h=game.players[0];other=game.players[1];

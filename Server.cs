@@ -16,8 +16,8 @@ using System.Drawing;
 [assembly: AssemblyTitle("Багровая луна II")]
 [assembly: AssemblyProduct("BloodMoon II")]
 [assembly: AssemblyVersion("2.0.0.0")]
-[assembly: AssemblyFileVersion("3.0.0.2")]
-[assembly: AssemblyInformationalVersion("3.0.0-pvpve.2")]
+[assembly: AssemblyFileVersion("3.0.0.3")]
+[assembly: AssemblyInformationalVersion("3.0.0-pvpve.3")]
 
 class ActionReply {
     public double life=2;
@@ -160,7 +160,7 @@ class Server {
             if(path=="/")path="/index.html";
             byte[] data;
             if(!files.TryGetValue(path,out data)){Write(s,"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n");return;}
-            Write(s,"HTTP/1.1 200 OK\r\nContent-Type: "+(path.EndsWith(".js")?"text/javascript":"text/html")+"; charset=utf-8\r\nX-Frame-Options: DENY\r\nConnection: close\r\nCache-Control: no-store\r\nContent-Length: "+data.Length+"\r\n\r\n");
+            Write(s,"HTTP/1.1 200 OK\r\nContent-Type: "+(path.EndsWith(".mp3")?"audio/mpeg":(path.EndsWith(".js")?"text/javascript":"text/html")+"; charset=utf-8")+"\r\nX-Frame-Options: DENY\r\nConnection: close\r\nCache-Control: no-store\r\nContent-Length: "+data.Length+"\r\n\r\n");
             s.Write(data,0,data.Length);
         }catch{}finally{p.Close();lock(game)game.Disconnect(p);Interlocked.Decrement(ref open);}
     }

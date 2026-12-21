@@ -31,17 +31,18 @@ partial class Dominion {
     object UnitView(Pawn p,Hunter viewer){
         var h=p as Hunter;
         var mob=p as Beast;
-        return new {p.id,at=XY(p),p.room,hp=Seconds(p.hp),max=(int)p.max,
+        return new {p.id,p.moving,at=XY(p),p.room,hp=Seconds(p.hp),max=(int)p.max,
             sprite=h==null?6+p.kind:h.Hero,name=h==null?"":h.seat.name,
             flag=h!=null?h.flag:mob.tower==null?-1:mob.tower.owner==null?-2:mob.tower.owner.flag,
             hit=p.flash>0,shield=h!=null&&h.block>0,wind=mob!=null&&mob.windup>0&&Visible(viewer,mob.room,mob.strike)?XY(mob.strike):null,
             dash=h!=null&&h.boost>0,cold=p.slow>0};
     }
+    const double MobHealth=2.5,MobDamage=2;
     Beast SpawnBeast(Body center,int room,int i,int count,int kind){
         double a=i*Math.PI*2/count,r=room>0?75:128;
         var m=new Beast{room=room,id=++serial,post=center,x=center.x+r*Math.Cos(a),y=center.y+r*Math.Sin(a),
             angle=a,orbit=r,kind=kind,attack=.45+i*.08};
-        m.hp=m.max=room>0?30:42+Balance.MobHP[kind]*.65;
+        m.hp=m.max=MobHealth*(room>0?30:42+Balance.MobHP[kind]*.65);
         beasts.Add(m);return m;
     }
     // Spawn zones only set a local population budget. Each monster has its own home and return time.
@@ -71,7 +72,7 @@ partial class Dominion {
             var m=SpawnBeast(point,zone.room,0,1,kind);
             m.zone=zone;m.danger=danger;m.x=point.x;m.y=point.y;
             m.angle=rng.NextDouble()*Math.PI*2;m.orbit=rng.Next(20,65);
-            if(!farm)m.hp=m.max=(31+Balance.MobHP[kind]*.55)*(1+1.35*danger);
+            if(!farm)m.hp=m.max=MobHealth*(31+Balance.MobHP[kind]*.55)*(1+1.35*danger);
             return true;
         }
         return false;
@@ -104,6 +105,7 @@ partial class Dominion {
     }
     void Walk(Pawn p,double dx,double dy){
         double x=p.x,y=p.y;
+        p.moving=dx*dx+dy*dy>.001;
         p.x=Bound(x+dx,p.room==0?Edge:p.room>0?MoonRules.FarmX:365);
         p.y=Bound(y+dy,p.room==0?Edge:p.room>0?MoonRules.FarmY:225);
         if(p.room!=0)return;
@@ -373,7 +375,7 @@ partial class Dominion {
         foreach(var h in players){
             if(!Enemy(m,h)||Math.Abs(m.post.x-h.x)>leash||m.post.Dist(h)>leash)continue;
             double d=m.Dist(h);
-            if(d<range&&(m.anger==h||d<340+m.danger*110||guard&&m.post.Dist(h)<420)){range=d;target=h;}
+            if(d<range&&(m.anger==h||d<315+m.danger*60||guard&&d<380)){range=d;target=h;}
         }
         m.anger=target;m.attack-=step;
         if(target==null){
@@ -386,7 +388,7 @@ partial class Dominion {
         if(m.windup>0){
             m.windup-=step;
             if(m.windup>0)return;
-            double damage=m.room>0?3:guard?(7+3*(m.tower.guardLevel-1)):Balance.Contact[m.kind]*(.56+.58*m.danger);
+            double damage=MobDamage*(m.room>0?3:guard?(7+3*(m.tower.guardLevel-1)):Balance.Contact[m.kind]*(.56+.58*m.danger));
             if(m.kind==9)
                 foreach(var ally in beasts)if(ally.hp>0&&ally.room==m.room&&(ally.post==m.post||m.zone!=null&&ally.zone!=null&&m.Dist(ally)<175))ally.hp=Math.Min(ally.max,ally.hp+7);
             if(m.kind==6)Show(m.strike,m.room,8,86,3,null,damage*.45);
@@ -429,7 +431,7 @@ partial class Dominion {
         for(int i=0;i<count;i++){
             var m=beasts[i];
             if(m.hp<=0)continue;
-            StatusStep(m);
+            m.moving=false;StatusStep(m);
             if(m.hp<=0||m.stun>0)continue;
             if(m.anger!=null){Pursue(m);continue;}
             foreach(var h in players)if(h.room==m.room&&Math.Abs(h.x-m.x)<830&&Math.Abs(h.y-m.y)<830){
@@ -464,6 +466,9 @@ partial class Dominion {
     }
     Body Scout(Hunter h){
         foreach(var t in towers)if(Sees(h,t))h.discovered.Add(t);
+        var upgrade=h.discovered.Where(v=>v.owner==h&&!v.Maxed&&(v.stock>0||h.coins>=MoonRules.Cost[Math.Min(v.building,v.guardLevel)]||towers.All(b=>b.owner==h)))
+            .OrderBy(v=>h.Dist(v)).FirstOrDefault();
+        if(upgrade!=null)return upgrade;
         var objective=h.discovered.Where(v=>v.owner!=h).OrderBy(v=>h.Dist(v)).FirstOrDefault();
         if(objective!=null)return objective;
         // Search the approach to the centre, then the opposite edge and transverse routes.
@@ -487,6 +492,8 @@ partial class Dominion {
             !(h.Heavy&&i.slot==1));
         if(upgrade!=null)Equip(h,upgrade);
         if(h.room>=0)return;
+        if(h.forges<3&&h.ore>=8&&h.Worn(0)!=null&&h.Power(0)<h.level+2)
+            Inventory(h,new Command{name="forge",choice=h.Worn(0).id});
         var old=h.bag.Find(i=>i.place>=0&&!i.starter&&i.slot!=9&&i.Power<=h.Power(i.slot));
         if(old!=null)Inventory(h,new Command{name="sell",choice=old.id});
         var offer=h.shop.Find(i=>!i.lunar&&i.price<=h.gold&&(i.slot==9||i.Power>h.Power(i.slot)));
@@ -494,8 +501,17 @@ partial class Dominion {
     }
     bool Evade(Hunter h,Body goal){
         double dx=0,dy=0;
+        foreach(var b in bolts){
+            if(b.room!=h.room||b.shooter==h||b.Dist(h)>150)continue;
+            double vx=h.x-b.x,vy=h.y-b.y,speed=Math.Sqrt(b.vx*b.vx+b.vy*b.vy);
+            if(speed==0||vx*b.vx+vy*b.vy<=0)continue;
+            double offset=(vy*b.vx-vx*b.vy)/speed;
+            if(Math.Abs(offset)>34)continue;
+            double side=offset<0?-1:1;
+            dx-=side*b.vy/speed;dy+=side*b.vx/speed;
+        }
         foreach(var m in beasts){
-            if(m.windup<=0||m.anger!=h||m.Dist(h)>480)continue;
+            if(m.room!=h.room||m.windup<=0||m.anger!=h||m.Dist(h)>480)continue;
             double direction=m.Angle(h)+Math.PI/2;
             if(Ranged(m)&&m.kind!=6){
                 dx+=Math.Cos(direction);dy+=Math.Sin(direction);
@@ -516,21 +532,25 @@ partial class Dominion {
     }
     void Bot(Hunter h){
         h.think-=step;if(h.think>0)return;
-        h.think=.18;h.vx=h.vy=0;
+        h.think=h.room==0?.12:.18;h.vx=h.vy=0;
         BotEquipment(h);
         Body goal;
-        if(h.room<0){
+        var orb=drops.Where(d=>d.xp>0&&d.room==h.room&&h.Dist(d)<=MoonRules.Sight&&Clear(h,d,h.room)).OrderBy(h.Dist).FirstOrDefault();
+        if(h.room<=0){
             int branch=Array.FindIndex(h.ranks,n=>n<MoonRules.Nodes);
             if(h.points>0&&branch>=0)Inventory(h,new Command{name="learn",choice=branch,slot=h.ranks[branch]});
+        }
+        if(h.room<0){
             h.returning=false;
-            if(h.hp<h.max)return;
+            if(h.combat>0||h.hp<h.max)return;
             goal=At(h.level<3?-255:255,0);
             if(h.Dist(goal)<70){UseDoor(h);return;}
         }else if(h.room>0){
             if(h.level>=3||h.hp<h.max*.3){
                 goal=At(0,MoonRules.FarmDoor);
                 if(h.Dist(goal)<75){UseDoor(h);return;}
-            }else{
+            }else if(orb!=null)goal=orb;
+            else{
                 goal=beasts.Where(m=>m.room==h.room&&m.hp>0).OrderBy(m=>h.Dist(m)).FirstOrDefault();
                 if(goal==null)return;
                 if(h.cast<=0)Spell(h);
@@ -544,9 +564,17 @@ partial class Dominion {
             var owned=towers.Find(t=>t.owner==h&&h.Dist(t)<144);
             if(owned!=null){
                 if(owned.stock>0&&h.Dist(owned)<=62)Improve(h,"chest");
-                if(h.coins>=6&&owned.guardLevel==1)Improve(h,"guard");
+                if(!owned.Maxed){
+                    if(owned.stock>0)goal=owned;
+                    int rank=Math.Min(owned.building,owned.guardLevel);
+                    if(h.coins>=MoonRules.Cost[rank])Improve(h,owned.building<=owned.guardLevel?"fort":"guard");
+                }
             }
-            if(h.hp<h.max*.33&&h.Dist(h.home)<1900)h.returning=true;
+            if(orb!=null&&owned==null&&h.Dist(goal)>150&&(h.level<11||h.Dist(orb)<175))goal=orb;
+            var heal=drops.Where(d=>d.room==0&&d.item!=null&&d.item.slot==9&&h.Dist(d)<340&&Clear(h,d,0))
+                .OrderBy(h.Dist).FirstOrDefault();
+            if(h.hp<h.max-28&&heal!=null&&h.Dist(heal)>85)goal=heal;
+            if(h.hp<h.max*.42&&h.Dist(h.home)<2700)h.returning=true;
             if(h.returning){
                 goal=h.home;
                 if(h.Dist(goal)<80){UseDoor(h);return;}
@@ -554,15 +582,18 @@ partial class Dominion {
             var mob=Aim(h);
             if(mob!=null){
                 if(h.cast<=0)Spell(h);
-                if(!h.returning&&Evade(h,goal))return;
-                if(!h.returning&&h.Dist(mob)<325&&h.Dist(goal)>140){
+                if(Evade(h,goal)){
+                    if(h.dash<=0&&mob.Dist(h)<125)Roll(h);
+                    return;
+                }
+                if(!h.returning&&h.Dist(mob)<(h.level<11?330:285)&&h.Dist(goal)>140){
                     double turn=Math.Sin(clock*.52)>0?1:-1;
-                    h.dir=h.Angle(mob)+turn*Math.PI*(h.Dist(mob)<145?.71:.5);
+                    h.dir=h.Angle(mob)+turn*Math.PI*(h.Dist(mob)<190?.72:.5);
                     if(h.dash<=0&&h.Dist(mob)<105)Roll(h);
                     h.vx=Math.Cos(h.dir);h.vy=Math.Sin(h.dir);return;
                 }
             }
-            if(h.Dist(goal)<50)return;
+            if(h.Dist(goal)<(goal is Treasure?32:50))return;
             if(h.returning&&h.dash<=0){h.dir=h.Angle(goal);Roll(h);}
         }
         double a=h.Angle(goal);
