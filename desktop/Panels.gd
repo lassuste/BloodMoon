@@ -138,7 +138,7 @@ func grid(origin,vault):
 	if drag and Rect2(origin,Vector2(360,270)).has_point(point):
 		var pos = ((point-origin)/45).floor()
 		var footprint = Rect2(pos,Vector2(drag.w,drag.h))
-		var valid = Rect2(0,0,8,6).encloses(footprint) and not (vault and drag.place==-1)
+		var valid = Rect2(0,0,8,6).encloses(footprint) and not (drag.place==-1 and player.combat>0)
 		for other in player.bag:
 			if other.id==drag.id or (vault and other.place!=-2) or (not vault and other.place<0): continue
 			var index = int(other.vaultCell if vault else other.place)
@@ -220,9 +220,14 @@ func node_center(n):
 	var col=n%5 if n/5%2==0 else 4-n%5
 	return Vector2(837+col*122,255+n/5*111)
 
+func milestone_cost(n):
+	if n>20 or n%5: return 0
+	return int(state.get("prices",[3,6,9,12])[n/5-1])
+
 func draw_tree():
 	var rank=int(player.ranks[branch])
-	var can_study=player.room<=0 and player.points>0
+	var price=milestone_cost(rank+1)
+	var can_study=player.points>0 and player.coins>=price
 	text_at("%d очк."%player.points,1212,74,18,MINT,110,2)
 	for i in 3:
 		var title=db.moonBranches[int(player.hero)*3+i][0]
@@ -235,7 +240,7 @@ func draw_tree():
 		text_at(status,tab.position.x,148,14,MINT if i==player.active else PAPER,202,1)
 	var next="Ветка завершена" if rank==20 else "Далее · "+db.nodes[player.hero][branch][rank][0]
 	text_at(next,778,199,17,GOLD)
-	text_at("Изучайте на базе или в общем мире" if player.room>0 else "Один узел за 1 очко",1070,199,15,MUTED,312,2)
+	text_at("В запасе · %d лунных монет"%player.coins,1070,199,15,MUTED,312,2)
 	for i in range(1,20):
 		var a=node_center(i-1)
 		var b=node_center(i)
@@ -255,20 +260,24 @@ func draw_tree():
 		if i==rank: draw_circle(pos,26+sin(clock*3)*2,Color(GOLD,0.32),false,2)
 		draw_circle(pos,20,Color("#24473e") if i<rank else (Color("#71343c") if i==rank else Color("#281e30")))
 		draw_circle(pos,20,PAPER if area.has_point(point) else ink,false,2)
-		if major: draw_arc(pos,24,0,TAU,4,ink,2)
+		if major: draw_arc(pos,24,0,TAU,5,ink,2)
 		caption("✓" if rank>i else str(i+1),pos+Vector2(0,6),ink,17)
 		var lines=wrapped(node[0],110,14)
 		for j in lines.size():
 			var y=pos.y+29+j*17
 			draw_rect(Rect2(pos.x-55,y,110,17),INK)
 			text_at(lines[j],pos.x-55,y+13,14,ink,110,1)
+		if major:
+			var cost=milestone_cost(i+1)
+			caption("%d ☾"%cost,pos+Vector2(35,-14),GOLD if rank<=i else MINT,13)
 		if area.has_point(point):
-			var status="Изучено" if rank>i else ("Нужно 1 очко" if rank==i else "Требуется узел %d"%i)
+			var status="Изучено" if rank>i else ("Следующий узел" if rank==i else "Требуется узел %d"%i)
 			tip="%02d · %s\n%s\nСила +3%% · Откат −0,11 с\n%s"%[i+1,node[0],node[1],status]
+			if rank<=i: tip+="\nЦена · 1 очко"+(" и %d ☾"%milestone_cost(i+1) if major else "")
 		if rank==i and can_study: targets.append([area,["cmd","learn",branch,i]])
 	if rank<20:
-		button(Rect2(779,685,292,44),"Изучить · 1 очко",["cmd","learn",branch,rank],true,can_study)
-	button(Rect2(1084,685,296,44),"Активная ветка" if player.active==branch else "Выбрать ветку",["cmd","select",branch],false,player.room<=0 and rank>0 and player.active!=branch)
+		button(Rect2(779,685,292,44),"Изучить · 1 очко"+(" + %d ☾"%price if price else ""),["cmd","learn",branch,rank],true,can_study,"Соберите монеты в своей башне" if player.coins<price else "")
+	button(Rect2(1084,685,296,44),"Активная ветка" if player.active==branch else "Выбрать ветку",["cmd","select",branch],false,rank>0 and player.active!=branch)
 	if player.room<0:
 		var rune=player.enchanted==branch
 		button(Rect2(779,741,601,42),"Руна установлена · +20%" if rune else "Усилить руной · 6 лунных монет",["cmd","rune",branch],rune,not rune and rank>0 and player.coins>=6,"Руна ветки\nУсиливает активный приём на 20%. Заменяет прежнюю руну.")
@@ -327,7 +336,7 @@ func panel():
 	draw_rect(box.grow(5),Color("#08051088"))
 	paint_box(box)
 	draw_line(box.position,box.position+Vector2(box.size.x,0),Color("#cc935a"),2)
-	var titles={"bag":"Снаряжение","map":"Полигон" if player.get("room",0)>0 else "Земли Луны","tree":"Древо навыков","tower":"Улучшения","shop":"Торговец","options":"Настройки","help":"Охота под Луной"}
+	var titles={"bag":"Снаряжение","map":"Убежище" if player.get("room",0)<0 else ("Полигон" if player.get("room",0)>0 else "Земли Луны"),"tree":"Древо навыков","tower":"Улучшения","shop":"Торговец","options":"Настройки","help":"Охота под Луной"}
 	text_at(titles[sheet],775,76,25,GOLD,-1,0,true)
 	button(Rect2(1350,49,42,38),"×",["panel",""])
 	match sheet:
@@ -337,19 +346,21 @@ func panel():
 		"tower": draw_tower_menu()
 		"map":
 			map_view(Rect2(780,100,600,600))
-			var farm=player.room>0
-			text_at("Белая точка — вы    ·    Дом — база    ·    Красные точки — враги",780,729,16,PAPER,600,1)
-			text_at("Светлый круг — обзор сейчас. Путь сохраняется до конца матча." if farm else "Квадрат — башня    ·    Ромб — событие    ·    Флаг — чужая база",780,756,15,MUTED,600,1)
+			if player.room<0:
+				text_at("Слева полигон · Справа общий мир · Белая точка — вы",780,736,16,PAPER,600,1)
+			else:
+				text_at("Белая точка — вы    ·    Дом — база    ·    Красные точки — враги",780,729,16,PAPER,600,1)
+				text_at("Светлый круг — текущий обзор. Пройденный путь сохраняется.",780,756,15,MUTED,600,1)
 		"options": draw_options()
 		"help": draw_help()
 
 func draw_help():
 	var steps=[
 		["Первые шаги","Подойдите к левой двери и нажмите %s. Атаки автоматические. Собирайте кристаллы опыта, вещи подбирайте по %s."%[key_name("interact"),key_name("interact")]],
-		["Развитие","На базе и в общем мире открывайте ветки по %s. На третьем уровне вернитесь к правой двери базы."%key_name("tree")],
+		["Развитие","Открывайте ветки по %s в любой зоне. Каждые 5 узлов нужны монеты башен. На 3-м уровне идите в правую дверь базы."%key_name("tree")],
 		["Снаряжение","%s открывает рюкзак. Отправлять вещи в сундук можно отовсюду. Забирайте их на базе. Быстрые слоты — %s и %s."%[key_name("bag"),key_name("item1"),key_name("item2")]],
 		["Бой и жизни","%s переключает прицел, %s выбирает противника в авторежиме. После трёх возрождений смерть окончательна. При гибели теряется четверть золота и руды вне сундука."%[key_name("aim"),key_name("focus")]],
-		["Победа","Уничтожьте гарнизон и удерживайте кольцо башни. Собирайте монеты и доведите все башни и гарнизоны до III уровня или останьтесь последним в живых."]]
+		["Победа","Уничтожьте гарнизон и удерживайте кольцо башни. Собирайте монеты и доведите все башни и гарнизоны до III уровня и удерживайте их 60 с или останьтесь последним в живых."]]
 	var y=126
 	for step in steps:
 		text_at(step[0],784,y,19,GOLD)

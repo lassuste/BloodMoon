@@ -136,6 +136,12 @@ func run():
 	mouse(Vector2(1090,150),Vector2(900,170))
 	await create_timer(0.25).timeout
 	check(game.item_by_id(helm.id).place==-1,"Equip by dragging")
+	mouse(Vector2(900,170),Vector2(1050,540))
+	await create_timer(0.25).timeout
+	check(game.item_by_id(helm.id).place==-2,"Equipped directly to chest")
+	mouse(Vector2(1050,540),Vector2(900,170))
+	await create_timer(0.25).timeout
+	check(game.item_by_id(helm.id).place==-1,"Equip directly from chest")
 	game.open_sheet("")
 	await walk_to(Vector2(0,-116))
 	game.use_key("interact")

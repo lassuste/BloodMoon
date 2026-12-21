@@ -182,6 +182,9 @@ func receive(data):
 		active_round=-1
 		return
 	var reset=active_round!=int(data.round) or old.get("room")!=player.room
+	if sheet=="shop" and (player.room>=0 or near([0,-118])>=95): sheet=""
+	if data.get("hold",0)>0 and previous.get("hold",0)==0:
+		tone(660,155,1.2)
 	if reset:
 		result_index=0
 		tower_lids.clear()
@@ -248,6 +251,7 @@ func receive(data):
 	update_fog()
 
 func _process(delta):
+	position=(get_viewport_rect().size-MID*2)*0.5
 	clock+=delta
 	if voice_left>0:
 		voice_left-=delta
@@ -421,10 +425,12 @@ func place_item(item):
 	for box in targets:
 		if not box[0].has_point(point): continue
 		var dest=box[1]
+		if dest[0]=="key" and dest[1] in ["item1","item2"]:
+			dest=["belt",0 if dest[1]=="item1" else 1]
 		match dest[0]:
 			"cell":
 				if dest[1]:
-					if item.place!=-1: net.action("storeAt",item.id,dest[2])
+					if player.vault: net.action("storeAt",item.id,dest[2])
 				else:
 					var op={-1:"removeAt",-2:"retrieveAt"}.get(int(item.place),"move")
 					if item.place==-2: category=0
@@ -434,8 +440,7 @@ func place_item(item):
 				if item.place==-1: toast("Сначала снимите предмет")
 				else: net.action("store",item.id)
 			"wear":
-				if item.place==-2: toast("Сначала переместите предмет в рюкзак")
-				elif item.slot!=dest[1]: toast("Предмет не подходит для этой ячейки")
+				if item.slot!=dest[1]: toast("Предмет не подходит для этой ячейки")
 				elif wear_block(item): toast(wear_block(item))
 				else: net.action("equip",item.id)
 			"belt":
@@ -471,7 +476,7 @@ func _input(event):
 			var id=bindings.find_key(code)
 			if id!=null: use_key(id)
 	if not event is InputEventMouseButton: return
-	point=event.position
+	point=to_local(event.position)
 	if event.button_index in [MOUSE_BUTTON_XBUTTON1,MOUSE_BUTTON_XBUTTON2] and event.pressed:
 		var code=-int(event.button_index)
 		if waiting_key: bind_key(code)
@@ -556,15 +561,15 @@ func draw_lobby():
 	button(Rect2(83,763,480,47),"В главное меню",["exit_match"])
 
 func draw_hud():
-	var x=world_center().x
 	paint_box(Rect2(19,18,332,83))
 	text_at("%s  ·  Ур. %d"%[db.names[player.hero],player.level],32,48,17,flag_color(player.flag))
 	text_at("♥ ".repeat(int(player.hearts)) if player.hearts else "Последняя жизнь",196,48,15,RED,143,2)
 	bar(Rect2(33,58,304,20),player.hp/player.max,Color("#b43448"))
 	caption("%d / %d"%[player.hp,player.max],Vector2(185,74),PAPER,14)
 	bar(Rect2(33,84,304,6),player.xp/player.need,MINT)
-	if player.curse: caption("Проклятие · −10% урона · %d с"%player.curse,Vector2(185,126),RED)
-	var y=157
+	draw_belt()
+	if player.curse: caption("Проклятие · −10% урона · %d с"%player.curse,Vector2(185,210),RED)
+	var y=245
 	for t in state.towers:
 		if t.owner==player.flag and t.underAttack:
 			paint_box(Rect2(20,y-25,310,38),Color("#712232"))
@@ -578,11 +583,15 @@ func draw_hud():
 		if state.encounter:
 			var e=state.encounter
 			caption("%s · %s · %d с"%[e.name,db.moonRegions[e.district],e.left],Vector2(center,98),MINT)
+	if state.get("hold",0)>0:
+		var message_text="%s · До победы %d с"%[state.finalist,state.hold]
+		paint_box(Rect2(center-177,153,354,40),Color("#702136"),GOLD)
+		caption(message_text,Vector2(center,179),GOLD,16)
 	if not sheet:
 		var map_box=Rect2(1212,25,200,200)
 		map_view(map_box,true)
 		targets.append([map_box,["key","map"]])
-		caption("У входа" if player.room<0 else key_name("map")+" · Карта",Vector2(1312,248),GOLD,15)
+		caption(key_name("map")+" · Карта",Vector2(1312,248),GOLD,15)
 		button(Rect2(1212,262,142,36),"Меню · Esc",["panel","options"])
 		button(Rect2(1362,262,50,36),"?",["panel","help"],false,true,"Правила и управление")
 	if not player.hp:
@@ -592,51 +601,66 @@ func draw_hud():
 		caption(player.cause+"   ·   Осталось героев · %d"%state.alive,MID+Vector2(0,42))
 		if player.outOfPlay: button(Rect2(560,536,320,50),"В главное меню",["exit_match"])
 		return
-	var obj=nearby()
-	if obj:
-		button(Rect2(x-141,776,282,42),key_name("interact")+"   "+obj[1],["key","interact"],true)
-		if obj[0]=="event" and state.encounter.kind==0:
-			button(Rect2(x-141,722,282,42),"Перехватить",["cmd","event",1])
-		if obj[0]=="chest":
-			button(Rect2(x-141,722,282,42),"Улучшить башню",["panel","tower"])
-	elif player.room<0 and player.level<3:
-		caption("К левой двери   ·   "+key_name("interact"),Vector2(x,805),GOLD)
-	elif player.room>0:
-		var home=Vector2(0,state.farm[2])-here()
-		caption("→↘↓↙←↖↑↗"[(roundi(home.angle()*4/PI)+8)%8]+"  На базу",Vector2(x,805),GOLD)
-	draw_actions()
+	if not sheet: draw_actions()
+
+func draw_belt():
+	for i in 2:
+		var id="item"+str(i+1)
+		var item=at_slot(-3-i)
+		var box=Rect2(20+i*78,118,66,66)
+		var edge=Color(db.tierColors[item.rarity]) if item else BORDER
+		var center=box.get_center()
+		paint_box(box,Color("#201523ec"),GOLD if box.has_point(point) else edge)
+		draw_rect(box.grow(-4),Color(edge,0.38),false,1)
+		if item:
+			icon(item,center+Vector2.DOWN*4,48)
+		else:
+			draw_arc(center+Vector2.DOWN*4,11,0,TAU,5,Color(BORDER,0.8),2)
+		paint_box(Rect2(center.x-18,108,36,21),INK,edge)
+		text_at(key_name(id),center.x-18,124,14,GOLD,36,1)
+		if box.has_point(point):
+			tip=item_name(item) if item else "Быстрый слот · зелье или аксессуар"
+		targets.append([box,["key",id]])
 
 func draw_actions():
-	var buttons=[]
-	if player.room<0:
-		buttons.append(["Торговец",["panel","shop"],114])
-	else:
+	var obj=nearby()
+	var rows=[]
+	if obj:
+		rows.append(["interact",obj[1]])
+	elif player.room<0:
+		rows.append(["interact","Левая дверь" if player.level<3 else "Правая дверь"])
+	elif player.room>0:
+		var home=Vector2(0,state.farm[2])-here()
+		rows.append(["interact","→↘↓↙←↖↑↗"[(roundi(home.angle()*4/PI)+8)%8]+" На базу"])
+	if player.room>=0:
 		var skill=db.moonBranches[3*int(player.hero)+int(player.active)][0]
-		buttons.append([key_name("cast")+"  "+(skill if not player.cast else "%d с"%player.cast),["key","cast"],176])
-	buttons.append([key_name("dash")+"  "+("Рывок" if not player.dash else "%d с"%player.dash),["key","dash"],144])
-	buttons.append([key_name("tree")+"  Навыки"+(" +%d"%player.points if player.points else ""),["key","tree"],149])
-	for i in 2:
-		var item=at_slot(-3-i)
-		if item: buttons.append(["",["key","item"+str(i+1)],80,item])
-	buttons.append([key_name("bag")+"  Рюкзак",["key","bag"],116])
-	buttons.append([key_name("map")+"  Карта",["key","map"],109])
-	buttons.append([key_name("aim")+"  "+("Мышь" if manual() else "Авто"),["key","aim"],110])
-	if player.room==0 and not manual():
-		buttons.append([key_name("focus")+"  "+("Снять" if player.target else "Цель"),["key","focus"],109])
-	if own_tower(): buttons.append(["Башня",["panel","tower"],94])
-	var total=0
-	for b in buttons: total+=b[2]+5
-	var x=720-total/2
-	paint_box(Rect2(x-8,828,total+11,59))
-	for b in buttons:
-		var id=b[1][1]
-		var area=Rect2(x,836,b[2],43)
-		button(area,b[0],b[1],sheet==id or id=="tree" and player.points>0 or id=="focus" and player.target)
-		if b.size()>3:
-			icon(b[3],Vector2(x+52,857),37)
-			text_at(key_name(id),x+7,863,14,MINT)
-			if area.has_point(point): tip=item_name(b[3])
-		x+=b[2]+5
+		if not worn().has(0): skill="Удар кулаком"
+		rows.append(["cast",skill if not player.cast else "Навык · %d с"%player.cast])
+	rows.append(["dash","Рывок" if not player.dash else "Рывок · %d с"%player.dash])
+	rows.append(["tree","Навыки"+(" +%d"%player.points if player.points else "")])
+	rows.append(["bag","Рюкзак"])
+	rows.append(["aim","Мышь" if manual() else "Авто"])
+	if player.room==0 and not manual(): rows.append(["focus","Снять цель" if player.target else "Цель PvP"])
+	paint_box(Rect2(1212,308,200,12+rows.size()*32),Color("#100c19df"))
+	for i in rows.size():
+		var id=rows[i][0]
+		var y=314+i*32
+		var area=Rect2(1217,y,190,31)
+		var highlight=(id=="interact" and obj.size()>0) or (id=="tree" and player.points>0)
+		if area.has_point(point) or highlight: draw_rect(area,Color("#533342"))
+		paint_box(Rect2(1221,y+3,55,24),Color("#302033"))
+		text_at(key_name(id),1221,y+20,13,GOLD,55,1)
+		var title=rows[i][1]
+		var size=14
+		while size>11 and ThemeDB.fallback_font.get_string_size(title,0,-1,size).x>121: size-=1
+		text_at(title,1284,y+21,size,GOLD if highlight else PAPER,121)
+		if area.has_point(point): tip=title
+		if id!="interact": targets.append([area,["key",id]])
+	var bottom=327+rows.size()*32
+	if obj and obj[0]=="event" and state.encounter.kind==0:
+		button(Rect2(1212,bottom,200,34),"Перехватить",["cmd","event",1])
+	if own_tower():
+		button(Rect2(1212,bottom,200,34),"Башня",["panel","tower"])
 
 func draw_results():
 	draw_texture_rect(TITLE,Rect2(0,0,1440,900),false)

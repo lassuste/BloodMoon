@@ -100,17 +100,25 @@ partial class Dominion {
         return true;
     }
     static string Equip(Hunter h,Gear gear){
-        if(gear.place==-1||gear.place==-2||gear.slot==9)return "Сначала возьмите вещь в рюкзак";
+        bool vault=gear.place==-2;
+        if(vault&&(!h.vault||!NearVault(h)))return "Откройте сундук";
+        if(gear.place==-1||gear.slot==9)return "Сначала возьмите вещь в рюкзак";
         if(gear.hero>=0&&gear.hero!=h.Hero)return "Предмет другого класса";
         if(h.level<gear.level)return "Недостаточный уровень";
         var displaced=h.bag.Where(g=>g.place==-1&&(g.slot==gear.slot||g.heavy&&gear.slot==1||gear.heavy&&g.slot==1)).ToList();
-        int old=gear.place;
+        int old=gear.place,cell=gear.vaultCell;
         gear.place=-1;
+        gear.vaultCell=-1;
         foreach(var g in displaced.OrderByDescending(g=>g.Height)){
             if(old<=-3){g.place=old;continue;}
-            if(Pack(h,g))continue;
-            foreach(var prior in displaced)prior.place=-1;
+            if(vault&&Pack(h,g,true,cell))continue;
+            if(Pack(h,g,vault))continue;
+            foreach(var prior in displaced){
+                prior.place=-1;
+                prior.vaultCell=-1;
+            }
             gear.place=old;
+            gear.vaultCell=cell;
             return "Освободите место для снятых вещей";
         }
         h.Recalculate();return "Экипировка обновлена";
@@ -132,7 +140,15 @@ partial class Dominion {
         int gained=0;
         for(int i=drops.Count-1;i>=0;i--){
             var d=drops[i];
-            if(d.xp==0||d.room!=h.room||d.until<=clock||h.Dist(d)>42)continue;
+            if(d.xp==0||d.room!=h.room||d.until<=clock)continue;
+            double distance=h.Dist(d);
+            if(distance>115||!Clear(h,d,h.room))continue;
+            if(distance>26){
+                double pull=Math.Min(distance,step*365)/distance;
+                d.x+=(h.x-d.x)*pull;
+                d.y+=(h.y-d.y)*pull;
+                continue;
+            }
             gained+=d.xp;drops.RemoveAt(i);
         }
         if(gained>0){h.xp+=gained;LevelUp(h);}
@@ -159,8 +175,8 @@ partial class Dominion {
     }
     void LevelUp(Hunter h){
         while(h.xp>=MoonRules.Need(h.level)){
-            h.xp-=MoonRules.Need(h.level);h.level++;h.points+=3;h.levels.Add((int)clock);
-            h.Say("Уровень "+h.level+" · +3 очка навыков");h.revision++;
+            h.xp-=MoonRules.Need(h.level);h.level++;h.points++;h.levels.Add((int)clock);
+            h.Say("Уровень "+h.level+" · +1 очко навыков");h.revision++;
         }
     }
     static void SortBag(Hunter h){
@@ -193,13 +209,27 @@ partial class Dominion {
             }
             h.gold+=d.gold;h.ore+=d.ore;drops.Remove(d);h.Say("Добыча получена");return;
         }
-        if(h.room<0||h.room==0&&(c.name=="learn"||c.name=="select")){
+        if(c.name=="learn"||c.name=="select"){
+            if(n<0||n>=h.ranks.Length)return;
+            int rank=h.ranks[n];
+            if(c.name=="select"){
+                if(rank>0)h.active=n;
+                return;
+            }
+            if(rank>=MoonRules.Nodes||c.slot!=rank||h.points<1)return;
+            int cost=MoonRules.SkillCost(rank+1);
+            if(h.coins<cost){h.Say("Нужно лунных монет · "+cost);return;}
+            h.coins-=cost;
+            h.points--;
+            h.ranks[n]++;
+            h.active=n;
+            h.Recalculate();
+            h.spending.Add((int)clock);
+            h.buys.Add("skill"+n);
+            return;
+        }
+        if(h.room<0){
             if(n>=0&&n<3){
-                const int cost=1;
-                if(c.name=="learn"&&h.ranks[n]<MoonRules.Nodes&&h.points>=cost&&c.slot==h.ranks[n]){
-                    h.ranks[n]++;h.points-=cost;h.active=n;h.Recalculate();h.spending.Add((int)clock);h.buys.Add("skill"+n);return;
-                }
-                if(c.name=="select"&&h.ranks[n]>0){h.active=n;return;}
                 if(c.name=="rune"&&h.ranks[n]>0&&n!=h.enchanted&&h.coins>=6){
                     h.coins-=6;h.enchanted=n;h.buys.Add("rune"+n);return;
                 }
@@ -207,6 +237,7 @@ partial class Dominion {
             if(c.name=="deposit"){h.bank+=h.gold;h.storedOre+=h.ore;h.gold=h.ore=0;return;}
             if(access&&c.name=="withdraw"){h.gold+=h.bank;h.ore+=h.storedOre;h.bank=h.storedOre=0;return;}
             if(c.name=="buy"){
+                if(h.Dist(At(0,-118))>=95){h.Say("Подойдите к торговцу");return;}
                 var sale=h.shop.Find(g=>g.id==n);
                 if(sale==null)return;
                 if((sale.lunar?h.coins:h.gold)<sale.price){h.Say("Недостаточно монет");return;}
@@ -218,7 +249,14 @@ partial class Dominion {
         Gear item=h.bag.Find(g=>g.id==n);
         if(item==null)return;
         if(c.name=="store"||c.name=="storeAt"){
-            if(item.place==-1||(!access&&(c.name=="storeAt"||item.place==-2)))return;
+            if(item.place==-1){
+                if(!access||c.name!="storeAt")return;
+                if(h.combat>0){h.Say("Смена снаряжения после боя");return;}
+                if(Pack(h,item,true,c.slot))h.Recalculate();
+                else h.Say("Здесь предмет не помещается");
+                return;
+            }
+            if(!access&&(c.name=="storeAt"||item.place==-2))return;
             bool exact=c.name=="storeAt";
             if(!Pack(h,item,true,exact?(int?)c.slot:null))
                 h.Say(exact?"Здесь предмет не помещается":"В сундуке нет места");
@@ -227,6 +265,10 @@ partial class Dominion {
         }
         if(item.place==-2){
             if(!access)return;
+            if(c.name=="equip"){
+                h.Say(h.combat>0?"Смена снаряжения после боя":Equip(h,item));
+                return;
+            }
             if(c.name=="retrieveAt"&&!Pack(h,item,false,c.slot))h.Say("Здесь предмет не помещается");
             if(c.name=="retrieve"&&!Pack(h,item))h.Say("Рюкзак заполнен");
             return;

@@ -27,14 +27,30 @@ with sync_playwright() as pw:
  function bake(name,w,h,body){
  let tex=surface(w,h);g=tex.getContext('2d');g.imageSmoothingEnabled=false;g.translate(w/2,h/2);body();saveTile(name,tex)
  }
- bake("cave",900,700,()=>moonGround(0,0,450,350,0));
+ // Keep animated objects out of the static backdrop.
+ const flag=moonFlag,chest=moonChest,prop=moonProp;
+ moonFlag=moonChest=()=>{};
+ bake("cave",900,700,()=>{
+  const draw=g.drawImage.bind(g);
+  g.drawImage=(img,...args)=>img===sprites[1]?draw(img,-28,-186,56,74):draw(img,...args);
+  moonGround(0,0,450,350,0)
+ });
+ moonFlag=flag;moonChest=chest;
+ window.sceneryPoints=[[],[],[],[],[]];
+ let layer=4,ox=0,oy=0;
+ moonProp=(kind,x,y,...args)=>{
+  if(layer===4?Math.abs(x)<=1360&&Math.abs(y)<=930:Math.abs(x-ox)<480&&Math.abs(y-oy)<480)
+   sceneryPoints[layer].push([x-ox,y-oy,kind]);
+  prop(kind,x,y,...args)
+ };
  me.room=1;
  bake("farm",2880,2080,()=>moonGround(0,0,1440,1040,0));
  me.room=0;
  for(let i=0;i<4;i++){
- let x=i%2?1680:-1680,y=i>=2?1680:-1680;me.x=x;me.y=y;
+ let x=i%2?1680:-1680,y=i>=2?1680:-1680;me.x=x;me.y=y;layer=i;ox=x;oy=y;
  bake('land'+i,960,960,()=>{g.translate(-x,-y);moonGround(x,y,480,480,0)})
  }
+ moonProp=prop;
  bake('props',768,768,()=>{
   for(let v=0;v<6;v++)['fir','willow','ore','ruin','rock','dummy'].forEach((s,i)=>moonProp(s,i*128-320,v*128-280,v))
  });
@@ -47,5 +63,6 @@ with sync_playwright() as pw:
   (target/(key+".png")).write_bytes(base64.b64decode(p.evaluate("key=>tiles[key]",key)))
  data=p.evaluate("""() => ({names,moonSlots,moonWeapons,moonSets,moonSpecies,moonRegions,moonFlags,tiers,tierColors,moonBranches,
  nodes:Array.from({length:6},(_,hero)=>{const old=me;me={hero};const rows=[0,1,2].map(k=>Array.from({length:20},(_,n)=>moonNode(k,n+1)));me=old;return rows})})""")
+ (target/"scenery.json").write_text(json.dumps(p.evaluate("sceneryPoints"),separators=(',',':')))
  (target/"catalog.json").write_text(json.dumps(data,ensure_ascii=False,indent=1))
  b.close()

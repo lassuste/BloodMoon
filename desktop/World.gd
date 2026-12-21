@@ -4,8 +4,10 @@ const EVENTS=preload("res://assets/events.png")
 const FX_COLORS=["ffd982","ff793f","b9f272","ff6257","72cbff","bb89ff","63d6ff","fff5bc","b4fa52","ff5146"]
 const HERO_COLORS=["6ef1d4","ff8349","ffe798","c480fa","7edafa","b0a8ff"]
 const NIGHT=Color("#090612")
-var light=radial_texture(false)
-var darkness=radial_texture(true)
+var light=radial_texture()
+var scenery=JSON.parse_string(FileAccess.get_file_as_string("res://assets/scenery.json"))
+var chart_bits=PackedByteArray()
+var map_props=[]
 var fog_key := ""
 var kick_time := 0.0
 var fog_texture: ImageTexture
@@ -16,16 +18,13 @@ var panel_mouse := false
 var tower_lids = {}
 
 # Cached radial textures keep lighting independent of the sprite atlas.
-func radial_texture(shadow):
+func radial_texture():
 	var gradient=Gradient.new()
 	gradient.offsets=PackedFloat32Array([0.0,0.42,0.68,0.88,1.0])
-	if shadow:
-		gradient.colors=PackedColorArray([Color(NIGHT,0),Color(NIGHT,0),Color(NIGHT,0.05),Color(NIGHT,0.32),NIGHT])
-	else:
-		gradient.colors=PackedColorArray([Color.WHITE,Color(1,1,1,0.44),Color(1,1,1,0.15),Color(1,1,1,0.04),Color(1,1,1,0)])
+	gradient.colors=PackedColorArray([Color.WHITE,Color(1,1,1,0.44),Color(1,1,1,0.15),Color(1,1,1,0.04),Color(1,1,1,0)])
 	var texture=GradientTexture2D.new()
 	texture.gradient=gradient
-	texture.width=768 if shadow else 96
+	texture.width=96
 	texture.height=texture.width
 	texture.fill=GradientTexture2D.FILL_RADIAL
 	texture.fill_from=Vector2(0.5,0.5)
@@ -57,22 +56,47 @@ func camera_position():
 func manual():
 	return panel_mouse if sheet!="" else aim_mouse
 
+func charted(pos):
+	var farm=player.room>0
+	var offset=Vector2(1360,930) if farm else Vector2.ONE*state.edge
+	var cell=((pos+offset)/(40 if farm else 82)).floor()
+	var width=68 if farm else 100
+	if not Rect2(0,0,width,47 if farm else 100).has_point(cell): return false
+	var index=int(cell.y*width+cell.x)
+	return index/8<chart_bits.size() and (chart_bits[index/8] & (1<<(index%8)))!=0
+
 func update_fog():
-	if player.room<=0 or player.explored==fog_key:
-		return
-	fog_key = player.explored
-	var bits = Marshalls.base64_to_raw(fog_key)
-	var image = Image.create(68,47,false,Image.FORMAT_RGBA8)
-	image.fill(Color("#080611"))
-	for n in 68*47:
-		if bits[n>>3] & (1<<(n%8)):
-			image.set_pixel(n%68,n/68,Color(NIGHT,0))
-	# Smooth only the visual mask. Discovery stays server-authoritative.
-	image.resize(544,376,Image.INTERPOLATE_BILINEAR)
-	if fog_texture:
-		fog_texture.update(image)
+	if player.room<0: return
+	var farm=player.room>0
+	var key=player.explored if farm else player.get("worldFog","")
+	if key==fog_key: return
+	fog_key=key
+	chart_bits=Marshalls.base64_to_raw(key)
+	var width=68 if farm else 100
+	var height=47 if farm else 100
+	var mask=Image.create(width,height,false,Image.FORMAT_RGBA8)
+	mask.fill(NIGHT)
+	for n in mini(width*height,chart_bits.size()*8):
+		if chart_bits[n/8] & (1<<(n%8)):
+			mask.set_pixel(n%width,n/width,Color(NIGHT,0))
+	mask.resize(width*4,height*4,Image.INTERPOLATE_BILINEAR)
+	if fog_texture and fog_texture.get_size()==Vector2(mask.get_size()):
+		fog_texture.update(mask)
 	else:
-		fog_texture = ImageTexture.create_from_image(image)
+		fog_texture=ImageTexture.create_from_image(mask)
+	map_props.clear()
+	if farm:
+		for prop in scenery[4]:
+			if charted(xy(prop)): map_props.append([xy(prop),prop[2]])
+	else:
+		for y in range(-5,5):
+			for x in range(-5,5):
+				var corner=Vector2(x,y)*960
+				var center=corner+Vector2(480,480)
+				var mirror=hash(Vector2i(corner))&1
+				for prop in scenery[region(center)]:
+					var pos=center+Vector2(-prop[0] if mirror else prop[0],prop[1])
+					if charted(pos): map_props.append([pos,prop[2]])
 
 func fog(area):
 	if fog_texture:
@@ -83,17 +107,33 @@ func region(pos):
 
 func draw_flag(pos,owner):
 	draw_line(pos,pos+Vector2.UP*58,GOLD,3)
-	var flutter = sin(clock*4)*4
-	var pts = PackedVector2Array([pos+Vector2(0,-58),pos+Vector2(42,-54+flutter),pos+Vector2(31,-44+flutter),pos+Vector2(42,-31+flutter),pos+Vector2(0,-36)])
-	draw_colored_polygon(pts,flag_color(owner))
-	caption(SIGNS[int(owner)] if owner>=0 else "◇",pos+Vector2(16,-39+flutter*0.4),PAPER,14)
+	draw_circle(pos+Vector2.UP*60,3,GOLD)
+	var cloth=flag_color(owner)
+	for i in 12:
+		var u=i/12.0
+		var wave=sin(clock*4.2-u*5.0)
+		var offset=Vector2(1+i*3,-56+wave*3*u)
+		var strip=Rect2(pos+offset,Vector2(3.2,22))
+		draw_rect(strip,cloth.lightened(0.12*wave))
+		draw_rect(Rect2(strip.position,Vector2(3.2,2)),Color(PAPER,0.45))
+	caption(SIGNS[int(owner)] if owner>=0 else "◇",pos+Vector2(17,-40+sin(clock*4.2-2)*1.2),PAPER,14)
 
 func chest(pos,frame):
-	draw_texture_rect_region(CHESTS,Rect2(pos-Vector2(48,60),Vector2(96,96)),Rect2(96*int(frame),0,96,96))
+	draw_texture_rect_region(CHESTS,Rect2(pos-Vector2(36,60),Vector2(72,96)),Rect2(96*int(frame),0,96,96))
 
 func terrain():
 	if player.room<0:
+		# Extend the surrounding cave walls into the visible margins on wide displays.
+		var bounds=Rect2((-position-view_offset())/camera_zoom(),get_viewport_rect().size/camera_zoom())
+		draw_rect(bounds,Color("#241d2c"))
+		for y in range(floori(bounds.position.y/52),ceili(bounds.end.y/52)+1):
+			for x in range(floori(bounds.position.x/70)-1,ceili(bounds.end.x/70)+1):
+				var rock=Vector2(x*70+posmod(y,2)*35,y*52)
+				if abs(rock.x)<390 and abs(rock.y)<252: continue
+				var variation=posmod(hash(Vector2i(x,y)),6)
+				draw_texture_rect_region(PROPS,Rect2(rock-Vector2(64,78),Vector2(128,128)),Rect2(512,variation*128,128,128),Color("#887386"))
 		draw_texture(CAVE,Vector2(-450,-350))
+		chest(Vector2(54,-125),4 if sheet=="shop" else 0)
 		for side in [-1,1]:
 			for y in [-169,145]: torch(Vector2(side*132,y))
 			var open=side<0 or player.level>=3
@@ -109,7 +149,7 @@ func terrain():
 		caption("Общий мир",Vector2(255,72),GOLD,20)
 		caption("Личная зона",Vector2(-255,94),MINT,15)
 		caption("PvPvE" if player.level>=3 else "Уровень %d / 3"%player.level,Vector2(255,94),MINT if player.level>=3 else GOLD,15)
-		caption("Торговец",Vector2(0,-169),GOLD)
+		caption("Торговец",Vector2(0,-189),GOLD)
 		caption("Личный сундук",Vector2(0,193),GOLD)
 		return
 	if player.room>0:
@@ -173,8 +213,12 @@ func draw_tower(t):
 		draw_line(anchor-Vector2(0,17),anchor+Vector2(0,14),PAPER,4)
 		draw_line(anchor-Vector2(6,8),anchor+Vector2(6,-8),PAPER,4)
 	draw_flag(pos+Vector2(0,-98),t.owner)
-	caption("№%d · %s · %d" % [t.number,t.name,t.building],pos+Vector2(0,-164),color)
 	chest(pos,tower_lids.get(t.number,0))
+
+func tower_labels(t):
+	var pos=xy(t.at)
+	var color=flag_color(t.owner)
+	caption("№%d · %s · %d" % [t.number,t.name,t.building],pos+Vector2(0,-164),color)
 	caption("%d монет · %d с" % [t.stock,t.left],pos+Vector2(0,-45),GOLD)
 	var label="Захват %d%% · %d с" % [t.progress,t.need]
 	if t.guards: label="Стража %d · %d" % [t.guardLevel,t.guards]
@@ -182,6 +226,107 @@ func draw_tower(t):
 	elif t.owner==player.flag: label="Ваша башня"
 	caption(label,pos+Vector2(0,73),color)
 	bar(Rect2(pos+Vector2(-62,80),Vector2(124,5)),t.progress/100.0,color)
+
+func weapon_at(u,body,face,age):
+	var kind=int(u.sprite)
+	var weapon=int(u.get("weapon",1))
+	var heavy=weapon==2
+	var melee=kind in [2,3,5]
+	var facing=[PI/2,0.0,-PI/2,PI][face]
+	var attacking=age>=0 and age<0.30
+	var progress=clampf(age/0.30,0,1)
+	var pulse=sin(progress*PI) if attacking else 0.0
+	var aim=u.angle if attacking else facing
+	var side=-1 if face==3 or face==0 else 1
+	var angle=aim
+	var origin=body+Vector2(0,-24)
+	var palm=origin+Vector2.from_angle(aim)*(14+4*pulse)+Vector2.from_angle(aim+PI/2)*side*7
+	var accent=Color(HERO_COLORS[kind])
+	if u.get("weaponTier",0)>0: accent=Color(db.tierColors[u.weaponTier])
+	if not weapon:
+		if attacking:
+			var fist=palm+Vector2.from_angle(aim)*pulse*24
+			draw_line(palm,fist,Color("#543837"),8)
+			draw_rect(Rect2(fist-Vector2(5,5),Vector2(10,10)),Color("#ffd19e"))
+			draw_arc(origin,24+pulse*19,aim-.45,aim+.45,12,Color(PAPER,pulse),2)
+		return
+	if melee:
+		if attacking:
+			var sweep=smoothstep(0.0,0.81,progress)
+			angle=aim+side*lerpf(-1.3,1.3,sweep)
+			var radius=66 if heavy else (43 if kind==3 else 56)
+			draw_arc(origin,radius,angle-side*1.25,angle,24,Color(accent,pulse*.6),6)
+			draw_arc(origin,radius+4,angle-side*.84,angle,16,Color(PAPER,pulse),2)
+			palm=origin+Vector2.from_angle(angle)*17
+		else:
+			angle=-1.05 if side>0 else -2.09
+	elif kind!=0:
+		angle=aim if attacking else (-1.35 if side>0 else -1.79)
+		palm-=Vector2.from_angle(aim)*pulse*5
+	if not attacking and face in [0,2]:
+		palm=origin+Vector2(21*side,5)
+		if kind==0: angle=0 if side>0 else PI
+	if kind==3 and not heavy:
+		var second=origin-Vector2.from_angle(aim+PI/2)*side*13
+		var point_at=second+Vector2.from_angle(aim+side*(.4-pulse))*21
+		draw_line(second,point_at,INK,7)
+		draw_line(second,point_at,Color("#d3e2fe"),4)
+		draw_circle(second,4,GOLD)
+	draw_set_transform(view_offset()+palm*camera_zoom(),angle,Vector2.ONE*camera_zoom())
+	var wood=Color("#b66c43")
+	var metal=Color("#e2ecff")
+	var length=40 if heavy else 30
+	if kind==0:
+		var half=24 if heavy else 18
+		var bow=PackedVector2Array([Vector2(-6,-half),Vector2(3,-half*.55),Vector2(5,0),Vector2(3,half*.55),Vector2(-6,half)])
+		draw_polyline(bow,INK,6)
+		draw_polyline(bow,GOLD if heavy else wood,3)
+		var pull=-7-pulse*9
+		draw_polyline(PackedVector2Array([bow[0],Vector2(pull,0),bow[-1]]),PAPER,1)
+		draw_line(Vector2(pull,0),Vector2(13,0),accent,2)
+		draw_rect(Rect2(10,-2,5,5),metal)
+	elif kind in [1,4]:
+		draw_line(Vector2(-16,0),Vector2(length,0),INK,7)
+		draw_line(Vector2(-16,0),Vector2(length,0),wood,4)
+		var gem=Vector2(length,0)
+		glow(gem,22+16*pulse,accent,.65)
+		draw_arc(gem,9,0.55,TAU-.55,9,GOLD,3)
+		draw_colored_polygon(PackedVector2Array([gem+Vector2(-6,0),gem+Vector2(0,6),gem+Vector2(10,0),gem+Vector2(0,-6)]),accent)
+		draw_circle(gem,3,Color.WHITE)
+	elif kind==5:
+		draw_line(Vector2(-8,0),Vector2(length,0),wood,6)
+		draw_rect(Rect2(length-9,-14,17,28),INK)
+		draw_rect(Rect2(length-7,-12,13,24),metal)
+		draw_rect(Rect2(length-7,-7,13,14),Color("#584863"))
+		draw_rect(Rect2(length-5,-3,8,6),accent)
+	else:
+		if kind==3 and not heavy: length=22
+		var width=6 if heavy else 4
+		draw_line(Vector2(-7,0),Vector2(8,0),wood,5)
+		draw_colored_polygon(PackedVector2Array([Vector2(5,-width),Vector2(length-6,-width),Vector2(length,0),Vector2(length-6,width),Vector2(5,width)]),metal)
+		draw_line(Vector2(5,1),Vector2(length-3,1),Color("#778ab0"),3)
+		draw_line(Vector2(5,-9),Vector2(5,9),GOLD,3)
+		draw_line(Vector2(9,-2),Vector2(length-7,-2),accent,2)
+		if heavy and kind==3: draw_line(Vector2(-24,0),Vector2(0,0),wood,5)
+	draw_rect(Rect2(-4,-4,8,8),Color("#e7ad81"))
+	draw_set_transform(view_offset(),0,Vector2.ONE*camera_zoom())
+
+func projectile(shot):
+	var direction=Vector2.from_angle(shot.get("angle",0))
+	var pos=xy(shot.at)+direction*12+Vector2.UP*14
+	var normal=direction.orthogonal()
+	if shot.color==0:
+		draw_line(pos-direction*24,pos,GOLD,2.5)
+		draw_colored_polygon(PackedVector2Array([pos+direction*6,pos-direction*3+normal*4,pos-direction*3-normal*4]),PAPER)
+		for side in [-1,1]:
+			draw_line(pos-direction*17,pos-direction*25+normal*side*4,MINT,2)
+		return
+	var color=Color(HERO_COLORS[shot.color]) if shot.color<6 else (Color("#de94ff") if shot.color==8 else RED)
+	for j in 5:
+		var tail=pos-direction*j*4+normal*sin(clock*27+j)*j*.7
+		draw_circle(tail,6-j,Color(color,1-j*.18))
+	glow(pos,32,color,.74)
+	draw_circle(pos,3,Color.WHITE)
 
 func draw_unit(u):
 	var pos = xy(u.at)
@@ -205,7 +350,15 @@ func draw_unit(u):
 		glow(pos+Vector2.UP*17,68,GOLD,preferences.flash/100.0)
 		if u.dash and previous_positions.has(u.id):
 			draw_line(previous_positions[u.id],pos,MINT,4)
-	actor(kind,u.facing,frame,body,factor,tint)
+	var face=int(u.facing)
+	var age=u.get("swing",-1000)/1000.0+clock-received_at
+	if kind<6 and age>=0 and age<.30:
+		var direction=Vector2.from_angle(u.angle)
+		face=(1 if direction.x>0 else 3) if abs(direction.x)>abs(direction.y) else (0 if direction.y>0 else 2)
+		body+=direction*sin(age*PI/.30)*4
+	if kind<6 and face==2: weapon_at(u,body,face,age)
+	actor(kind,face,frame,body,factor,tint)
+	if kind<6 and face!=2: weapon_at(u,body,face,age)
 	var hovered = (pos+Vector2.UP*17).distance_to((point-view_offset())/camera_zoom())<27
 	if friendly or hovered or u.hp<u.max:
 		bar(Rect2(pos+Vector2(-24,-62),Vector2(48,5)),u.hp/u.max,color)
@@ -268,10 +421,7 @@ func draw_world():
 		if u.room==player.room: draw_unit(u)
 	for shot in state.shots:
 		if shot.room!=player.room: continue
-		var color=Color(HERO_COLORS[shot.color]) if shot.color<6 else (Color("#de94ff") if shot.color==8 else RED)
-		glow(xy(shot.at),24,color,0.64)
-		draw_circle(xy(shot.at),5,color)
-		draw_circle(xy(shot.at),2,Color.WHITE)
+		projectile(shot)
 	if loot_label: caption(loot_label,label_at,GOLD)
 	if player.room>0:
 		fog(Rect2(-1360,-930,2720,1880))
@@ -280,13 +430,11 @@ func draw_world():
 		draw_rect(Rect2(-1360,-1040,2720,110),NIGHT)
 		draw_rect(Rect2(-1360,950,2720,90),NIGHT)
 	elif player.room==0:
-		var radius=state.sight
-		var corner=here()-Vector2.ONE*radius
-		draw_texture_rect(darkness,Rect2(corner,Vector2.ONE*radius*2),false)
-		for side in [-1,1]:
-			var shift=radius if side>0 else -radius-1500
-			draw_rect(Rect2(here()+Vector2(shift,-1000),Vector2(1500,2000)),NIGHT)
-			draw_rect(Rect2(here()+Vector2(-radius,shift),Vector2(radius*2,1500)),NIGHT)
+		var edge=state.edge
+		fog(Rect2(-edge,-edge,edge*2,edge*2))
+		for x in [-edge-3000,edge]: draw_rect(Rect2(x,-edge-3000,3000,2*edge+6000),NIGHT)
+		for y in [-edge-3000,edge]: draw_rect(Rect2(-edge,y,edge*2,3000),NIGHT)
+		for t in state.towers: tower_labels(t)
 	if manual() and player.room>=0:
 		draw_circle(camera_position()+ground_aim(),12,GOLD,false,2)
 	draw_set_transform(Vector2.ZERO)
@@ -306,44 +454,90 @@ func sight_on_map(bounds: Rect2, pos: Vector2, radius: float, color: Color):
 	for poly in Geometry2D.intersect_polygons(circle,clip):
 		draw_colored_polygon(poly,color)
 
+func cave_map(area,inset):
+	var center=area.get_center()
+	var scale_map=(area.size.x-12)/790.0
+	draw_texture_rect(CAVE,Rect2(center-Vector2(450,350)*scale_map,Vector2(900,700)*scale_map),false)
+	for mark in [[Vector2(0,-118),"Торговец",GOLD],[Vector2(16,150),"Сундук",GOLD],
+			[Vector2(-255,0),"Полигон",MINT],[Vector2(255,0),"Общий мир",RED if player.level<3 else MINT]]:
+		var pos=center+mark[0]*scale_map
+		if inset:
+			draw_rect(Rect2(pos-Vector2(3,3),Vector2(6,6)),mark[2])
+		else:
+			caption(mark[1],pos+Vector2.DOWN*32,mark[2],16)
+	var size=Vector2(20,26) if inset else Vector2(58,77)
+	draw_texture_rect_region(CHESTS,Rect2(center+Vector2(16,150)*scale_map-size*Vector2(.5,.625),size),Rect2(96*int(chest_frame),0,96,96))
+	draw_rect(Rect2(center+Vector2(-45,118)*scale_map,Vector2(28,14)*scale_map),flag_color(player.flag))
+	var me=center+here()*scale_map
+	draw_circle(me,7,INK)
+	draw_circle(me,4,Color.WHITE)
+
 func map_view(area: Rect2,inset=false):
 	paint_box(area)
-	var center=area.get_center()
+	if player.room<0:
+		cave_map(area,inset)
+		return
 	var farm=player.room>0
-	var watch=inset and player.room<0
-	var scale_map=(area.size.x-20)/(2720 if farm else (760 if watch else state.edge*2))
-	var origin=xy(player.home) if watch else Vector2.ZERO
-	var zero=center-origin*scale_map
+	var center=area.get_center()
+	var extent=Vector2(1360,940) if farm else Vector2.ONE*state.edge
+	var window=Vector2(810,810) if inset and not farm else extent
+	var focus=Vector2(0,10) if farm else here().clamp(window-extent,extent-window)
+	var scale_map=(area.size.x-12)/(2*window.x)
+	var zero=center-focus*scale_map
+	var location=Rect2(center-window*scale_map,window*2*scale_map)
+	var inner=location.grow(-4)
 	if farm:
-		var location=Rect2(center-Vector2(1360,930)*scale_map,Vector2(2720,1880)*scale_map)
-		draw_rect(location,Color("#32443b"))
-		sight_on_map(location,center+here()*scale_map,state.sight*scale_map,Color("#62947d"))
-		fog(location)
-		home_marker(center+Vector2(0,850*scale_map))
+		draw_texture_rect_region(FARM,location,Rect2(80,110,2720,1880))
 	else:
-		if player.room==0: sight_on_map(area.grow(-1),zero+here()*scale_map,state.sight*scale_map,Color("#31504a"))
-		elif player.room<0: sight_on_map(area.grow(-1),zero+xy(player.home)*scale_map,365*scale_map,Color("#59414a"))
+		var quadrant=extent*scale_map
+		for i in 4:
+			var corner=zero+Vector2(i%2-1,i/2-1)*quadrant
+			var rect=location.intersection(Rect2(corner,quadrant))
+			if rect.has_area():
+				draw_rect(rect,Color(["#203937","#34442b","#553331","#383249"][i]))
 		for t in state.towers:
-			if t.owner==player.flag and not watch:
-				sight_on_map(area.grow(-1),zero+xy(t.at)*scale_map,780*scale_map,Color("#24443e"))
-		for base in state.bases:
-			var pos=zero+xy(base.at)*scale_map
-			if base.flag!=player.flag and area.grow(-6).has_point(pos):
-				draw_line(pos+Vector2.UP*6,pos+Vector2.DOWN*6,GOLD,2)
-				draw_rect(Rect2(pos+Vector2.UP*6,Vector2(7,6)),flag_color(base.flag))
+			var tower_pos=zero+xy(t.at)*scale_map
+			if t.owner==player.flag and location.grow(780*scale_map).has_point(tower_pos):
+				sight_on_map(location,tower_pos,780*scale_map,Color("#326460"))
+	sight_on_map(location,zero+here()*scale_map,state.sight*scale_map,Color("#8fd3b966"))
+	if farm or not inset:
+		fog(location)
+	elif fog_texture:
+		var ratio=fog_texture.get_size()/(extent*2)
+		draw_texture_rect_region(fog_texture,location,Rect2((focus-window+extent)*ratio,window*2*ratio))
+	var size=1.5 if inset else 3.2
+	for prop in map_props:
+		var pos=zero+prop[0]*scale_map
+		if not inner.has_point(pos): continue
+		if prop[1] in ["fir","willow"]:
+			draw_colored_polygon(PackedVector2Array([pos+Vector2.UP*size*1.6,pos+Vector2(-size,size),pos+Vector2(size,size)]),Color("#77b57c"))
+		else:
+			draw_rect(Rect2(pos-Vector2.ONE*size,Vector2.ONE*size*2),GOLD if prop[1]=="dummy" else MUTED)
+	if farm:
+		home_marker(zero+Vector2(0,state.farm[2]*scale_map))
+	else:
+		for rock in state.rocks:
+			var pos=xy(rock)
+			if charted(pos) and inner.has_point(zero+pos*scale_map): draw_circle(zero+pos*scale_map,size,Color("#c0ab94"))
+		for base in state.get("entrances",[]):
+			if inner.has_point(zero+xy(base)*scale_map): home_marker(zero+xy(base)*scale_map)
+		for tower in state.get("landmarks",[]):
+			if not inner.has_point(zero+xy(tower)*scale_map): continue
+			draw_rect(Rect2(zero+xy(tower)*scale_map-Vector2(4,4),Vector2(8,8)),MUTED,false,1)
 		for t in state.towers:
 			var marker=zero+xy(t.at)*scale_map
-			if not area.grow(-6).has_point(marker): continue
+			if not inner.has_point(marker): continue
 			if t.underAttack and t.owner==player.flag: draw_circle(marker,9,RED)
 			draw_rect(Rect2(marker-Vector2(4,4),Vector2(8,8)),flag_color(t.owner))
-		if state.encounter and state.encounter.at:
-			var pos=zero+xy(state.encounter.at)*scale_map
-			if area.grow(-6).has_point(pos): caption("◆",pos+Vector2.DOWN*4,Color("#cf80ff"),14)
-		home_marker(zero+xy(player.home)*scale_map)
+		if state.encounter and state.encounter.at and inner.has_point(zero+xy(state.encounter.at)*scale_map):
+			caption("◆",zero+xy(state.encounter.at)*scale_map+Vector2.DOWN*4,Color("#cf80ff"),14)
+		if inner.has_point(zero+xy(player.home)*scale_map): home_marker(zero+xy(player.home)*scale_map)
+	for drop in state.loot:
+		if drop.room==player.room and inner.has_point(zero+xy(drop.at)*scale_map): draw_circle(zero+xy(drop.at)*scale_map,1.3 if inset else 2,MINT if drop.xp else GOLD)
 	for u in state.units:
-		if u.room!=(player.room if farm else 0): continue
+		if u.room!=player.room: continue
 		var pos=zero+xy(u.at)*scale_map
-		if not area.grow(-3).has_point(pos): continue
+		if not location.has_point(pos): continue
 		var color=flag_color(u.flag) if u.sprite<6 or u.flag==player.flag else RED
 		draw_circle(pos,4 if u.sprite<6 else (1.8 if inset else 2.6),color)
-	if player.room>=0: draw_circle(center+here()*scale_map,4,Color.WHITE)
+	draw_circle(zero+here()*scale_map,4,Color.WHITE)

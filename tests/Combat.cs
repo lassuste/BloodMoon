@@ -1432,12 +1432,22 @@ partial class Dominion {
         run.Inventory(h,new Command{name="store",choice=g.id});
         h.y=0;run.Step(.025);
         Expect(!h.vault&&g.place==-2,"close when walking away");
+        var helm=h.Worn(2);
+        var store=new Command{name="storeAt",choice=helm.id,slot=6};
+        run.Inventory(h,store);
+        Expect(helm.place==-1,"worn cannot store remotely");
+        h.y=150;
+        run.Inventory(h,new Command{name="vault"});
+        run.Inventory(h,store);
+        Expect(helm.place==-2&&helm.vaultCell==6,"worn to open vault");
+        run.Inventory(h,new Command{name="equip",choice=helm.id});
+        Expect(helm.place==-1&&helm.vaultCell==-1,"vault to worn");
         var bottle=run.Create(0,9,1);
         h.bag.Add(bottle);
         run.Inventory(h,new Command{name="belt",choice=bottle.id,slot=1});
         SortBag(h);
         Expect(bottle.place==-4,"belt survives sort");
-        h.hp-=36;
+        h.hp=h.max-36;
         run.Inventory(h,new Command{name="drink",choice=bottle.id});
         Expect(!h.bag.Contains(bottle)&&h.hp==h.max-1,"drink from belt");
         var amulet=run.Create(0,6,1);
@@ -1446,12 +1456,28 @@ partial class Dominion {
         run.Inventory(h,new Command{name="equip",choice=amulet.id});
         Expect(amulet.place==-1&&h.Worn(6)==amulet,"equip quick item");
         run.Travel(h,h.id);
+        h.xp=130;
+        run.LevelUp(h);
+        Expect(h.level==3&&h.points==2,"one point per level");
+        h.ranks[0]=4;
+        var learn=new Command{name="learn",choice=0,slot=4};
+        run.Inventory(h,learn);
+        Expect(h.points==2&&h.ranks[0]==4,"milestone needs coins");
+        h.coins=3;
+        run.Inventory(h,learn);
+        run.Inventory(h,learn);
+        Expect(h.points==1&&h.ranks[0]==5&&h.coins==0,"farm milestone once");
+        h.level=1;
         var mob=run.beasts.First(m=>m.room==h.id);
         Expect(mob.max==75&&MoonRules.Sight==380,"expedition balance");
         run.Reward(h,mob);
         var gem=run.drops.First(d=>d.xp>0);
         run.GatherExperience(h);
         Expect(h.xp==0&&gem.xp==2,"experience on ground");
+        h.x=gem.x-90;h.y=gem.y;
+        run.step=.025;
+        run.GatherExperience(h);
+        Expect(h.Dist(gem)<90&&h.xp==0,"magnetic pull before pickup");
         h.x=gem.x;h.y=gem.y;
         run.GatherExperience(h);run.GatherExperience(h);
         Expect(h.xp==2&&!run.drops.Contains(gem),"physical pickup once");
@@ -1463,12 +1489,54 @@ partial class Dominion {
         run.Travel(h,-h.id);run.Travel(h,h.id);
         Expect(Convert.FromBase64String(h.explored).SequenceEqual(right),"exploration persists");
     }
+    static void VerifyWeapons(){
+        var run=Session(6,23);
+        run.beasts.Clear();
+        run.step=.025;
+        foreach(var h in run.players){
+            run.Travel(h,h.id);
+            var foe=run.SpawnBeast(h,h.room,0,1,0);
+            foe.x=h.x+49;
+            var behind=run.SpawnBeast(h,h.room,0,1,0);
+            behind.x=h.x-50;
+            double health=foe.hp;
+            run.HeroStep(h);
+            bool melee=h.Hero==2||h.Hero==3||h.Hero==5;
+            Expect((foe.hp<health)==melee&&behind.hp==health,"melee arc");
+            Expect(run.bolts.Count==(melee?0:1),"attack type");
+            run.bolts.Clear();
+            h.Worn(0).place=0;
+            h.shoot=0;
+            health=foe.hp;
+            run.HeroStep(h);
+            Expect(foe.hp<health&&run.bolts.Count==0,"unarmed strike");
+            run.Spell(h);
+            Expect(run.bolts.Count==0&&h.cast>0,"unarmed skill");
+        }
+    }
+    static void VerifyChart(){
+        var run=Session(2,81);
+        var h=run.players[0];
+        run.Travel(h,0);
+        var start=Convert.FromBase64String(h.worldFog);
+        Expect(h.Charted(h.home)&&!h.Charted(At(0,0)),"limited world map");
+        h.x=h.y=0;
+        h.ExploreWorld(h,MoonRules.Sight);
+        run.Travel(h,-h.id);
+        run.Travel(h,0);
+        var current=Convert.FromBase64String(h.worldFog);
+        Expect(h.Charted(At(0,0))&&start.Select((b,i)=>(current[i]&b)==b).All(v=>v),"permanent world exploration");
+        Expect(!run.Sees(h,At(0,0)),"exploration is not live vision");
+    }
     public static void Verify(){
+        VerifyWeapons();
+        VerifyChart();
         VerifyExpedition();
         for(int i=0;i<30;i++){
             var r=Session(8,i);
-            foreach(var b in r.towers)Expect(b.Dist(r.players.OrderBy(p=>b.Dist(p.home)).First().home)>700&&
-                r.towers.All(v=>b==v||b.Dist(v)>700)&&Math.Max(Math.Abs(b.x),Math.Abs(b.y))<3900,"layout");
+            foreach(var p in r.players)Expect(r.towers.Count(tower=>tower.Dist(p.home)<=380&&tower.owner==null&&tower.defenders.Count==2)==1,"one starter tower");
+            foreach(var b in r.towers)Expect(b.Dist(r.players.OrderBy(p=>b.Dist(p.home)).First().home)>=374&&
+                r.towers.All(v=>b==v||b.Dist(v)>700)&&Math.Max(Math.Abs(b.x),Math.Abs(b.y))<MoonRules.Edge,"layout");
         }
         var game=Session(8,1);
         Expect(MoonRules.FarmX*MoonRules.FarmY==510*310*8,"farm area");
@@ -1478,18 +1546,22 @@ partial class Dominion {
         Expect(wild.Count(m=>m.Radius<1000)>wild.Count(m=>m.Radius>3000&&m.Radius<3160),"central density");
         var farmMob=game.beasts.First(m=>m.room==1);
         farmMob.hp=0;game.Replenish();
-        Expect(farmMob.zone.pending.Count==1,"independent spawn");
+        Expect(farmMob.zone.pending.Count==1&&farmMob.zone.pending[0]<=6.5,"faster farm spawn");
+        var fallen=wild.First();
+        fallen.hp=0;game.Replenish();
+        Expect(fallen.zone.pending.Any(when=>when>=10&&when<=29),"faster world spawn");
         game.clock=14;game.Replenish();
         Expect(game.beasts.Count(m=>m.room==1)==48,"farm repopulation");
         foreach(var p in game.players){
             Expect(Enumerable.Range(0,6).All(s=>s==1||p.Power(s)==1)&&p.Power(6)+p.Power(7)+p.Power(8)==0,"starter");
             for(int i=0;i<3;i++){
-                p.points=20;
+                p.points=20;p.coins=30;
                 for(int n=0;n<20;n++){
                     var action=new Command{op="moon",version=p.revision,name="learn",choice=i,slot=n};
                     game.Input(p.seat,action);game.Input(p.seat,action);
                     Expect(p.ranks[i]==n+1&&p.points==19-n,"rank");
                 }
+                Expect(p.coins==0,"milestone spending");
                 game.Travel(p,p.id);p.cast=0;game.Spell(p);Expect(p.cast>0,"cast");
                 game.Travel(p,-p.id);
             }
@@ -1518,6 +1590,8 @@ partial class Dominion {
         Expect(t.claim==other&&t.progress<.1,"interrupt");
         for(int i=0;i<479;i++)game.Control(t);
         Expect(t.owner==other&&t.defenders.All(m=>m.hp>0)&&game.Sees(other,t)&&!game.Sees(h,t),"capture");
+        game.Improve(other,"chest");
+        Expect(other.coins==6,"starter income");
         other.coins=40;
         game.Improve(other,"fort");game.Improve(other,"fort");game.Improve(other,"guard");
         game.clock=91;game.Control(t);
@@ -1547,6 +1621,15 @@ partial class Dominion {
         foreach(var b in game.towers)b.building=3;
         game.Step(.025);Expect(game.result=="","guards required");
         foreach(var b in game.towers)b.guardLevel=3;
+        game.Step(.025);Expect(game.result==""&&game.leader==game.players[2],"countdown");
+        game.clock+=59;
+        game.towers[0].owner=game.players[1];
+        game.Step(.025);Expect(game.result==""&&game.leader==null,"interrupted");
+        game.towers[0].owner=game.players[2];
+        game.Step(.025);
+        game.clock+=59;
+        game.Step(.025);Expect(game.result=="","new countdown");
+        game.clock+=1;
         game.Step(.025);Expect(game.result=="towers"&&game.winner==3,"conquest");
         game=Session(2,15);
         h=game.players[0];other=game.players[1];
@@ -1580,6 +1663,9 @@ partial class Dominion {
         Expect(sentry.anger==null&&sentry.windup==0,"guard leash");
         game=Session(2,17);h=game.players[0];
         var stock=h.shop.First();h.gold=100;
+        game.Inventory(h,new Command{name="buy",choice=stock.id});
+        Expect(h.gold==100,"merchant out of range");
+        h.y=-118;
         game.Inventory(h,new Command{name="buy",choice=stock.id});
         game.Inventory(h,new Command{name="buy",choice=stock.id});
         Expect(h.gold==94&&h.bag.Contains(stock),"single purchase");

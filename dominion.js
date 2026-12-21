@@ -304,7 +304,7 @@ moonPanel.ondragover=e=>{
  if(!cell||!item)return;
  const vault=cell.dataset.vaultCell!==undefined,pos=+(cell.dataset.vaultCell??cell.dataset.cell);
  const x=pos%8,y=Math.floor(pos/8);
- const blocked=vault&&item.place===-1||x+item.w>8||y+item.h>6||me.bag.some(i=>{
+ const blocked=me.combat&&item.place===-1||x+item.w>8||y+item.h>6||me.bag.some(i=>{
   if(i===item||(vault?i.place!==-2:i.place<0))return false;
   const p=vault?i.vaultCell:i.place,u=p%8,v=Math.floor(p/8);
   return x<u+i.w&&u<x+item.w&&y<v+i.h&&v<y+item.h
@@ -317,12 +317,12 @@ moonPanel.ondrop=e=>{
  e.preventDefault();clearDrop();
  const i=me.bag.find(v=>v.id===dragID),d=(gridTarget(e)||e.target.closest('[data-slot],[data-belt],[data-vault]'))?.dataset;dragID=0;
  if(!i||!d)return;
- if(d.vaultCell!==undefined&&i.place!==-1)moonCmd('storeAt',i.id,+d.vaultCell);
+ if(d.vaultCell!==undefined&&me.vault)moonCmd('storeAt',i.id,+d.vaultCell);
  if(d.vault!==undefined&&(i.place>=0||i.place<=-3))moonCmd('store',i.id);
  if(d.belt!==undefined&&i.slot>=6)moonCmd('belt',i.id,+d.belt);
  if(d.cell!==undefined&&i.place===-2&&bagCategory&&bagCategory!==itemType(i))bagCategory=0;
  if(d.cell!==undefined)moonCmd(i.place===-2?'retrieveAt':i.place===-1?'removeAt':'move',i.id,+d.cell);
- if(+d.slot===i.slot&&i.place>=0)moonCmd('equip',i.id)
+ if(+d.slot===i.slot&&i.place!==-1)moonCmd('equip',i.id)
 };
 
 // Branch-specific effects are interleaved with permanent character improvements.
@@ -367,6 +367,26 @@ const moonMilestones=[
  ['Продлевает грозу с 3 до 4 с.','Увеличивает урон разряда до 38% силы навыка.','Последний разряд наносит тройной урон.'],
  ['Урон разряда при приземлении повышается на 20%.','Громовой рывок мгновенно восстанавливает обычный рывок.','После обычного рывка герой ускоряется на 1,5 с.']
 ];
+const moonFourth=[
+ ['Дальний дубль','С дистанции от 240 выпускает вторую стрелу с 75% силы приёма.'],
+ ['Капкан','Попавшие в ловушку враги оглушены на 0,9 с.'],
+ ['На бегу','Залп в движении мгновенно восстанавливает рывок.'],
+ ['Угли','После вспышки ещё 2 с горит земля.'],
+ ['Разлом','Последняя секция стены взрывается при создании.'],
+ ['Жар щита','Атакующий барьер загорается на 2 с.'],
+ ['Сотрясение','Таран оглушает врагов вокруг на 0,8 с.'],
+ ['Тяжесть','Блок замедляет нападающего на 2 с.'],
+ ['Обезоруживание','Успешное парирование оглушает на 0,5 с.'],
+ ['Дымовая бомба','При уходе в тень оставляет облако яда на 2 с.'],
+ ['Вязкий яд','Облако замедляет врагов ещё на 1 с после выхода.'],
+ ['Погоня','Помеченные приёмом противники замедлены на 2 с.'],
+ ['Промерзание','Копьё оглушает уже замедленного врага на 0,65 с.'],
+ ['Ледяное ядро','В центре метели сразу проходит дополнительный удар.'],
+ ['Иней','При попадании по панцирю вокруг возникает ледяная зона.'],
+ ['Перегрузка','Вокруг третьей цели происходит взрыв.'],
+ ['Печать грозы','При создании поля помечает цели на 4 с.'],
+ ['Громовой след','В месте приземления остаётся грозовое поле на 2 с.']
+];
 function moonNode(branch,n){
  const index=me.hero*3+branch,[,first,second,third,last]=moonBranches[index];
  const boosts=[
@@ -377,8 +397,9 @@ function moonNode(branch,n){
  ];
  if(n===1)return [first,moonDescriptions[index]];
  if(n%5!==0)return boosts[n%5-1];
- const titles=[second,third,'Мастерство IV',last];
- const desc=n===15?'Переход на IV ступень.':moonMilestones[index][[5,10,20].indexOf(n)];
+ if(n===15)return moonFourth[index];
+ const titles=[second,third,'',last];
+ const desc=moonMilestones[index][[5,10,20].indexOf(n)];
  return [titles[n/5-1],desc]
 }
 function branchTip(branch,n){
@@ -388,10 +409,10 @@ function branchTip(branch,n){
  const rank=me.ranks[branch];
  const status=n<=rank?'Изучено':rank+1===n?'1 очко навыка':'Требуется узел '+(n-1);
  return `<b>${title} · ${n}</b><p>${effect}</p>
- <small>${moonBranches[index][0]} · Сила +3% · Откат −0,11 с</small><hr>${status}`
+ <small>${moonBranches[index][0]} · Сила +3% · Откат −0,11 с</small><hr>${status}${n%5===0?` · ${state.prices[n/5-1]} ☾`:""}`
 }
 function moonTree(){
- const lock=me.room>0,k=treeBranch<0?me.active:treeBranch,n=me.ranks[k];
+ const k=treeBranch<0?me.active:treeBranch,n=me.ranks[k];
  const tabs=me.ranks.map((rank,i)=>{
   const title=moonBranches[me.hero*3+i][0];
   return mb('branch',`${title}<small>${rank}/20 ${i===me.active?' · '+keyFor('ability'):''}${me.enchanted===i?' ☾':''}</small>`,i,false,`data-branch="${i}" class="${i===k?'on':''}"`)
@@ -406,11 +427,12 @@ function moonTree(){
   }
   rows.push('<ol class="moonNodes">'+nodes.join('')+'</ol>')
  }
- const learn=n===20?'<b>Ветка завершена</b>':mb('learn','Изучить · '+moonNode(k,n+1)[0],k,lock||!me.points,'class="on"');
+ const cost=n<20&&(n+1)%5===0?state.prices[(n+1)/5-1]:0;
+ const learn=n===20?'<b>Ветка завершена</b>':mb('learn','Изучить · '+moonNode(k,n+1)[0]+(cost?' · '+cost+' ☾':''),k,me.coins<cost||!me.points,'class="on"');
  return `<div class="branchTabs">${tabs}</div>
- <div class="branchBar"><b>${me.points} очк.</b> ${lock?'Изучение на базе и в общем мире':learn}
- ${n&&k!==me.active?mb('select','Выбрать',k,lock):''}
- ${me.room<0&&n&&me.enchanted!==k?mb('rune','Руна · 6 ☾',k,lock||me.coins<6,'data-rune="1"'):''}</div>
+ <div class="branchBar"><b>${me.points} очк.</b> ${learn}
+ ${n&&k!==me.active?mb('select','Выбрать',k,false):''}
+ ${me.room<0&&n&&me.enchanted!==k?mb('rune','Руна · 6 ☾',k,me.coins<6,'data-rune="1"'):''}</div>
  ${rows.join('')}`
 }
 function moonShop(){
@@ -476,7 +498,7 @@ function moonUI(){
   hideMoonTip();moonPanel.hidden=true;return
  }
  if(!me.hp)html=`<div class="moonBox"><h3>${me.outOfPlay?'Вы выбыли':'Возрождение через '+me.revive+' с'}</h3>${me.cause} · Осталось героев ${state.alive}<br>${me.outOfPlay?mb('leave','Покинуть матч'):''}</div>`;
- else html=`<div id="moonDock">${me.room<0?mb('shop','Торговец'):key('ability',me.cast?me.cast+' с':moonBranches[3*me.hero+me.active][0])}
+ else html=`<div id="moonDock">${me.room<0?'':key('ability',me.cast?me.cast+' с':moonBranches[3*me.hero+me.active][0])}
  ${key('dash',me.dash?me.dash+' с':'Рывок')}${key('tree','Навыки'+(me.points?' +'+me.points:''),pane==='tree'||me.points)}
  ${[0,1].map(n=>{const i=me.bag.find(v=>v.place===-3-n);return i?key('item'+(1+n),artTag(i)):''}).join('')}
  ${key('bag','Рюкзак',pane==='bag')}${key('map','Карта',pane==='map')}${key('aim',manualAim()?'Мышь':'Авто')}

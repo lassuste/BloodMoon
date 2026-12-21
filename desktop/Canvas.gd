@@ -124,11 +124,14 @@ func world_center():
 
 func camera_zoom():
 	if player.room<0:
-		return 0.9 if sheet!="" else 1.25
+		return 1.62 if sheet else 1.72
 	return 1.0
 
 func view_offset():
-	return world_center() if player.room<0 else world_center()-camera_position()+camera_kick
+	if player.room<0:
+		var follow=Vector2(0.52 if sheet else 0.30,0.41)
+		return world_center()-camera_position()*follow*camera_zoom()-Vector2(0 if sheet else 65,0)
+	return world_center()-camera_position()+camera_kick
 
 func camera_position():
 	return here()
