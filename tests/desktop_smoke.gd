@@ -43,6 +43,48 @@ func mouse(from,to=null):
 		event.position=from if down or to==null else to
 		root.push_input(event,true)
 
+func stat(rows,label):
+	for row in rows:
+		if row[0]==label: return row
+	return ["","",Color.TRANSPARENT]
+
+func check_equipment():
+	var helm=game.worn()[2]
+	var rows=game.item_tip(helm)
+	check(stat(rows,"Здоровье").slice(1)==["119 → 123",game.MINT],"Worn helmet health gain")
+	check(stat(rows,"Защита").slice(1)==["4,5% → 6%",game.MINT],"Worn helmet armor gain")
+	var other=helm.duplicate()
+	other.place=0
+	check(stat(game.item_tip(other),"Защита").slice(1)==["6% → 6%",game.MUTED],"Equal armor stays visible")
+	other.hero=1
+	other.bonus=2
+	check(stat(game.item_tip(other),"Здоровье")[2]==game.MUTED and game.wear_block(other)!="","Wrong class disabled and muted")
+	var bow=game.player.shop[1]
+	rows=game.item_tip(bow)
+	check(bow.heavy and stat(rows,"Урон").slice(1)==["20 → 25",game.MINT],"Two-handed attack")
+	check(stat(rows,"Удар каждые").slice(1)==["0,41 с → 0,48 с",game.RED],"Slower attack is worse")
+	var amulet=other.duplicate()
+	amulet.slot=8
+	amulet.hero=-1
+	check(stat(game.item_tip(amulet),"Откат навыка")[2]==game.MINT,"Faster cooldown is better")
+	check(game.forge_block()!="","Cannot forge without ore")
+
+func check_controls():
+	game.handle(["defaults"])
+	game.handle(["bind","up"])
+	game.bind_key(KEY_G)
+	check(game.bindings.up==KEY_G,"Rebind movement")
+	for i in [1,2]:
+		var id="item"+str(i)
+		game.handle(["bind",id])
+		var button=InputEventMouseButton.new()
+		button.button_index=MOUSE_BUTTON_XBUTTON1 if i==1 else MOUSE_BUTTON_XBUTTON2
+		button.pressed=true
+		root.push_input(button,true)
+		check(game.key_name(id)=="M"+str(i+3),"Side button "+str(i))
+	game.handle(["defaults"])
+	check(game.bindings==game.DEFAULT_KEYS,"Restore defaults")
+
 func run():
 	game=Driver.new()
 	root.add_child(game)
@@ -72,9 +114,11 @@ func run():
 		game.use_key(id)
 		await view(id)
 		check(game.sheet==id,id)
+	check_controls()
+	check_equipment()
 	game.open_sheet("")
 	for item in game.player.bag:
-		check(game.item_tip(item).length()>0,"Item preview")
+		check(game.item_tip(item).size()>0,"Item preview")
 	await walk_to(Vector2(0,141))
 	game.use_key("interact")
 	await view("vault")
@@ -98,7 +142,7 @@ func run():
 	await view("shop")
 	check(game.sheet=="shop","Merchant")
 	for item in game.player.shop:
-		check(game.item_tip(item).length()>0,"Shop preview")
+		check(game.item_tip(item).size()>0,"Shop preview")
 	game.open_sheet("")
 	await walk_to(Vector2(-230,0))
 	game.use_key("interact")

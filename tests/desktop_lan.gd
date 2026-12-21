@@ -50,8 +50,18 @@ func run():
 	await create_timer(0.75).timeout
 	if not check(game.state.phase==5 and game.state.winner==game.state.me,"Victory"): return
 	guest.stop()
+	game.handle(["score",1])
+	await create_timer(0.25).timeout
+	if not check(game.result_index==1 and game.state.scores.size()==2 and game.state.scores[1].ranks.size()==3,"Match report"): return
+	if OS.has_environment("MOON_SHOTS") and DisplayServer.get_name()!="headless":
+		await RenderingServer.frame_post_draw
+		root.get_texture().get_image().save_png(OS.get_environment("MOON_SHOTS").path_join("report.png"))
 	game.handle(["rematch"])
 	await create_timer(0.75).timeout
 	if not check(game.state.phase==2 and game.state.solo,"Rematch"): return
+	game.handle(["back"])
+	await create_timer(0.75).timeout
+	if not check(game.state.phase==0 and not game.player,"Return to lobby"): return
 	game.handle(["exit_match"])
+	await create_timer(0.35).timeout
 	quit(0)

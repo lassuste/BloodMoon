@@ -2,7 +2,7 @@ extends "res://World.gd"
 
 var category := 0
 var branch := 0
-var slot_cache := {}
+var option_tab := 0
 var net = preload("res://Session.gd").new()
 
 func item_by_id(id):
@@ -43,40 +43,65 @@ func preview(gear):
 	result[5] = maxf(8,12-0.25*strength(gear,8)-0.11*player.ranks[player.active])
 	return result
 
-const STATS = ["Здоровье","Урон","Скорость","Защита","Интервал","Откат"]
+const STATS = ["Здоровье","Урон","Скорость","Защита","Удар каждые","Откат навыка"]
+const BONUSES = [{1:2},{3:1.5},{0:4,3:1.5},{0:9,3:1.5},{1:1,3:1.5},{2:4,3:1.5},{0:6},{1:1},{5:-0.25}]
+
 func value_text(value,index):
-	return str(snappedf(value,0.01))+["","","","%"," с"," с"][index]
+	return String.num(value,2).trim_suffix(".0").replace(".",",")+["","","","%"," с"," с"][index]
 
 func item_tip(item):
-	var cls = db.names[item.hero] if item.hero>=0 else "Все классы"
-	var lines = [item_name(item)+" · "+db.tiers[item.rarity],"%s · Ур. %d · %d×%d" % [cls,item.level,item.w,item.h]]
-	if item.slot==9: return "\n".join(lines)+"\n+35 здоровья"
-	var gear = worn()
-	var before = preview(gear)
-	var equipped = item.place==-1
-	var wrong = item.hero>=0 and item.hero!=player.hero
+	var cls=db.names[item.hero] if item.hero>=0 else "Все классы"
+	var wrong=item.hero>=0 and item.hero!=player.hero
+	var rows=[[item_name(item),"",Color(db.tierColors[item.rarity])],
+		["%s · %s · Ур. %d · %d×%d" % [db.tiers[item.rarity],cls,item.level,item.w,item.h],"",MUTED]]
+	if wrong: rows.append(["Другой класс","",RED])
+	if item.level>player.level: rows.append(["Нужен уровень %d"%item.level,"",RED])
+	if item.slot==9:
+		rows.append(["Восстанавливает 35 здоровья","",MINT])
+		return rows
+	var gear=worn()
+	var before=preview(gear)
+	var equipped=item.place==-1
+	var displaced={}
 	if equipped:
 		gear.erase(int(item.slot))
 	else:
-		gear[int(item.slot)] = item
-		if item.heavy: gear.erase(1)
-		if item.slot==1 and gear.get(0,{}).get("heavy",false): gear.erase(0)
-	var after = preview(gear)
-	var bonuses = [{1:2},{3:1.5},{0:4,3:1.5},{0:9,3:1.5},{1:1,3:1.5},{2:4,3:1.5},{0:6},{1:1},{5:-0.25}][item.slot]
+		if item.heavy: displaced=gear.get(1,{})
+		if item.slot==1 and gear.get(0,{}).get("heavy",false): displaced=gear[0]
+		if displaced: gear.erase(int(displaced.slot))
+		gear[int(item.slot)]=item
+	var after=preview(gear)
+	var bonuses=BONUSES[item.slot]
+	var flat=[]
 	for key in bonuses:
-		var amount = bonuses[key]*(item.level+item.bonus)
-		lines.append(STATS[key]+" "+("+" if amount>0 else "")+value_text(amount,key))
-	if item.heavy: lines.append("Обе руки · урон ×1,25")
-	if wrong: lines.append("!Другой класс")
-	lines.append("Надето" if equipped else "Если надеть")
+		var amount=bonuses[key]*(item.level+item.bonus)
+		flat.append(STATS[key]+" "+("+" if amount>0 else "")+value_text(amount,key))
+	rows.append([" · ".join(flat),"",MUTED if wrong else PAPER])
+	if item.heavy: rows.append(["Обе руки · Урон ×1,25 · Интервал ×1,18","",MUTED if wrong else PAPER])
+	rows.append(["","",BORDER])
+	rows.append(["Надето" if equipped else "Если надеть","",GOLD])
 	for i in 6:
-		var a = after[i] if equipped else before[i]
-		var b = before[i] if equipped else after[i]
-		var same = value_text(a,i)==value_text(b,i)
-		if same and not bonuses.has(i): continue
-		var mark = "~" if same or wrong else ("!" if (b<a)!=(i>=4) else "")
-		lines.append(mark+STATS[i]+"   "+value_text(a,i)+" → "+value_text(b,i))
-	return "\n".join(lines)
+		var a=after[i] if equipped else before[i]
+		var b=before[i] if equipped else after[i]
+		var same=value_text(a,i)==value_text(b,i)
+		if same and not bonuses.has(i) and not (i==4 and item.heavy): continue
+		var gain=b<a if i>=4 else b>a
+		var color=MUTED if same or wrong else (MINT if gain else RED)
+		rows.append([STATS[i],value_text(a,i)+" → "+value_text(b,i),color])
+	if displaced: rows.append(["Снимется "+item_name(displaced),"",RED])
+	return rows
+
+func wear_block(item):
+	if item.hero>=0 and item.hero!=player.hero: return "Предмет другого класса"
+	if player.level<item.level: return "Нужен уровень %d"%item.level
+	if player.combat: return "После боя · %d с"%player.combat
+	return ""
+
+func forge_block():
+	if player.forges>=3: return "Лимит перековок исчерпан"
+	if player.combat: return "После боя · %d с"%player.combat
+	if player.ore<8: return "Не хватает руды"
+	return ""
 
 func equipment_cell(area,item,title,action):
 	var hovered = area.has_point(point)
@@ -85,7 +110,13 @@ func equipment_cell(area,item,title,action):
 	targets.append([area,action,item])
 	if item:
 		icon(item,area.get_center()-Vector2(0,8 if title else 0),minf(57,minf(area.size.x,area.size.y)-4))
-		if hovered: tip = item_tip(item)
+		if hovered: card=item_tip(item)
+	elif action[0]=="wear":
+		var ghost={"hero":player.hero,"slot":action[1],"heavy":false}
+		icon(ghost,area.get_center()-Vector2(0,8),48,Color(0.55,0.50,0.60,0.28))
+	elif action[0]=="belt":
+		text_at("1×1",area.position.x+29,area.position.y+28,14,MUTED)
+		if hovered: tip="Зелье или аксессуар"
 	if title:
 		text_at(title,area.position.x,area.end.y-5,12,MUTED,area.size.x,1)
 
@@ -116,77 +147,131 @@ func grid(origin,vault):
 		draw_rect(preview_box,MINT if valid else RED,false,2)
 
 func draw_bag():
+	var tabs=["Все вещи","Оружие","Броня","Аксессуары"]
+	var left=1029
 	for i in 4:
-		button(Rect2(1027+i*91,92,89,32),["Всё","Оружие","Броня","Украш."][i],["filter",i],category==i)
+		var width=[86,82,72,109][i]
+		button(Rect2(left,92,width,32),tabs[i],["filter",i],category==i)
+		left+=width+3
 	text_at(db.names[player.hero]+" · Ур. "+str(int(player.level)),777,115,17,GOLD,230,1)
-	var gear = worn()
+	var gear=worn()
 	for i in 9:
-		var slot = [0,2,1,4,3,5,7,6,8][i]
-		equipment_cell(Rect2(772+(i%3)*81,131+i/3*90,78,87),gear.get(slot,{}),db.moonSlots[slot],["wear",slot])
+		var slot=[0,2,1,4,3,5,7,6,8][i]
+		var label="Обе руки" if slot==1 and gear.get(0,{}).get("heavy",false) else db.moonSlots[slot]
+		equipment_cell(Rect2(772+(i%3)*81,131+i/3*90,78,87),gear.get(slot,{}),label,["wear",slot])
 	grid(Vector2(1029,131),false)
 	for i in 2:
-		equipment_cell(Rect2(772+i*82,409,78,44),at_slot(-3-i),"",["belt",i])
-		text_at(key_name("item"+str(i+1)),777+i*82,427,13,MINT)
-	text_at("%d зол.   %d руды   %d лун." % [player.gold,player.ore,player.coins],950,437)
-	button(Rect2(1230,410,158,40),"Сортировка",["cmd","sort"])
-	var values = preview(gear)
+		equipment_cell(Rect2(772+i*77,409,73,44),at_slot(-3-i),"",["belt",i])
+		text_at(key_name("item"+str(i+1)),775+i*77,426,12,MINT)
+	text_at("%d / %d опыта"%[player.xp,player.need],930,430,14,PAPER,127,1)
+	bar(Rect2(938,438,110,4),player.xp/player.need,MINT)
+	text_at("%d зол. · %d руды · %d ☾" % [player.gold,player.ore,player.coins],1061,437,14,GOLD,196,1)
+	button(Rect2(1263,410,125,40),"Сортировка",["cmd","sort"])
+	var values=preview(gear)
 	for i in 6:
-		text_at(STATS[i]+"   "+value_text(values[i],i),775+i%3*208,477+i/3*24,15,PAPER)
-	var item = item_by_id(selected)
+		var x=774+i%3*208
+		var y=478+i/3*25
+		text_at(STATS[i],x,y,15,PAPER)
+		text_at(value_text(values[i],i),x,y,15,GOLD,192,2)
+	draw_line(Vector2(774,511),Vector2(1387,511),BORDER)
+	var item=item_by_id(selected)
 	if player.vault:
-		text_at("Личный сундук",773,539,20,GOLD,245,1,true)
+		text_at("Личный сундук",773,539,19,GOLD,245,1,true)
 		grid(Vector2(1029,520),true)
 		if not item:
 			text_at("%d зол. · %d руды" % [player.bank,player.storedOre],775,584,16,PAPER,240,1)
-			button(Rect2(782,607,222,39),"Внести ресурсы",["cmd","deposit"])
-			button(Rect2(782,655,222,39),"Забрать ресурсы",["cmd","withdraw"])
+			button(Rect2(782,607,222,39),"Внести ресурсы",["cmd","deposit"],false,player.gold+player.ore>0)
+			button(Rect2(782,655,222,39),"Забрать ресурсы",["cmd","withdraw"],false,player.bank+player.storedOre>0)
+			text_at("Перетащите вещь между сетками",772,736,13,MUTED,246,1)
 	else:
-		button(Rect2(1030,705,355,44),"Перетащите вещь в сундук",["deposit_item"])
-		text_at("Забрать можно у сундука на базе",1030,775,15,MUTED)
-	if item:
-		text_at(item_name(item),775,568,17,GOLD,240,1)
-		var actions = []
-		if item.place==-2: actions.append(["retrieve","Взять"])
-		elif item.place==-1: actions.append(["remove","Снять"])
-		else:
-			actions.append(["drink","Выпить"] if item.slot==9 else ["equip","Надеть"])
-			if item.place<=-3: actions.append(["unbelt","В рюкзак"])
-			actions.append(["store","В сундук"])
-			if item.place>=0 and player.room<0 and not item.starter: actions.append(["sell","Продать · "+str(int(item.price/2))])
-			if item.place>=0 and player.room>=0: actions.append(["drop","Выбросить"])
-		if player.room<0 and item.slot!=9 and item.place!=-2: actions.append(["forge","Перековать · 8 руды"])
-		for i in actions.size():
-			button(Rect2(779,579+41*i,230,37),actions[i][1],["cmd",actions[i][0],item.id])
-	if player.combat:
-		text_at("После боя · %d с" % player.combat,776,786,14,RED)
+		var y=651 if item else 528
+		button(Rect2(774,y,612,38),"Перетащите вещь сюда, чтобы отправить в сундук",["deposit_item"])
+		text_at("Забрать можно на базе у сундука по "+key_name("interact"),775,y+63,15,MUTED,610,1)
+	if item: draw_item_actions(item)
+
+func draw_item_actions(item):
+	var actions=[]
+	var blocked=wear_block(item)
+	if item.place==-2: actions.append(["retrieve","Взять",""])
+	elif item.place==-1: actions.append(["remove","Снять",blocked])
+	else:
+		if item.slot==9:
+			actions.append(["drink","Выпить","Полное здоровье" if player.hp>=player.max else ""])
+		else: actions.append(["equip","Надеть",blocked])
+		if item.place<=-3: actions.append(["unbelt","В рюкзак",""])
+		elif item.slot>=6:
+			for i in 2: actions.append(["belt","На "+key_name("item"+str(i+1)),"",i])
+		actions.append(["store","В сундук",""])
+		if item.place>=0 and player.room<0 and not item.starter:
+			actions.append(["sell","Продать · %d"%int(item.price/2),""])
+		if item.place>=0 and player.room>=0: actions.append(["drop","Выбросить",""])
+	if player.room<0 and item.slot!=9 and item.place!=-2:
+		actions.append(["forge","Ковка · 8 руды",forge_block()])
+	var cols=2 if player.vault else 4
+	var width=124 if player.vault else 154
+	var y=565 if player.vault else 538
+	text_at(item_name(item),774,y,15,Color(db.tierColors[item.rarity]),cols*width,1)
+	for i in actions.size():
+		var a=actions[i]
+		var area=Rect2(774+i%cols*width,y+12+i/cols*40,width-5,36)
+		button(area,a[1],["cmd",a[0],item.id,a[3] if a.size()>3 else 0],false,a[2]=="",a[2])
+
+func node_center(n):
+	var col=n%5 if n/5%2==0 else 4-n%5
+	return Vector2(837+col*122,255+n/5*111)
 
 func draw_tree():
-	var index = int(player.hero)*3+branch
-	var rank = int(player.ranks[branch])
-	text_at("Очки   %d" % player.points,1200,75,18,MINT)
+	var rank=int(player.ranks[branch])
+	var can_study=player.room<=0 and player.points>0
+	text_at("%d очк."%player.points,1212,74,18,MINT,110,2)
 	for i in 3:
-		var line = db.moonBranches[int(player.hero)*3+i]
-		button(Rect2(771+i*209,107,202,52),line[0]+"  "+str(int(player.ranks[i]))+"/20",["branch",i],branch==i)
+		var title=db.moonBranches[int(player.hero)*3+i][0]
+		var tab=Rect2(771+i*209,99,202,62)
+		button(tab,"",["branch",i],branch==i,true,title+"\n"+db.nodes[player.hero][i][0][1])
+		text_at(title,tab.position.x,125,17,GOLD,202,1)
+		var status="%d / 20"%player.ranks[i]
+		if player.active==i: status+=" · "+key_name("cast")
+		if player.enchanted==i: status+=" · Руна"
+		text_at(status,tab.position.x,148,14,MINT if i==player.active else PAPER,202,1)
+	var next="Ветка завершена" if rank==20 else "Далее · "+db.nodes[player.hero][branch][rank][0]
+	text_at(next,778,199,17,GOLD)
+	text_at("Изучайте на базе или в общем мире" if player.room>0 else "Один узел за 1 очко",1070,199,15,MUTED,312,2)
+	for i in range(1,20):
+		var a=node_center(i-1)
+		var b=node_center(i)
+		var ink=MINT if i<rank else (GOLD if i==rank else Color("#624651"))
+		draw_line(a,b,ink,2)
+		if a.x!=b.x:
+			var mid=(a+b)/2
+			var dx=signf(b.x-a.x)
+			draw_polyline(PackedVector2Array([mid+Vector2(-4*dx,-4),mid+Vector2(2*dx,0),mid+Vector2(-4*dx,4)]),ink,2)
 	for i in 20:
-		var node = db.nodes[player.hero][branch][i]
-		var pos = Vector2(780+(i%2)*307,185+(i/2)*49)
-		var help = node[0]+"\n"
-		var count = 0
-		for word in node[1].split(" "):
-			if count+word.length()>35:
-				help+="\n"
-				count=0
-			help+=word+" "
-			count+=word.length()+1
-		var can_learn = rank==i and player.points>0 and player.room<=0
-		button(Rect2(pos,Vector2(300,42)),("%02d   "%(i+1))+node[0],["cmd","learn",branch,i],rank>i,can_learn,help)
-	if player.room>0:
-		text_at("Изучение на базе и в общем мире",788,720,17,MUTED)
-	elif rank<20:
-		button(Rect2(780,695,287,43),"Изучить · 1 очко",["cmd","learn",branch,rank],true,player.points>0)
-	button(Rect2(1086,695,294,43),"Активная ветка" if player.active==branch else "Выбрать ветку",["cmd","select",branch],false,player.room<=0 and rank>0)
+		var node=db.nodes[player.hero][branch][i]
+		var pos=node_center(i)
+		var area=Rect2(pos-Vector2(57,27),Vector2(114,89))
+		var ink=MINT if i<rank else (GOLD if i==rank else MUTED)
+		var major=(i+1)%5==0
+		draw_circle(pos,24,INK)
+		if i==rank: draw_circle(pos,26+sin(clock*3)*2,Color(GOLD,0.32),false,2)
+		draw_circle(pos,20,Color("#24473e") if i<rank else (Color("#71343c") if i==rank else Color("#281e30")))
+		draw_circle(pos,20,PAPER if area.has_point(point) else ink,false,2)
+		if major: draw_arc(pos,24,0,TAU,4,ink,2)
+		caption("✓" if rank>i else str(i+1),pos+Vector2(0,6),ink,17)
+		var lines=wrapped(node[0],110,14)
+		for j in lines.size():
+			var y=pos.y+29+j*17
+			draw_rect(Rect2(pos.x-55,y,110,17),INK)
+			text_at(lines[j],pos.x-55,y+13,14,ink,110,1)
+		if area.has_point(point):
+			var status="Изучено" if rank>i else ("Нужно 1 очко" if rank==i else "Требуется узел %d"%i)
+			tip="%02d · %s\n%s\nСила +3%% · Откат −0,11 с\n%s"%[i+1,node[0],node[1],status]
+		if rank==i and can_study: targets.append([area,["cmd","learn",branch,i]])
+	if rank<20:
+		button(Rect2(779,685,292,44),"Изучить · 1 очко",["cmd","learn",branch,rank],true,can_study)
+	button(Rect2(1084,685,296,44),"Активная ветка" if player.active==branch else "Выбрать ветку",["cmd","select",branch],false,player.room<=0 and rank>0 and player.active!=branch)
 	if player.room<0:
-		button(Rect2(780,750,287,37),"Руна · 6 лунных монет",["cmd","rune",branch],player.enchanted==branch,rank>0 and player.coins>=6)
+		var rune=player.enchanted==branch
+		button(Rect2(779,741,601,42),"Руна установлена · +20%" if rune else "Усилить руной · 6 лунных монет",["cmd","rune",branch],rune,not rune and rank>0 and player.coins>=6,"Руна ветки\nУсиливает активный приём на 20%. Заменяет прежнюю руну.")
 
 func draw_shop():
 	text_at("%d зол.   ·   %d лунных монет" % [player.gold,player.coins],785,129)
@@ -199,7 +284,7 @@ func draw_shop():
 		text_at(item_name(item),873,box.position.y+36,20,Color(db.tierColors[item.rarity]))
 		text_at("Ур. %d   ·   %s"%[item.level,db.names[item.hero] if item.hero>=0 else "Все классы"],873,box.position.y+64,15,MUTED)
 		button(Rect2(1220,box.position.y+21,145,47),str(int(item.price))+(" лун." if item.lunar else " зол."),["cmd","buy",item.id],false,item.price<=(player.coins if item.lunar else player.gold))
-		if box.has_point(point): tip=item_tip(item)
+		if box.has_point(point): card=item_tip(item)
 	button(Rect2(777,690,290,48),"Продать вещи",["panel","bag"])
 	button(Rect2(1080,690,290,48),"Навыки и руны",["panel","tree"])
 
@@ -220,11 +305,13 @@ func draw_tower_menu():
 		var rank = int(t.building if i==0 else t.guardLevel)
 		var cost = [0,6,12,0][rank]
 		text_at(("Здание" if i==0 else "Гарнизон")+"  %d/3" % rank,790,310+i*160,22,GOLD)
-		text_at("Доход и время захвата" if i==0 else "Здоровье, урон и состав стражи",790,342+i*160)
+		var detail=["Доход за 90 с · 6 / 10 / 16 монет","Захват · 12 / 18 / 24 с"] if i==0 else ["Здоровье · 100 / 135 / 170%    Урон · 14 / 20 / 26","II · Маг-целитель       III · Элитный страж"]
+		for j in 2: text_at(detail[j],790,366+i*160+j*27,17,PAPER if not j else MUTED)
 		button(Rect2(1110,286+i*160,230,49),"Максимум" if rank==3 else "Улучшить · %d монет"%cost,["cmd","fort" if i==0 else "guard"],false,rank<3 and player.coins>=cost)
 	text_at("При потере башни оба уровня снижаются на один",790,640,17,MUTED)
 
-var bindings = {"bag":KEY_I,"tree":KEY_TAB,"map":KEY_M,"interact":KEY_E,"cast":KEY_Q,"dash":KEY_SPACE,"aim":KEY_V,"focus":KEY_F,"item1":KEY_1,"item2":KEY_2}
+const DEFAULT_KEYS = {"up":KEY_W,"left":KEY_A,"down":KEY_S,"right":KEY_D,"bag":KEY_I,"tree":KEY_TAB,"map":KEY_M,"interact":KEY_E,"cast":KEY_Q,"dash":KEY_SPACE,"aim":KEY_V,"focus":KEY_F,"item1":KEY_1,"item2":KEY_2}
+var bindings = DEFAULT_KEYS.duplicate()
 var waiting_key = ""
 func key_name(id):
 	var code = int(bindings[id])
@@ -233,8 +320,14 @@ func key_name(id):
 	return OS.get_keycode_string(code)
 
 func panel():
-	paint_box(PANEL)
-	var titles={"bag":"Снаряжение","map":"Карта","tree":"Навыки","tower":"Улучшения","shop":"Торговец","options":"Управление"}
+	var height={"tower":660,"shop":728,"help":650,"map":745}.get(sheet,770)
+	if sheet=="bag" and not player.vault:
+		height=700 if item_by_id(selected) else 590
+	var box=Rect2(PANEL.position,Vector2(PANEL.size.x,height))
+	draw_rect(box.grow(5),Color("#08051088"))
+	paint_box(box)
+	draw_line(box.position,box.position+Vector2(box.size.x,0),Color("#cc935a"),2)
+	var titles={"bag":"Снаряжение","map":"Полигон" if player.get("room",0)>0 else "Земли Луны","tree":"Древо навыков","tower":"Улучшения","shop":"Торговец","options":"Настройки","help":"Охота под Луной"}
 	text_at(titles[sheet],775,76,25,GOLD,-1,0,true)
 	button(Rect2(1350,49,42,38),"×",["panel",""])
 	match sheet:
@@ -243,20 +336,58 @@ func panel():
 		"shop": draw_shop()
 		"tower": draw_tower_menu()
 		"map":
-			map_view(Rect2(780,112,600,600))
-			text_at("Белая точка — герой   ·   Дом — база   ·   Квадрат — башня",780,752,16,MUTED)
+			map_view(Rect2(780,100,600,600))
+			var farm=player.room>0
+			text_at("Белая точка — вы    ·    Дом — база    ·    Красные точки — враги",780,729,16,PAPER,600,1)
+			text_at("Светлый круг — обзор сейчас. Путь сохраняется до конца матча." if farm else "Квадрат — башня    ·    Ромб — событие    ·    Флаг — чужая база",780,756,15,MUTED,600,1)
 		"options": draw_options()
+		"help": draw_help()
+
+func draw_help():
+	var steps=[
+		["Первые шаги","Подойдите к левой двери и нажмите %s. Атаки автоматические. Собирайте кристаллы опыта, вещи подбирайте по %s."%[key_name("interact"),key_name("interact")]],
+		["Развитие","На базе и в общем мире открывайте ветки по %s. На третьем уровне вернитесь к правой двери базы."%key_name("tree")],
+		["Снаряжение","%s открывает рюкзак. Отправлять вещи в сундук можно отовсюду. Забирайте их на базе. Быстрые слоты — %s и %s."%[key_name("bag"),key_name("item1"),key_name("item2")]],
+		["Бой и жизни","%s переключает прицел, %s выбирает противника в авторежиме. После трёх возрождений смерть окончательна. При гибели теряется четверть золота и руды вне сундука."%[key_name("aim"),key_name("focus")]],
+		["Победа","Уничтожьте гарнизон и удерживайте кольцо башни. Собирайте монеты и доведите все башни и гарнизоны до III уровня или останьтесь последним в живых."]]
+	var y=126
+	for step in steps:
+		text_at(step[0],784,y,19,GOLD)
+		for line in wrapped(step[1],590):
+			y+=24
+			text_at(line,784,y,16,PAPER)
+		y+=42
+	if state.solo: button(Rect2(783,610,590,44),"Вернуться в лобби",["back"])
 
 func draw_options():
-	var labels = ["Рюкзак","Навыки","Карта","Взаимодействие","Способность","Рывок","Наведение","Цель PvP","Предмет 1","Предмет 2"]
-	var ids = bindings.keys()
-	for i in ids.size():
-		var id = ids[i]
-		text_at(labels[i],790,135+43*i)
-		button(Rect2(1100,110+43*i,260,36),"Нажмите клавишу…" if waiting_key==id else key_name(id),["bind",id])
-	button(Rect2(790,562,576,40),"Наведение при открытой панели · "+("мышь" if panel_mouse else "авто"),["panel_aim"])
-	button(Rect2(790,615,280,42),"Звук · "+("выкл" if AudioServer.is_bus_mute(0) else "вкл"),["sound"])
-	button(Rect2(1086,615,280,42),"Полный экран · F11",["fullscreen"])
-	text_at("Движение · WASD или стрелки. Можно назначить M4 и M5.",785,703,16,MUTED)
+	for i in 2:
+		button(Rect2(780+i*304,109,292,44),["Управление","Звук и эффекты"][i],["options_tab",i],option_tab==i)
+	if option_tab==0:
+		var labels=["Вверх","Влево","Вниз","Вправо","Рюкзак","Навыки","Карта","Действие","Способность","Рывок","Наведение","Цель PvP","Предмет 1","Предмет 2"]
+		var ids=bindings.keys()
+		for i in ids.size():
+			var id=ids[i]
+			var x=784+(i%2)*303
+			var y=207+i/2*49
+			text_at(labels[i],x,y)
+			button(Rect2(x+141,y-26,141,37),"Нажмите…" if waiting_key==id else key_name(id),["bind",id])
+		button(Rect2(783,542,592,40),"Обычное наведение · "+("мышь" if aim_mouse else "авто"),["main_aim"])
+		button(Rect2(783,591,592,40),"При открытой панели · "+("мышь" if panel_mouse else "авто"),["panel_aim"])
+		text_at("Поддерживаются M4 и M5. Стрелки всегда управляют движением.",783,661,15,MUTED)
+		button(Rect2(783,680,592,38),"Восстановить клавиши",["defaults"])
+	else:
+		var names=["Бой и голоса","Музыка","Окружение","Яркость вспышек","Тряска камеры"]
+		var keys=preferences.keys()
+		for i in keys.size():
+			var y=219+i*78
+			var key=keys[i]
+			var value=preferences[key]
+			text_at(names[i],786,y,18,PAPER)
+			button(Rect2(990,y-27,42,40),"−",["adjust",key,-5],false,value>0)
+			bar(Rect2(1045,y-12,186,10),value/100.0,MINT)
+			text_at("%d%%"%value,1242,y,16,GOLD,62,1)
+			button(Rect2(1325,y-27,42,40),"+",["adjust",key,5],false,value<100)
+		button(Rect2(783,600,284,46),"Звук · "+("выкл" if AudioServer.is_bus_mute(0) else "вкл"),["sound"])
+		button(Rect2(1082,600,292,46),"Полный экран · F11",["fullscreen"])
 	if player:
-		button(Rect2(790,734,575,44),"Завершить игру на этом ПК",["exit_match"])
+		button(Rect2(783,738,592,44),"Завершить матч для всех" if net.host_pid>0 else "Выйти из матча",["exit_match"])

@@ -12,6 +12,30 @@ var sounds := {}
 var voice = AudioStreamPlayer.new()
 var active_round := -1
 var voice_left := 0.0
+var result_index := 0
+var music = AudioStreamPlayer.new()
+var ambience = AudioStreamPlayer.new()
+const TRACK = preload("res://assets/nocturne.ogg")
+const CAVE_SOUND = preload("res://assets/embers.ogg")
+const FOREST_SOUND = preload("res://assets/night.ogg")
+
+func volume(group):
+	return linear_to_db(maxf(0.00001,preferences[group]/100.0))
+
+func mix_audio():
+	music.volume_db=volume("music")-7
+	ambience.volume_db=volume("ambient")-10
+	voice.volume_db=volume("fight")-2
+	for source in speakers:
+		if source.playing: source.volume_db=volume(source.get_meta("group"))
+
+func set_ambience():
+	var stream=CAVE_SOUND if player.room<0 else FOREST_SOUND
+	if stream!=ambience.stream or not ambience.playing:
+		ambience.stream=stream
+		ambience.play()
+	if not music.playing: music.play()
+
 
 func _ready():
 	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
@@ -20,6 +44,8 @@ func _ready():
 	settings.load("user://settings.cfg")
 	for k in bindings:
 		bindings[k]=settings.get_value("keys",k,bindings[k])
+	for k in preferences:
+		preferences[k]=clampi(settings.get_value("audio",k,preferences[k]),0,100)
 	panel_mouse=settings.get_value("play","panel_mouse",false)
 	aim_mouse=settings.get_value("play","aim_mouse",false)
 	AudioServer.set_bus_mute(0,settings.get_value("play","muted",false))
@@ -29,7 +55,10 @@ func _ready():
 	net.snapshot.connect(receive)
 	net.failed.connect(disconnected)
 	voice.stream=preload("res://assets/voices.mp3")
-	voice.volume_db=-4
+	add_child(music)
+	add_child(ambience)
+	music.stream=TRACK
+	mix_audio()
 	add_child(voice)
 	for i in 12:
 		var sound=AudioStreamPlayer.new()
@@ -58,6 +87,7 @@ func setup_edit(edit,pos,extent,placeholder,initial,limit):
 	edit.add_theme_stylebox_override("normal",style)
 
 func save_settings():
+	for k in preferences: settings.set_value("audio",k,preferences[k])
 	for k in bindings: settings.set_value("keys",k,bindings[k])
 	settings.set_value("play","hero",hero)
 	settings.set_value("play","aim_mouse",aim_mouse)
@@ -73,9 +103,14 @@ func begin(solo,local):
 	get_viewport().gui_release_focus()
 	net.begin(nickname.text,hero,"" if local else endpoint.text.strip_edges(),solo)
 
-func disconnected(reason):
+func stop_audio():
+	music.stop()
+	ambience.stop()
 	voice.stop()
 	for source in speakers: source.stop()
+
+func disconnected(reason):
+	stop_audio()
 	waiting_key=""
 	targets.clear()
 	active_round=-1
@@ -87,9 +122,10 @@ func disconnected(reason):
 	if reason!="": toast(reason)
 
 func _exit_tree():
+	stop_audio()
 	net.stop()
 
-func tone(freq,end,length=0.16):
+func tone(freq,end,length=0.16,group="fight"):
 	if AudioServer.is_bus_mute(0): return
 	var key=Vector3(freq,end,length)
 	if not sounds.has(key):
@@ -107,6 +143,8 @@ func tone(freq,end,length=0.16):
 		sounds[key]=wave
 	for source in speakers:
 		if not source.playing:
+			source.set_meta("group",group)
+			source.volume_db=volume(group)
 			source.stream=sounds[key]
 			source.play()
 			break
@@ -115,6 +153,18 @@ func say(index):
 	voice.play(index*1.5)
 	voice_left=1.46
 
+const CALLS=[[246,100,430,0.12],[1650,2750,1320,0.09],[360,110,210,0.17],
+	[520,830,360,0.56],[885,185,76,0.18],[98,45,126,0.36],[165,418,89,0.19],
+	[72,245,162,0.15],[52,106,38,0.51],[380,710,956,0.31],[1203,530,1550,0.10]]
+
+func mob_sound(sprite,attack):
+	var c=CALLS[int(sprite)-6]
+	if attack:
+		tone(c[0],c[1],c[3])
+		tone(c[1],c[2],c[3]*1.3)
+	else:
+		tone(c[0],c[2],c[3]*0.55,"ambient")
+
 func receive(data):
 	var old=player
 	var previous=state
@@ -122,11 +172,22 @@ func receive(data):
 	player=data.get("self",{})
 	if data.msg!="" and previous.get("msg","")!=data.msg: toast(data.msg)
 	if not player:
+		if old:
+			stop_audio()
+			targets.clear()
+			clicked=[]
+			drag={}
+			waiting_key=""
 		sheet=""
 		active_round=-1
 		return
 	var reset=active_round!=int(data.round) or old.get("room")!=player.room
-	if reset: tower_lids.clear()
+	if reset:
+		result_index=0
+		tower_lids.clear()
+		kick_time=0
+		camera_kick=Vector2.ZERO
+		set_ambience()
 	if reset or not player.hp or data.phase==5:
 		targets.clear()
 		sheet=""
@@ -158,12 +219,20 @@ func receive(data):
 			previous_positions[u.id]=xy(u.at)
 			winds[u.id]=u.wind!=null
 			hits[u.id]=u.hit
+		var arrivals=0
 		for u in state.units:
 			if u.room!=player.room: continue
 			if u.hit and not hits.get(u.id,false): tone(160,60,0.1)
-			if u.sprite>=6 and u.wind and not winds.get(u.id,false):
-				var call = [230,1520,328,570,872,97,163,75,52,436,1140][int(u.sprite)-6]
-				tone(call,call*(0.45 if int(u.sprite)%2==0 else 1.65),0.21)
+			if u.sprite>=6:
+				if u.wind and not winds.get(u.id,false): mob_sound(u.sprite,true)
+				elif not winds.has(u.id) and arrivals<2:
+					mob_sound(u.sprite,false)
+					arrivals+=1
+		var seen={}
+		for fx in previous.fx: seen[fx.id]=true
+		for fx in state.fx:
+			if fx.room==player.room and not seen.has(fx.id) and fx.type>=10:
+				tone(270+fx.type*14,760+(fx.type-10)*105,0.32)
 		if player.cast>old.cast: say(int(player.hero)*2)
 		elif player.dash>old.dash: say(int(player.hero)*2+1)
 		if player.level>old.level:
@@ -171,7 +240,9 @@ func receive(data):
 			tone(523,1046,0.64)
 			tone(659,1318,0.64)
 		elif player.xp>old.xp: tone(714,980,0.10)
-		if player.hp<old.hp: tone(140,46)
+		if player.hp<old.hp:
+			kick_time=0.17
+			tone(140,46)
 		if player.vault and not old.vault: tone(265,690,0.3)
 		if player.held!=old.held: tone(350,800,0.5)
 	update_fog()
@@ -187,18 +258,22 @@ func _process(delta):
 	endpoint.visible=nickname.visible
 	if player and state.phase==2:
 		animate_lids(delta)
+		kick_time=maxf(kick_time-delta,0)
+		camera_kick=Vector2(sin(clock*89),cos(clock*113))*kick_time*preferences.shake*0.48
 		walk_time-=delta
 		var motion=movement()
 		if walk_time<=0 or motion!=last_motion:
 			walk()
 	queue_redraw()
 
+func held(id,arrow):
+	var code=bindings[id]
+	return Input.is_key_pressed(arrow) or (Input.is_mouse_button_pressed(-code) if code<0 else Input.is_physical_key_pressed(code))
+
 func movement():
 	if not get_window().has_focus() or waiting_key!="": return Vector2.ZERO
-	return Vector2(
-		int(Input.is_physical_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT))-int(Input.is_physical_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT)),
-		int(Input.is_physical_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN))-int(Input.is_physical_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP))
-	)
+	return Vector2(int(held("right",KEY_RIGHT))-int(held("left",KEY_LEFT)),
+		int(held("down",KEY_DOWN))-int(held("up",KEY_UP)))
 
 func walk():
 	if not player or not player.hp: return
@@ -219,7 +294,7 @@ func nearby():
 	if t and t.stock and near(t.at)<=62: return ["chest","Забрать монеты"]
 	if not player.room and state.encounter and state.encounter.at and not state.encounter.used and near(state.encounter.at)<=100:
 		return ["event",["Защитить","Закрыть","Забрать","Реликвия","Амулет · 30 зол."][state.encounter.kind]]
-	var best=96.0
+	var best=95.01
 	var result=[]
 	for d in state.loot:
 		if d.room==player.room and not d.xp and near(d.at)<best:
@@ -257,7 +332,9 @@ func use_key(id):
 			walk()
 		"interact":
 			var obj=nearby()
-			if not obj: return
+			if not obj:
+				toast("Подойдите к двери, торговцу или сундуку" if player.room<0 else "Нет объектов рядом")
+				return
 			if obj[0] in ["tower","shop"]: open_sheet(obj[0])
 			else: net.action(obj[0],int(obj[2]) if obj.size()>2 else 0)
 		"item1","item2":
@@ -269,10 +346,12 @@ func use_key(id):
 						break
 			if item: net.action("drink" if item.slot==9 else "equip",item.id)
 			else: toast("Ячейка пуста")
-		"focus": choose_target(true)
+		"focus":
+			if manual(): toast("Выбор цели доступен при автонаведении")
+			elif player.room==0: choose_target(true)
 
 func choose_target(key):
-	var pos=here() if key else point-view_offset()
+	var pos=here() if key else point-view_offset()+Vector2(0,20)
 	var distance=state.sight if key else 40
 	var target=0
 	for u in state.units:
@@ -299,6 +378,22 @@ func handle(action):
 			else: begin(false,false)
 		"start": net.start_match()
 		"rematch": net.send("rematch")
+		"back": net.send("back")
+		"score": result_index=arg
+		"options_tab":
+			waiting_key=""
+			option_tab=arg
+		"defaults":
+			bindings=DEFAULT_KEYS.duplicate()
+			waiting_key=""
+			save_settings()
+		"main_aim":
+			aim_mouse=not aim_mouse
+			save_settings()
+		"adjust":
+			preferences[arg]=clampi(preferences[arg]+action[2],0,100)
+			mix_audio()
+			save_settings()
 		"exit_match":
 			net.send("leave")
 			net.stop()
@@ -335,13 +430,21 @@ func place_item(item):
 					if item.place==-2: category=0
 					net.action(op,item.id,dest[2])
 				return
-			"deposit_item": net.action("store",item.id)
+			"deposit_item":
+				if item.place==-1: toast("Сначала снимите предмет")
+				else: net.action("store",item.id)
 			"wear":
-				if item.slot==dest[1]: net.action("equip",item.id)
-			"belt": net.action("belt",item.id,dest[1])
+				if item.place==-2: toast("Сначала переместите предмет в рюкзак")
+				elif item.slot!=dest[1]: toast("Предмет не подходит для этой ячейки")
+				elif wear_block(item): toast(wear_block(item))
+				else: net.action("equip",item.id)
+			"belt":
+				if item.place in [-1,-2]: toast("Сначала переместите предмет в рюкзак")
+				elif item.slot<6: toast("В быстрый слот можно поместить зелье или аксессуар")
+				else: net.action("belt",item.id,dest[1])
 
 func bind_key(code):
-	if code in [KEY_W,KEY_A,KEY_S,KEY_D,KEY_LEFT,KEY_RIGHT,KEY_UP,KEY_DOWN,KEY_F11]:
+	if code in [KEY_LEFT,KEY_RIGHT,KEY_UP,KEY_DOWN,KEY_F11]:
 		toast("Эта клавиша занята")
 		return
 	var other=bindings.find_key(code)
@@ -392,9 +495,11 @@ func _input(event):
 			else: handle(hit[1])
 		drag={}
 		clicked=[]
+
 func _draw():
 	targets.clear()
 	tip=""
+	card=[]
 	if not player:
 		draw_texture_rect(TITLE,Rect2(0,0,1440,900),false)
 		draw_rect(Rect2(54,52,538,796),Color("#100c19df"))
@@ -427,7 +532,7 @@ func draw_menu():
 	text_at(db.names[hero],83,371,24,GOLD,-1,0,true)
 	text_at(db.moonWeapons[hero],330,371,18,MUTED,230,2)
 	text_at("Имя героя",83,421,16,MUTED)
-	button(Rect2(83,509,480,58),"Играть с ботами",["solo"],true)
+	button(Rect2(83,509,480,58),"Играть с ботом",["solo"],true)
 	button(Rect2(83,579,480,52),"Создать игру по локальной сети",["host"])
 	button(Rect2(395,656,168,45),"Подключиться",["join"])
 	button(Rect2(83,737,235,44),"Управление",["panel","options"])
@@ -475,13 +580,16 @@ func draw_hud():
 			caption("%s · %s · %d с"%[e.name,db.moonRegions[e.district],e.left],Vector2(center,98),MINT)
 	if not sheet:
 		var map_box=Rect2(1212,25,200,200)
-		map_view(map_box)
+		map_view(map_box,true)
 		targets.append([map_box,["key","map"]])
-		button(Rect2(1212,235,200,37),"Меню · Esc",["panel","options"])
+		caption("У входа" if player.room<0 else key_name("map")+" · Карта",Vector2(1312,248),GOLD,15)
+		button(Rect2(1212,262,142,36),"Меню · Esc",["panel","options"])
+		button(Rect2(1362,262,50,36),"?",["panel","help"],false,true,"Правила и управление")
 	if not player.hp:
+		targets.clear()
 		draw_rect(Rect2(0,0,1440,900),Color("#0c0819b9"))
 		caption("Вы выбыли" if player.outOfPlay else "Возрождение через %d с"%player.revive,MID,GOLD,34)
-		caption("Осталось героев · %d"%state.alive,MID+Vector2(0,42))
+		caption(player.cause+"   ·   Осталось героев · %d"%state.alive,MID+Vector2(0,42))
 		if player.outOfPlay: button(Rect2(560,536,320,50),"В главное меню",["exit_match"])
 		return
 	var obj=nearby()
@@ -496,23 +604,67 @@ func draw_hud():
 	elif player.room>0:
 		var home=Vector2(0,state.farm[2])-here()
 		caption("→↘↓↙←↖↑↗"[(roundi(home.angle()*4/PI)+8)%8]+"  На базу",Vector2(x,805),GOLD)
-	var actions=["cast","dash","tree","bag","map","aim"]
-	var labels=[db.moonBranches[3*int(player.hero)+int(player.active)][0] if not player.cast else "%d с"%player.cast,"Рывок" if not player.dash else "%d с"%player.dash,"Ветки"+(" +%d"%player.points if player.points else ""),"Рюкзак","Карта","Мышь" if manual() else "Авто"]
-	for i in actions.size():
-		var id=actions[i]
-		button(Rect2(211+i*171,838,164,45),key_name(id)+"   "+labels[i],["key",id],sheet==id or id=="tree" and player.points>0)
+	draw_actions()
+
+func draw_actions():
+	var buttons=[]
+	if player.room<0:
+		buttons.append(["Торговец",["panel","shop"],114])
+	else:
+		var skill=db.moonBranches[3*int(player.hero)+int(player.active)][0]
+		buttons.append([key_name("cast")+"  "+(skill if not player.cast else "%d с"%player.cast),["key","cast"],176])
+	buttons.append([key_name("dash")+"  "+("Рывок" if not player.dash else "%d с"%player.dash),["key","dash"],144])
+	buttons.append([key_name("tree")+"  Навыки"+(" +%d"%player.points if player.points else ""),["key","tree"],149])
+	for i in 2:
+		var item=at_slot(-3-i)
+		if item: buttons.append(["",["key","item"+str(i+1)],80,item])
+	buttons.append([key_name("bag")+"  Рюкзак",["key","bag"],116])
+	buttons.append([key_name("map")+"  Карта",["key","map"],109])
+	buttons.append([key_name("aim")+"  "+("Мышь" if manual() else "Авто"),["key","aim"],110])
+	if player.room==0 and not manual():
+		buttons.append([key_name("focus")+"  "+("Снять" if player.target else "Цель"),["key","focus"],109])
+	if own_tower(): buttons.append(["Башня",["panel","tower"],94])
+	var total=0
+	for b in buttons: total+=b[2]+5
+	var x=720-total/2
+	paint_box(Rect2(x-8,828,total+11,59))
+	for b in buttons:
+		var id=b[1][1]
+		var area=Rect2(x,836,b[2],43)
+		button(area,b[0],b[1],sheet==id or id=="tree" and player.points>0 or id=="focus" and player.target)
+		if b.size()>3:
+			icon(b[3],Vector2(x+52,857),37)
+			text_at(key_name(id),x+7,863,14,MINT)
+			if area.has_point(point): tip=item_name(b[3])
+		x+=b[2]+5
 
 func draw_results():
 	draw_texture_rect(TITLE,Rect2(0,0,1440,900),false)
-	paint_box(Rect2(321,70,798,760))
+	paint_box(Rect2(127,68,1186,764))
 	var title={"towers":"Все башни улучшены","survival":"Последний выживший","draw":"Ничья"}
-	text_at(title.get(state.result,"Матч завершён"),350,137,28,GOLD,740,1,true)
+	text_at(title.get(state.result,"Матч завершён"),160,132,30,GOLD,1120,1,true)
 	for i in state.scores.size():
 		var p=state.scores[i]
-		var y=212+63*i
-		actor(p.hero,0,0,Vector2(385,y+12),2.5)
-		text_at(p.name+("  ·  Победа" if p.id==state.winner else ""),421,y,19,flag_color(p.flag),300)
-		text_at("Ур. %d   ·   Захваты %d   ·   Убийства %d"%[p.level,p.captures,p.frags],712,y,17,PAPER)
+		var y=160+68*i
+		button(Rect2(164,y,620,62),"",["score",i],i==result_index)
+		actor(p.hero,0,0,Vector2(200,y+51),2.2)
+		text_at(p.name+("  ·  Победа" if p.id==state.winner else ""),237,y+26,18,flag_color(p.flag),295)
+		text_at("%s · Ур. %d"%[db.names[p.hero],p.level],237,y+48,15,PAPER)
+		text_at("Выбыл · "+(p.cause if p.cause else "Выход") if p.outOfPlay else "Сердца · %d"%p.hearts,515,y+26,15,RED,254,2)
+		text_at("Башни %d · PvP %d · События %d"%[p.captures,p.frags,p.events],510,y+48,15,PAPER,259,2)
+	var score=state.scores[result_index]
+	paint_box(Rect2(806,160,470,538))
+	text_at(score.name,831,202,23,flag_color(score.flag),420,1,true)
+	for j in 3:
+		text_at(db.moonBranches[3*int(score.hero)+j][0],836,244+j*34,17,PAPER)
+		text_at("%d / 20"%score.ranks[j],835,244+j*34,17,MINT,410,2)
+	draw_line(Vector2(830,337),Vector2(1250,337),BORDER)
+	for i in score.gear.size():
+		var gear=score.gear[i]
+		icon(gear,Vector2(852,366+37*i),34)
+		text_at(item_name(gear),880,372+37*i,16,Color(db.tierColors[gear.rarity]),306)
+		text_at("+%d"%(gear.level+gear.bonus),1187,372+37*i,16,GOLD,57,2)
 	if state.host==state.me:
-		button(Rect2(367,738,340,56),"Играть ещё",["rematch"],true)
-	button(Rect2(733,738,340,56),"В главное меню",["exit_match"])
+		button(Rect2(169,739,344,52),"Реванш",["rematch"],true)
+		button(Rect2(546,739,344,52),"В лобби",["back"])
+	button(Rect2(923,739,344,52),"В главное меню",["exit_match"])
