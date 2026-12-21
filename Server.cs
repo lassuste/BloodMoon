@@ -173,10 +173,30 @@ class Server {
             ThreadPool.QueueUserWorkItem(x=>Serve((TcpClient)x),c);
         }
     }
+    // Let a desktop host discover the actual listener after binding. Keep the
+    // same /play endpoint, origin check and network restrictions for all clients.
+    static bool AttachDesktop(string[] args,int index){
+        int pid;
+        if(index+2>=args.Length||!int.TryParse(args[index+1],out pid))return false;
+        string nonce=args[index+2];
+        if(!System.Text.RegularExpressions.Regex.IsMatch(nonce,"^[0-9a-f]{32}$"))return false;
+        try{
+            var parent=Process.GetProcessById(pid);
+            new Thread(()=>{
+                parent.WaitForExit();
+                Environment.Exit(0);
+            }){IsBackground=true}.Start();
+            string path=Path.Combine(Path.GetTempPath(),"bloodmoon-"+nonce);
+            using(var file=new FileStream(path,FileMode.CreateNew,FileAccess.Write,FileShare.None))
+            using(var writer=new StreamWriter(file))writer.Write(port);
+            return true;
+        }catch(Exception){return false;}
+    }
     [STAThread]
     static void Main(string[] args){
         bool test=Array.IndexOf(args,"--test")>=0;
-        bool headless=Array.IndexOf(args,"--headless")>=0||test;
+        int desktop=Array.IndexOf(args,"--desktop");
+        bool headless=Array.IndexOf(args,"--headless")>=0||test||desktop>=0;
         Game.test=test;
         int at=Array.IndexOf(args,"--seed"),value;
         if(at>=0&&at+1<args.Length&&int.TryParse(args[at+1],out value))Game.fixedSeed=value;
@@ -188,7 +208,7 @@ class Server {
         }
         var ips=new List<IPAddress>{IPAddress.Loopback};var masks=new List<IPAddress>{IPAddress.Parse("255.0.0.0")};
         int index=0;
-        if(!test)foreach(var nic in NetworkInterface.GetAllNetworkInterfaces()){
+        if(!test&&Array.IndexOf(args,"--local")<0)foreach(var nic in NetworkInterface.GetAllNetworkInterfaces()){
             if(nic.OperationalStatus!=OperationalStatus.Up)continue;
             foreach(var u in nic.GetIPProperties().UnicastAddresses){
                 if(u.Address.AddressFamily!=AddressFamily.InterNetwork)continue;
@@ -223,6 +243,7 @@ class Server {
         link="http://"+ips[ips.Count>1?1:0]+":"+port;
         for(int i=0;i<listeners.Count;i++){int j=i;new Thread(()=>Accept(listeners[j],masks[j])){IsBackground=true}.Start();}
         localUrl="http://127.0.0.1:"+port;
+        if(desktop>=0&&!AttachDesktop(args,desktop))return;
         if(headless){RunGame();return;}
         new Thread(RunGame){IsBackground=true}.Start();
         ShowHost();
