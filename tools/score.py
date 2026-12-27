@@ -51,12 +51,18 @@ def ambience(cave):
     wind = sosfilt(butter(3, [80,350 if cave else 950], btype="bandpass", fs=RATE, output="sos"),
                    rng.normal(size=t.size))
     wind *= 0.6+0.18*np.sin(t*np.pi*0.3)+0.21*np.cos(t*np.pi*0.5)
-    for at in rng.integers(len(t), size=18 if cave else 40):
+    if cave:
+        # A continuous bed of air and soft fire, without pitched calls.
+        fire = sosfilt(butter(2, [550, 2800], btype="bandpass", fs=RATE, output="sos"),
+                       rng.normal(size=t.size))
+        wind += fire * (0.024 + 0.008*np.sin(3*t) + 0.006*np.cos(5.3*t))
+        return wind*np.minimum(1,np.minimum(t,20-t)*3)
+    for at in rng.integers(len(t), size=40):
         v=t[:RATE]
-        hz=rng.uniform(410,900) if cave else rng.uniform(2700,3400)
+        hz=rng.uniform(2700,3400)
         wave=np.sin(2*np.pi*hz*(v+0.008*np.sin(15*v)))
         env=(1-np.exp(-180*v))*np.exp(-9*v)
-        if not cave: env*=np.sin(43*v)**4
+        env*=np.sin(43*v)**4
         wind[(at+np.arange(RATE))%len(t)]+=0.18*env*wave
     return wind*np.minimum(1,np.minimum(t,20-t)*3)
 

@@ -1,6 +1,10 @@
 shader_type canvas_item;
 render_mode unshaded;
 uniform vec2 border;
+uniform vec2 field_size;
+uniform sampler2D terrain : source_color, filter_nearest;
+uniform sampler2D cliffs : source_color, filter_nearest, repeat_enable;
+uniform sampler2D channels : filter_nearest, repeat_enable;
 varying vec2 world;
 
 void vertex() {
@@ -13,58 +17,84 @@ float hash21(vec2 p) {
 	return fract((v.x + v.y) * v.z);
 }
 
-float noise_at(vec2 p) {
-	vec2 i = floor(p);
-	vec2 f = smoothstep(vec2(0.0), vec2(1.0), fract(p));
-	return mix(mix(hash21(i), hash21(i+vec2(1,0)), f.x),
-		mix(hash21(i+vec2(0,1)), hash21(i+vec2(1,1)), f.x), f.y);
+// The second texture contains heat, distance downstream and flow type.
+// Distances follow each bend so a highlight travels along the stream.
+vec3 current(vec2 p, vec3 map) {
+	float heat = map.r;
+	float travel = map.g * 255.0;
+	float phase;
+	float glint;
+	if (map.b > .8) {
+		phase = travel*.71-TIME*5.4;
+		glint = .09*sin(phase)+.07*sin(phase*1.6+p.x*.15)+hash21(p)*.09;
+	} else if (map.b > .4) {
+		float strand = hash21(vec2(p.x,1.0));
+		phase = travel*.34-TIME*(8.0+strand*4.0)+strand*8.0;
+		glint = .17*sin(phase)+.10*cos(phase*.47)+.035;
+	} else {
+		phase = travel*.46-TIME*4.0;
+		glint = .12*sin(phase+p.y*.34)+.08*sin(phase*.46+p.y*.87)+.06*hash21(p);
+	}
+	float h=floor(16.0*(heat+glint))/16.0;
+	vec3 c=mix(vec3(.48,.12,.12),vec3(.86,.265,.145),smoothstep(.24,.74,h));
+	c=mix(c,vec3(1.,.55,.22),smoothstep(.68,.95,h));
+	return mix(c,vec3(1.,.91,.62),smoothstep(.94,1.12,h));
+}
+
+// Rock lip between the walkable plane and the cut faces of the cliff.
+vec3 ledge(vec3 base, vec2 p, vec2 outside) {
+	float d=floor(max(outside.x,outside.y));
+	float across=outside.y>=outside.x?p.x:p.y;
+	float terrace=hash21(vec2(floor(across/41.),5.0));
+	float u=across+floor(hash21(vec2(floor(across/6.),3.))*2.);
+	float id=floor(u/19.);
+	float f=mod(u,19.);
+	float seed=hash21(vec2(id,3.0));
+	float bevel=floor(max(0.,abs(f-9.)-3.)*.57);
+	float top=4.+floor(seed*6.+terrace*5.)-bevel;
+	float end=top+6.+floor(seed*12.);
+	float grain=hash21(p);
+	float face=(f<6.?1.23:(f<15.?1.0:.67));
+	vec3 rock=vec3(.17,.117,.19)*face*(.72+seed*.5);
+	if (f<1.) rock*=.47;
+	if (d<=top) rock=vec3(.27,.20,.27)*(.70+grain*.32+seed*.13);
+	if (d<top-1.0-grain*2.0) {
+		// Continue the biome to the jagged rim without covering the playfield.
+		vec2 reflected=sign(p)*(border*.5-abs(outside)-1.0);
+		vec2 field_uv=.5+reflected/field_size;
+		vec3 ground=texture(terrain,field_uv).rgb;
+		rock=ground*mix(1.0,.62,d/top);
+	}
+	if (d==top) rock+=vec3(.09,.07,.07);
+	if (d>top) rock*=1.-.45*smoothstep(top,end,d);
+	rock+=base*base*vec3(.46,.22,.11)*smoothstep(top,end,d);
+	return mix(rock,base,smoothstep(end-3.,end+3.,d));
 }
 
 void fragment() {
-	vec2 p = floor(world/3.0)*3.0;
-	vec2 outer = abs(p) - border;
-	float shore = max(outer.x, outer.y);
-	vec2 drift = vec2(0.18,-0.1)*TIME;
-	float swell = noise_at(p/79.0 + drift);
-	float small = noise_at(p/18.0 - drift);
-	float rock = noise_at(p/36.0 + swell - drift*0.42);
-	float heat = abs(rock*0.72 + small*0.18 + swell*0.1 - 0.5);
-	vec3 rgb = vec3(0.24,0.065,0.12);
-	if (heat<0.24) rgb = vec3(0.43,0.071,0.11);
-	if (heat<0.16) rgb = vec3(0.68,0.09,0.08);
-	if (heat<0.105) rgb = vec3(0.90,0.18,0.065);
-	if (heat<0.052) rgb = vec3(1.0,0.39,0.08);
-	if (heat<0.022) rgb = vec3(1.0,0.67,0.16);
-	// A bubble swells, bursts into a ring and throws droplets along short arcs.
-	vec2 cell = floor(p/108.0);
-	float seed = hash21(cell);
-	float t = fract(TIME*(0.27+seed*0.23)+seed*13.0);
-	vec2 q = mod(p,108.0)-54.0 + (vec2(seed,hash21(cell+1.0))-0.5)*22.0;
-	float radius = (8.0+seed*8.0);
-	if (t<0.47) {
-		float r = radius*t/0.47;
-		if (length(q)<r) {
-			rgb = length(q)<r-3.0?vec3(0.99,0.34,0.06):vec3(1.0,0.72,0.16);
-			if (length(q+vec2(0.3,0.45)*r)<r*0.25) rgb = vec3(1.0,0.95,0.58);
-		}
-	} else if (t<0.83) {
-		float a = (t-0.47)/0.36;
-		if (abs(length(q*vec2(1.0,1.55))-radius-20.0*a)<3.0*(1.0-a))
-			rgb = vec3(1.0,0.73,0.17);
-		for (int i=-1; i<=1; i++) {
-			vec2 drop = vec2(float(i)*(5.0+25.0*a),-4.0*a*(1.0-a)*(34.0-abs(float(i))*12.0));
-			if (length(q-drop)<4.4-2.0*a) rgb=vec3(1.0,0.92,0.51);
-		}
+	vec2 p=floor(world*.5);
+	vec2 outside=abs(p)-border*.5;
+	float d=max(outside.x,outside.y);
+	vec2 uv=(p+.5)/vec2(textureSize(cliffs,0));
+	vec3 rgb=texture(cliffs,uv).rgb;
+	vec3 map=texture(channels,uv).rgb;
+	float fire=map.g;
+	if (map.b>.05) {
+		rgb=current(p,map);
+		fire=1.;
+	} else {
+		float flicker=sin(p.x*.081+p.y*.047-TIME*4.)+.47*sin(p.y*.174+TIME*6.);
+		rgb+=vec3(.056,.026,.009)*fire*fire*flicker;
 	}
-	// A solid shelf keeps the hero silhouette readable at the walkable limit.
-	float rim = shore - 32.0 - noise_at(p/21.0)*21.0;
-	if (rim<9.0) rgb = vec3(1.0,0.54,0.1);
-	if (rim<5.0) rgb = vec3(0.65,0.15,0.11);
-	if (rim<2.0) {
-		float seam = noise_at(p/23.0) + 0.18*noise_at(p/8.0);
-		rgb = seam < 0.42 ? vec3(0.11,0.07,0.13) : vec3(0.21,0.14,0.20);
-		if (seam>0.72) rgb=vec3(0.31,0.22,0.27);
-		if (rim>-7.0) rgb+=vec3(0.20,0.025,0.005);
+	// Sparks travel up from hot ground, never from dark, unlit rock.
+	vec2 cell=floor(p/24.);
+	float seed=hash21(cell);
+	float age=fract(TIME*(.6+seed*.83)+seed*7.);
+	vec2 mote=mod(p,24.)-vec2(4.+seed*16.+sin(age*6.)*2.,22.-age*21.);
+	float size=length(mote*vec2(1.,.65));
+	if (size<2.8) {
+		rgb+=vec3(1.,.48,.10)*fire*sin(age*PI)*(1.-smoothstep(.57,2.8,size));
 	}
-	COLOR=vec4(rgb*mix(1.0,0.52,smoothstep(20.0,470.0,shore)),1.0);
+	if (d<38.) rgb=ledge(rgb,p,outside);
+	COLOR=vec4(rgb*mix(1.,.44,smoothstep(140.,440.,d)),1.);
 }

@@ -1,5 +1,5 @@
 from pathlib import Path
-import base64,json
+import base64,json,subprocess
 import shutil
 from playwright.sync_api import sync_playwright
 target=Path("desktop/assets")
@@ -28,11 +28,14 @@ with sync_playwright() as pw:
  let tex=surface(w,h);g=tex.getContext('2d');g.imageSmoothingEnabled=false;g.translate(w/2,h/2);body();saveTile(name,tex)
  }
  // Keep animated objects out of the static backdrop.
- const flag=moonFlag,chest=moonChest,prop=moonProp;
+ const flag=moonFlag,chest=moonChest,prop=moonProp,gate=moonGate;
+ // The desktop gate is composed once in bake_realms, including on both maps.
+ moonGate=()=>{};
  moonFlag=moonChest=()=>{};
  bake("cave",900,700,()=>{
   const draw=g.drawImage.bind(g);
-  g.drawImage=(img,...args)=>img===sprites[1]?draw(img,-28,-186,56,74):draw(img,...args);
+  // The animated shopkeeper is a separate foreground layer.
+  g.drawImage=(img,...args)=>{if(img!==sprites[1])draw(img,...args)};
   moonGround(0,0,450,350,0)
  });
  moonFlag=flag;moonChest=chest;
@@ -50,7 +53,7 @@ with sync_playwright() as pw:
  let x=i%2?1680:-1680,y=i>=2?1680:-1680;me.x=x;me.y=y;layer=i;ox=x;oy=y;
  bake('land'+i,960,960,()=>{g.translate(-x,-y);moonGround(x,y,480,480,0)})
  }
- moonProp=prop;
+ moonProp=prop;moonGate=gate;
  bake('props',768,768,()=>{
   for(let v=0;v<6;v++)['fir','willow','ore','ruin','rock','dummy'].forEach((s,i)=>moonProp(s,i*128-320,v*128-280,v))
  });
@@ -66,3 +69,4 @@ with sync_playwright() as pw:
  (target/"scenery.json").write_text(json.dumps(p.evaluate("sceneryPoints"),separators=(',',':')))
  (target/"catalog.json").write_text(json.dumps(data,ensure_ascii=False,indent=1))
  b.close()
+subprocess.run(["node","tools/bake_realms.js"],check=True)

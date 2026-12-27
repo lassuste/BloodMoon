@@ -45,28 +45,60 @@ func mouse(from,to=null):
 
 func stat(rows,label):
 	for row in rows:
-		if row[0]==label: return row
+		if row[0]==label and row.size()==3: return row
 	return ["","",Color.TRANSPARENT]
 
 func check_equipment():
 	var helm=game.worn()[2]
 	var rows=game.item_tip(helm)
-	check(stat(rows,"Здоровье").slice(1)==["119 → 123",game.MINT],"Worn helmet health gain")
-	check(stat(rows,"Защита").slice(1)==["4,5% → 6%",game.MINT],"Worn helmet armor gain")
+	var torso=game.worn()[3]
+	torso.place=6
+	var partial=game.item_tip(helm)
+	check(partial.any(func(r): return r[1]=="Броня  3 / 4") and partial.any(func(r): return r[0]=="4 предмета" and r[2]==game.INACTIVE),"Weapon excluded from incomplete four-piece set")
+	check(game.item_tip(torso).any(func(r): return r[0]=="4 предмета  ↑" and r[2]==game.GAIN),"Torso preview restores four-piece bonus")
+	check(not game.item_tip(game.worn()[0]).any(func(r): return r.size()>3 and r[3]=="threshold"),"No armor bonuses listed on weapons")
+	torso.place=-1
+	check(stat(rows,"Здоровье").slice(1)==["119 → 123",game.GAIN],"Worn helmet health gain")
+	check(stat(rows,"Защита").slice(1)==["4,5% → 6%",game.GAIN],"Worn helmet armor gain")
 	var other=helm.duplicate()
 	other.place=0
-	check(stat(game.item_tip(other),"Защита").slice(1)==["6% → 6%",game.MUTED],"Equal armor stays visible")
+	check(stat(game.item_tip(other),"Защита").slice(1)==["6% → 6%",game.INACTIVE],"Equal armor stays visible")
+	other.extras=[[4,0.64]]
+	rows=game.item_tip(other)
+	check(stat(rows,"Скорость атак").slice(1)==["0% → 0,64%",game.GAIN],"Small haste bonus visible despite rounded interval")
+	check(not rows.any(func(r): return "×" in r[0]),"No item footprint in subtitle")
+	var new_kit=other.duplicate()
+	new_kit.kit=2
+	var first=game.worn()[5]
+	first.kit=2
+	rows=game.item_tip(new_kit)
+	check(rows.any(func(r): return r[0]=="2 предмета  ↑" and r[2]==game.GAIN),"Second unique piece previews set activation")
+	check(rows.any(func(r): return r[0]=="4 предмета" and r[2]==game.INACTIVE),"Inactive four-piece threshold is gray")
+	new_kit.slot=5
+	check(game.item_tip(new_kit).any(func(r): return r[0]=="2 предмета" and r[2]==game.INACTIVE),"Replacing same piece does not count twice")
+	first.kit=0
+	var effect=helm.duplicate()
+	effect.extras=[[4,0.64],[2,1.49],[5,0.04],[6,1.95]]
+	effect.place=0
+	var compare=game.item_tip(effect)
+	check(stat(compare,"Сила навыка")[1]=="0% → 1,95%" and stat(compare,"Откат навыка")[1]=="12 с → 11,96 с" and stat(compare,"Скорость")[2]==game.GAIN and stat(compare,"Скорость атак")[2]==game.GAIN,"All four extra effects compared")
+	check(game.item_tip(helm).any(func(r): return r[0]=="4 предмета" and r[2]==game.GAIN),"Worn four-piece threshold is green")
 	other.hero=1
 	other.bonus=2
-	check(stat(game.item_tip(other),"Здоровье")[2]==game.MUTED and game.wear_block(other)!="","Wrong class disabled and muted")
-	var bow=game.player.shop[1]
+	check(stat(game.item_tip(other),"Здоровье")[2]==game.INACTIVE and game.wear_block(other)!="","Wrong class disabled and muted")
+	# Compare the two weapons with the same set focus, independent of shop rolls.
+	var bow=game.worn()[0].duplicate()
+	bow.place=0
+	bow.heavy=true
+	bow.bothHands=true
 	rows=game.item_tip(bow)
-	check(bow.heavy and stat(rows,"Урон").slice(1)==["20 → 25",game.MINT],"Two-handed attack")
+	check(stat(rows,"Урон").slice(1)==["22,25 → 27,81",game.GAIN],"Two-handed attack with four-piece bonus")
 	check(stat(rows,"Удар каждые").slice(1)==["0,41 с → 0,48 с",game.RED],"Slower attack is worse")
-	var amulet=other.duplicate()
-	amulet.slot=8
-	amulet.hero=-1
-	check(stat(game.item_tip(amulet),"Откат навыка")[2]==game.MINT,"Faster cooldown is better")
+	var ring=helm.duplicate()
+	ring.place=0
+	ring.slot=7
+	ring.core=[[5,0.25]]
+	check(stat(game.item_tip(ring),"Откат навыка")[2]==game.GAIN,"Faster cooldown is better")
 	check(game.forge_block()!="","Cannot forge without ore")
 
 func check_controls():
@@ -115,6 +147,18 @@ func run():
 		await view(id)
 		check(game.sheet==id,id)
 	check_controls()
+	check(game.ITEMS.get_size()==Vector2(11*64,30*64) and game.WILDS.get_size()==Vector2(8*88,4*88),"High resolution gear and scenery atlases")
+	var saved_lines=game.hero_lines
+	game.hero_lines=true
+	check(game.lines_by_name.size()==33 and game.lines_by_name.values().all(func(v): return v.get_length()>.1),"All spoken cues present in export")
+	game.say("cast")
+	var take=game.voice.stream
+	game.say("cast")
+	check(game.voice.playing and game.voice.stream!=take,"Alternate class skill takes")
+	game.handle(["hero_lines"])
+	game.say("dash")
+	check(not game.voice.playing,"Voice setting stops and suppresses playback")
+	game.hero_lines=saved_lines
 	check_equipment()
 	game.open_sheet("")
 	for item in game.player.bag:
@@ -123,23 +167,24 @@ func run():
 	game.use_key("interact")
 	await view("vault")
 	check(game.player.vault and game.sheet=="bag","Open chest")
+	check(game.key_anchor.is_finite(),"Interaction prompt stays above the open chest")
 	var helm=game.worn()[2]
 	mouse(Vector2(900,170),Vector2(1050,150))
 	await create_timer(0.25).timeout
 	check(game.item_by_id(helm.id).place==0,"Unequip by dragging")
-	mouse(Vector2(1050,150),Vector2(1090,540))
+	mouse(Vector2(1050,150),Vector2(1090,576))
 	await create_timer(0.25).timeout
 	check(game.item_by_id(helm.id).place==-2,"Store by dragging")
-	mouse(Vector2(1090,540),Vector2(1090,150))
+	mouse(Vector2(1090,576),Vector2(1090,150))
 	await create_timer(0.25).timeout
 	check(game.item_by_id(helm.id).place==1,"Retrieve by dragging")
 	mouse(Vector2(1090,150),Vector2(900,170))
 	await create_timer(0.25).timeout
 	check(game.item_by_id(helm.id).place==-1,"Equip by dragging")
-	mouse(Vector2(900,170),Vector2(1050,540))
+	mouse(Vector2(900,170),Vector2(1050,576))
 	await create_timer(0.25).timeout
 	check(game.item_by_id(helm.id).place==-2,"Equipped directly to chest")
-	mouse(Vector2(1050,540),Vector2(900,170))
+	mouse(Vector2(1050,576),Vector2(900,170))
 	await create_timer(0.25).timeout
 	check(game.item_by_id(helm.id).place==-1,"Equip directly from chest")
 	game.open_sheet("")
@@ -147,13 +192,21 @@ func run():
 	game.use_key("interact")
 	await view("shop")
 	check(game.sheet=="shop","Merchant")
+	var sizes=game.player.shop.filter(func(i): return i.slot==9).map(func(i): return int(i.heal))
+	check(sizes==[35,60,90],"Merchant stocks the three sizes")
 	for item in game.player.shop:
 		check(game.item_tip(item).size()>0,"Shop preview")
 	game.open_sheet("")
 	await walk_to(Vector2(-230,0))
+	game.use_key("bag")
+	await view("door_bag")
+	check(game.key_anchor==Vector2(-255,-99),"Door prompt while backpack is open")
 	game.use_key("interact")
 	await create_timer(0.35).timeout
 	check(game.player.room>0 and game.fog_texture!=null,"Private farm")
+	await view("farm_entry")
+	check(game.key_anchor.is_finite() and absf(game.key_anchor.x-game.player.x)>32,"Farm door key clears the spawning hero")
+	check(not game.map_props.any(func(p): return absf(p[0].x)<155 and absf(p[0].y-game.state.farm[2])<158),"Farm arch clear of scenery")
 	var explored=game.player.explored
 	game.use_key("map")
 	await walk_to(Vector2(0,400))

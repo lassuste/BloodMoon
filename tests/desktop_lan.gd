@@ -28,6 +28,9 @@ func run():
 	root.add_child(game)
 	await process_frame
 	game.endpoint.text=OS.get_environment("MOON_ENDPOINT")
+	game.hero_lines=true
+	game.preferences.fight=75
+	AudioServer.set_bus_mute(0,false)
 	game.begin(false,game.endpoint.text.is_empty())
 	var timeout=Time.get_ticks_msec()+13000
 	while game.net.status and Time.get_ticks_msec()<timeout:
@@ -49,6 +52,7 @@ func run():
 	guest.send("leave")
 	await create_timer(0.75).timeout
 	if not check(game.state.phase==5 and game.state.winner==game.state.me,"Victory"): return
+	if not check(game.voice.stream==game.lines_by_name.won,"Victory voice for match winner"): return
 	guest.stop()
 	game.handle(["score",1])
 	await create_timer(0.25).timeout
@@ -62,6 +66,8 @@ func run():
 	game.handle(["back"])
 	await create_timer(0.75).timeout
 	if not check(game.state.phase==0 and not game.player,"Return to lobby"): return
+	var effect_playing=game.battle_audio.channels.any(func(channel): return channel.playing)
+	if not check(not effect_playing and not game.voice.playing and not game.music.playing and not game.ambience.playing,"Lobby audio stopped"): return
 	game.handle(["exit_match"])
 	await create_timer(0.35).timeout
 	quit(0)

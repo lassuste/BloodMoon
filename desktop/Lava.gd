@@ -8,6 +8,8 @@ func _init():
 	z_index=-1
 	material=ShaderMaterial.new()
 	material.shader=preload("res://lava.gdshader")
+	material.set_shader_parameter("cliffs",preload("res://assets/basalt.png"))
+	material.set_shader_parameter("channels",preload("res://assets/lava_flow.png"))
 
 func follow(offset: Vector2, screen: Rect2, extent: Vector2):
 	var view=Rect2(screen.position-offset,screen.size)
@@ -17,6 +19,10 @@ func follow(offset: Vector2, screen: Rect2, extent: Vector2):
 	if border!=extent:
 		border=extent
 		material.set_shader_parameter("border",border)
+		var farm=border.x!=border.y
+		var field=preload("res://assets/farm.png") if farm else preload("res://assets/wild_ground.png")
+		material.set_shader_parameter("terrain",field)
+		material.set_shader_parameter("field_size",Vector2(field.get_size())*.5 if farm else extent)
 	if view!=visible_world:
 		visible_world=view
 		queue_redraw()

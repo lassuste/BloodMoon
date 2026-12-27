@@ -1,5 +1,5 @@
 'use strict';
-const moonSpecies=['Костяной воин','Ночная мышь','Копейщик','Привидение','Лучник','Варвар','Плевун','Слизень','Страж','Маг','Паразит'];
+const moonSpecies=['Костяной воин','Ночная мышь','Копейщик','Привидение','Лучник','Варвар','Плевун','Слизень','Страж','Маг','Паразит','Мшистый панцирник','Лунный мотылёк'];
 let moonCursor=null;
 arena.addEventListener('pointermove',e=>moonCursor=[e.clientX,e.clientY]);
 arena.addEventListener('pointerleave',()=>moonCursor=null);
@@ -25,7 +25,7 @@ const moonCalls=[
  [246,100,430,.12,'square'],[1650,2750,1320,.09,'sine'],[360,110,210,.17,'triangle'],
  [520,830,360,.56,'sine'],[885,185,76,.18,'triangle'],[98,45,126,.36,'sawtooth'],
  [165,418,89,.19,'square'],[72,245,162,.15,'sine'],[52,106,38,.51,'sawtooth'],
- [380,710,956,.31,'sine'],[1203,530,1550,.10,'triangle']
+ [380,710,956,.31,'sine'],[1203,530,1550,.10,'triangle'],[115,76,210,.16,'square'],[812,1445,600,.28,'sine']
 ];
 function moonCall(kind,attack){
  const [a,b,c,d,shape]=moonCalls[kind],vol=moonOptions[attack?'fight':'ambient']*(attack?.00042:.00016);
@@ -319,15 +319,15 @@ function renderRealm(now){
  }
  for(const u of state.units)if(u.room===me.room&&u.wind){
   const kind=u.sprite-6,[a,b]=u.wind;
-  if(kind===4||kind===9){
+  if(kind===4||kind===9||kind===12){
    g.beginPath();g.moveTo(...u.at);g.lineTo(a,b);g.lineWidth=3;g.strokeStyle='#ff6761';g.stroke()
   }else{
-   const r=kind===6?86:kind===5?100:kind===8?115:kind===2?68:50;
+   const r=kind===6?86:kind===5?100:kind===8?115:kind===2?68:kind===11?62:50;
    disk(a,b,r,'#e3493b43');disk(a,b,r,'#ff7552',2)
   }
  }
  for(const u of state.units)if(u.room===me.room){
-  const flying=[7,9,16].includes(u.sprite),frame=u.moving&&!flying?(Math.floor(t*9+u.id)%4):0;
+  const flying=[7,9,16,18].includes(u.sprite),frame=u.moving&&!flying?(Math.floor(t*9+u.id)%4):0;
   const [a,b]=u.at,hero=u.sprite<6,s=hero?moonHeroSteps[u.sprite][u.facing][frame]:moonSteps[u.sprite][frame],c=hero||u.flag>=0?moonTint(u.flag):'#fc775b';
   const scale=hero?3:u.sprite===14?2.7:2.35,w=s.width*scale,h=s.height*scale;
   disk(a,b,20,'#0a051b88');

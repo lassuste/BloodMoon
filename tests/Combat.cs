@@ -1514,6 +1514,159 @@ partial class Dominion {
             Expect(run.bolts.Count==0&&h.cast>0,"unarmed skill");
         }
     }
+    static void VerifyTraining(){
+        var run=Session(2,189);
+        var h=run.players[0];
+        run.Travel(h,h.id);
+        run.clock=1;run.step=.025;
+        var zone=run.zones.First(z=>z.room==h.id);
+        run.beasts.RemoveAll(b=>b.room==h.id);
+        for(int x=-600;x<=0;x+=150){
+            h.x=x;h.y=0;h.Explore();
+        }
+        int revisits=0;
+        for(int i=0;i<60;i++){
+            Expect(run.SpawnWild(zone),"training replacement");
+            var spawned=run.beasts.Last();
+            Expect(h.Dist(spawned)>=360&&spawned.Dist(At(0,MoonRules.FarmDoor))>=235,"safe respawn");
+            if(h.FarmCharted(spawned)&&h.Dist(spawned)<650)revisits++;
+            run.beasts.Remove(spawned);
+        }
+        Expect(revisits>30,"prefer previously explored training routes");
+        foreach(int kind in new[]{Crab,Moth}){
+            var m=run.SpawnBeast(At(0,0),h.id,0,1,kind);
+            m.x=kind==Crab?44:220;m.attack=0;
+            double before=h.hp;
+            run.Pursue(m);
+            Expect(m.windup>0&&m.attackAt<0&&m.strike.Dist(h)==0,"training windup");
+            for(int i=0;i<32&&m.windup>0;i++){run.clock+=run.step;run.Pursue(m);}
+            Expect(m.attackAt==run.clock&&m.windup<=0,"attack pose at release");
+            if(kind==Crab)Expect(h.hp<before,"pincer hit");
+            else Expect(run.bolts.Count==1&&run.bolts[0].color==9&&run.bolts[0].vx<0,"moth pollen bolt");
+        }
+    }
+    static void VerifyGearSets(){
+        var run=Session(6,234);
+        foreach(var h in run.players){
+            for(int kit=0;kit<5;kit++){
+                var part=run.Create(h.Hero,2,1);
+                part.kit=kit;
+                var basic=part.Core;
+                for(int tier=0;tier<=4;tier++){
+                    part.rarity=tier;part.bonus=Gear.RarityPower[tier];
+                    var extra=part.Extras;
+                    Expect(part.Core.SelectMany(r=>r).SequenceEqual(basic.SelectMany(r=>r)),"rarity leaves base stats intact");
+                    Expect(extra.Length==tier&&extra.Select(r=>r[0]).Distinct().Count()==tier&&extra.All(r=>r[1]>0),"distinct rarity lines");
+                }
+            }
+        }
+        var hero=run.players[0];
+        var first=run.Create(0,7,1);
+        var second=run.Create(0,7,1);
+        first.kit=second.kit=3;
+        ReceiveGear(hero,first);ReceiveGear(hero,second);
+        double cooldown=hero.Cooldown;
+        Equip(hero,first);Equip(hero,second);
+        Expect(hero.Worn(7)==first&&hero.Worn(8)==second,"rings automatically choose either vacant slot");
+        Expect(Math.Abs(cooldown-hero.Cooldown-2*first.Core.Last()[1])<.00001,"two rings only grant their own stats");
+        var assassin=run.players[3];
+        var chest=assassin.Worn(3);
+        double attack=assassin.Attack;
+        run.Inventory(assassin,new Command{name="remove",choice=chest.id});
+        Expect(Math.Abs(attack-assassin.Attack-chest.SetBonus(4)[1])<.00001,"paired knives cannot complete armor set");
+        Equip(assassin,chest);
+        Expect(assassin.Attack==attack,"four armor pieces restore full bonus");
+        var knight=run.players[2];
+        var boots=knight.Worn(5);
+        var gloves=knight.Worn(4);
+        var helm=knight.Worn(2);
+        run.Inventory(knight,new Command{name="remove",choice=boots.id});
+        run.Inventory(knight,new Command{name="remove",choice=gloves.id});
+        double defense=knight.Reduction;
+        run.Inventory(knight,new Command{name="remove",choice=helm.id});
+        Expect(Math.Abs(100*(defense-knight.Reduction)-helm.Core.Last()[1]-helm.SetBonus(2)[1])<.00001,"shield and sword cannot complete armor pair");
+        Equip(hero,first,8);
+        Expect(hero.Worn(8)==first&&hero.Worn(7)==second,"swap worn rings");
+        var third=run.Create(0,8,1);
+        third.kit=2;
+        ReceiveGear(hero,third);Equip(hero,third,7);
+        Expect(hero.Worn(7)==third&&second.place>=0,"other ring design fits first slot");
+        run.Inventory(hero,new Command{name="drop",choice=first.id});
+        Expect(hero.Worn(8)==null&&hero.Cooldown==cooldown-.25,"remove worn bonuses on drop");
+        var loot=run.drops.Single();
+        Expect(run.KnownLoot(hero,loot)&&!run.KnownLoot(run.players[1],loot),"private shelter loot");
+        run.Inventory(run.players[1],new Command{name="take",choice=loot.id});
+        run.Inventory(hero,new Command{name="take",choice=loot.id});
+        Expect(run.drops.Count==0&&hero.bag.Contains(first)&&first.place>=0,"pick up dropped gear");
+    }
+    static void VerifyPotionTiers(){
+        var counts=new int[5];
+        for(int i=0;i<100;i++)counts[EquipmentTier(i)]++;
+        Expect(counts.SequenceEqual(new[]{54,30,10,5,1}),"specified equipment drop chances");
+        var run=Session(2,67);
+        var h=run.players[0];
+        var small=run.Potion(0);var medium=run.Potion(2);var large=run.Potion(3);
+        medium.count=4;large.count=3;
+        foreach(var p in new[]{small,medium,large})
+            Expect(p.Extras.Length==0&&ReceiveGear(h,p),"receive distinct healing potions");
+        Expect(small.place==-3&&medium.place==-4&&large.place==0,"separate potion sizes");
+        run.Inventory(h,new Command{name="move",choice=medium.id,slot=0});
+        Expect(large.count==3&&medium.count==4,"no cross-tier merge");
+        run.Inventory(h,new Command{name="move",choice=large.id,amount=1,slot=5});
+        var part=h.bag.Single(g=>g.place==5);
+        Expect(part.rarity==3&&part.price==large.price&&large.count==2,"split keeps potency and price");
+        h.hp=h.max;
+        run.Inventory(h,new Command{name="drink",choice=large.id});
+        Expect(h.potionReady==0&&large.count==2,"full HP never starts potion cooldown");
+        h.hp=h.max-80;
+        run.Inventory(h,new Command{name="drink",choice=medium.id});
+        Expect(h.hp==h.max-20&&medium.count==3,"medium restores 60");
+        run.clock=4.99;
+        foreach(var p in new[]{small,medium,large})run.Inventory(h,new Command{name="drink",choice=p.id});
+        Expect(h.hp==h.max-20&&medium.count==3&&large.count==2&&small.count==1,"shared cooldown across belt and bag");
+        run.clock=5;h.hp=h.max-91;
+        run.Inventory(h,new Command{name="drink",choice=part.id});
+        Expect(h.hp==h.max-1&&!h.bag.Contains(part),"large restores 90 exactly at cooldown");
+        run.clock=10;
+        run.Inventory(h,new Command{name="drink",choice=small.id});
+        Expect(h.hp==h.max&&!h.bag.Contains(small)&&large.place==0,"cap healing without refilling from another size");
+    }
+    static void VerifyStacks(){
+        VerifyPotionTiers();
+        var run=Session(2,67);
+        var h=run.players[0];
+        var a=run.Create(0,9,1);a.count=12;
+        var b=run.Create(0,9,1);b.count=11;
+        var c=run.Create(0,9,1);c.count=16;
+        Expect(ReceiveGear(h,a)&&ReceiveGear(h,b)&&ReceiveGear(h,c),"auto receive");
+        Expect(a.place==-3&&a.count==16&&b.place==-4&&b.count==16&&c.place==0&&c.count==7,"quick slots then backpack");
+        foreach(int invalid in new[]{-1,16,17})run.Inventory(h,new Command{name="move",choice=a.id,amount=invalid,slot=1});
+        run.Inventory(h,new Command{name="move",choice=a.id,amount=4,slot=0});
+        Expect(a.count==16&&c.count==7,"invalid requests or occupied split targets");
+        run.Inventory(h,new Command{name="move",choice=a.id,amount=12,slot=7});
+        var d=h.bag.Single(g=>g.place==7);
+        run.Inventory(h,new Command{name="move",choice=d.id,slot=0});
+        Expect(a.count==4&&c.count==16&&d.count==3,"merge with remainder");
+        h.y=150;run.Inventory(h,new Command{name="vault"});
+        run.Inventory(h,new Command{name="storeAt",choice=a.id,slot=15,amount=3});
+        var v=h.bag.Single(g=>g.place==-2);
+        Expect(v.vaultCell==15&&v.count==3&&a.count==1,"split to chest");
+        h.y=0;run.Inventory(h,new Command{name="retrieveAt",choice=v.id,slot=11,amount=1});
+        Expect(v.count==3,"cannot split remotely from chest");
+        h.hp=h.max-50;
+        run.Inventory(h,new Command{name="drink",choice=a.id});
+        Expect(h.hp==h.max-15&&c.place==-3&&c.count==16&&!h.bag.Contains(a),"one drink then refill");
+        run.Inventory(h,new Command{name="drop",choice=d.id});
+        var loot=run.drops.Single();
+        Expect(loot.item.count==3&&!h.bag.Contains(d),"drop full stack");
+        for(int i=0;i<48;i++)Expect(ReceiveGear(h,run.Create(0,7,1)),"fill backpack");
+        b.count=15;
+        run.Inventory(h,new Command{name="take",choice=loot.id});
+        Expect(b.count==15&&d.count==3&&run.drops.Count==1,"no partial pickup on full bag");
+        b.count=13;
+        run.Inventory(h,new Command{name="take",choice=loot.id});
+        Expect(b.count==16&&run.drops.Count==0,"pickup into partial stack when bag full");
+    }
     static void VerifyChart(){
         var run=Session(2,81);
         var h=run.players[0];
@@ -1534,6 +1687,70 @@ partial class Dominion {
         var current=Convert.FromBase64String(h.worldFog);
         Expect(h.Charted(At(0,0))&&start.Select((b,i)=>(current[i]&b)==b).All(v=>v),"permanent world exploration");
         Expect(!run.Sees(h,At(0,0)),"exploration is not live vision");
+        h.x=32;h.y=0;
+        run.ExploreOverworld(h);
+        Expect(h.Charted(At(411,0)),"near edge of world cell inside sight");
+        run.site=At(411,0);
+        run.eventType=2;
+        run.EventView(h);
+        h.x=-200;
+        var knownEvent=run.EventView(h);
+        var location=knownEvent.GetType().GetProperty("at");
+        Expect(location.GetValue(knownEvent,null)!=null,"discovered shard persists");
+        Expect(location.GetValue(run.EventView(run.players[1]),null)==null,"no event position for unseen player");
+        run.EndEvent();
+        Expect(run.EventView(h)==null,"finished event disappears");
+        foreach(int room in new[]{0,h.id}){
+            run.Travel(h,room);
+            h.x=0;h.y=0;
+            if(room==0)run.ExploreOverworld(h);else h.Explore();
+            var monster=new Beast{room=room,x=350,y=0,hp=10};
+            h.x=-200;
+            Expect(run.BeastVisible(h,monster)&&!run.CanTarget(h,monster),"explored mob stays visible outside targeting range");
+            monster.x=590;
+            Expect(!run.BeastVisible(h,monster),"do not reveal unexplored cells");
+            monster.x=350;h.x=-600;
+            run.Input(h.seat,new Command{op="walk",viewX=720,viewY=450});
+            Expect(!run.BeastVisible(h,monster),"off-screen mob culled");
+            run.Input(h.seat,new Command{op="walk",viewX=1160,viewY=450});
+            Expect(run.BeastVisible(h,monster),"ultrawide view");
+            h.x=0;
+            var drop=new Treasure{room=room,x=380,y=0,until=30};
+            Expect(run.KnownLoot(h,drop),"loot at exact sight boundary");
+            h.x=-100;
+            Expect(!run.Visible(h,room,drop)&&run.KnownLoot(h,drop),"remember discovered loot");
+            Expect(!run.KnownLoot(h,new Treasure{room=room,x=380,until=30}),"no unseen drops");
+            Expect(!run.KnownLoot(run.players[1],drop),"private discovery");
+            run.Travel(h,-h.id);
+            Expect(!run.KnownLoot(h,drop),"no remembered loot in cave");
+            run.Travel(h,room);
+            drop.until=run.clock;
+            Expect(!run.KnownLoot(h,drop),"expired loot forgotten");
+        }
+    }
+    static void VerifyHands(){
+        var run=Session(4,86);
+        var h=run.players[3];
+        var pair=h.Worn(0);
+        Expect(h.OffhandLocked&&!h.Heavy&&h.Worn(1)==null,"pair occupies both hands without heavy bonuses");
+        var knife=run.Create(3,1,1);
+        h.bag.Add(knife);
+        Equip(h,knife);
+        Expect(knife.place==0&&h.Worn(0)==pair&&h.Worn(1)==null,"blocked second hand");
+        run.Inventory(h,new Command{name="remove",choice=pair.id});
+        Equip(h,knife);
+        Expect(!h.OffhandLocked&&h.Worn(1)==knife,"unlock when unequipped");
+        var view=run.UnitView(h,run.players[0]);
+        Expect((int)view.GetType().GetProperty("offhandKit").GetValue(view,null)==knife.kit,"offhand visible to other players");
+        Equip(h,pair);
+        view=run.UnitView(h,h);
+        Expect((int)view.GetType().GetProperty("offhandKit").GetValue(view,null)==-1,"offhand disappears when stowed");
+        Expect(h.OffhandLocked&&knife.place>=0&&h.Worn(1)==null,"pair stows offhand");
+        h.y=150;
+        run.Inventory(h,new Command{name="vault"});
+        run.Inventory(h,new Command{name="storeAt",choice=knife.id,slot=3});
+        run.Inventory(h,new Command{name="equip",choice=knife.id});
+        Expect(knife.place==-2&&knife.vaultCell==3&&h.Worn(0)==pair,"no bypass from vault");
     }
     static void VerifyIceStun(){
         var run=Session(2,89);
@@ -1568,7 +1785,12 @@ partial class Dominion {
         run.Travel(h,h.id);
         h.hp=30;
         run.Step(.025);
-        Expect(h.hp==30,"no shelter healing on farm");
+        for(int i=1;i<40;i++)run.Step(.025);
+        Expect(Math.Abs(h.hp-31)<.001,"one HP per second on farm");
+        run.Travel(h,0);
+        run.beasts.Clear();h.combat=5;
+        for(int i=0;i<40;i++)run.Step(.025);
+        Expect(Math.Abs(h.hp-32)<.001,"world healing during combat");
     }
     static void VerifyDeveloper(){
         var human=new Fighter{id=1,hero=0,name="Test"};
@@ -1603,7 +1825,11 @@ partial class Dominion {
         VerifyShelter();
         VerifyDeveloper();
         VerifyWeapons();
+        VerifyTraining();
+        VerifyGearSets();
+        VerifyStacks();
         VerifyChart();
+        VerifyHands();
         VerifyExpedition();
         for(int i=0;i<30;i++){
             var r=Session(8,i);
@@ -1613,18 +1839,19 @@ partial class Dominion {
         }
         var game=Session(8,1);
         Expect(MoonRules.FarmX*MoonRules.FarmY==510*310*8,"farm area");
-        Expect(game.beasts.Count(m=>m.room==1)==48,"farm population");
+        Expect(game.beasts.Count(m=>m.room==1)==76,"farm population");
+        Expect(game.beasts.Where(m=>m.room==1).Select(m=>m.kind).Distinct().Count()==4,"four training species");
         var wild=game.beasts.Where(m=>m.room==0&&m.zone!=null).ToList();
         Expect(wild.Select(m=>m.kind).Distinct().Count()==10,"wild species");
         Expect(wild.Count(m=>m.Radius<1000)>wild.Count(m=>m.Radius>3000&&m.Radius<3160),"central density");
         var farmMob=game.beasts.First(m=>m.room==1);
         farmMob.hp=0;game.Replenish();
-        Expect(farmMob.zone.pending.Count==1&&farmMob.zone.pending[0]<=6.5,"faster farm spawn");
+        Expect(farmMob.zone.pending.Count==1&&farmMob.zone.pending[0]<=2.5,"faster farm spawn");
         var fallen=wild.First();
         fallen.hp=0;game.Replenish();
         Expect(fallen.zone.pending.Any(when=>when>=10&&when<=29),"faster world spawn");
         game.clock=14;game.Replenish();
-        Expect(game.beasts.Count(m=>m.room==1)==48,"farm repopulation");
+        Expect(game.beasts.Count(m=>m.room==1)==76,"farm repopulation");
         foreach(var p in game.players){
             Expect(Enumerable.Range(0,6).All(s=>s==1||p.Power(s)==1)&&p.Power(6)+p.Power(7)+p.Power(8)==0,"starter");
             for(int i=0;i<3;i++){
@@ -1645,6 +1872,9 @@ partial class Dominion {
         h.bag.Remove(foreign);
         var big=game.Create(2,0,1,false,true);Pack(h,big);h.bag.Add(big);
         Equip(h,big);Expect(h.Heavy&&h.Worn(1)==null,"heavy");
+        var shield=h.bag.Find(g=>g.slot==1);
+        Equip(h,shield);
+        Expect(h.Worn(0)==big&&shield.place>=0,"cannot replace greatsword via locked hand");
         var one=h.bag.Find(g=>g.place>=0&&g.slot==0);
         for(int i=0;i<44;i++){var ring=game.Create(2,6,1);Expect(Pack(h,ring),"fill");h.bag.Add(ring);}
         Equip(h,one);Expect(h.Heavy&&one.place>=0,"atomic swap");
@@ -1753,8 +1983,8 @@ partial class Dominion {
         game.Inventory(h,new Command{name="buy",choice=stock.id});
         game.Inventory(h,new Command{name="buy",choice=stock.id});
         Expect(h.gold==94&&h.bag.Contains(stock),"single purchase");
-        game.clock=299;game.Step(.025);Expect(h.shop.Count==4,"stock before refresh");
-        game.clock=300;game.Step(.025);Expect(h.shop.Count==5&&h.refresh==600,"merchant");
+        game.clock=299;game.Step(.025);Expect(h.shop.Count==6,"stock before refresh");
+        game.clock=300;game.Step(.025);Expect(h.shop.Count==7&&h.refresh==600,"merchant");
         var previous=game.eventType;
         for(int i=3;i<=16;i++){
             game.clock=150*i;game.Step(.025);

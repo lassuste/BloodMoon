@@ -22,7 +22,7 @@ const moonBranches=[
  ['Грозовая метка','Грозовая зона','Дольше гроза','Сильнее разряды','Тройной финальный удар'],
  ['Громовой рывок','Прыжок с разрядом','Усиление удара','Сброс рывка','Ускорение после рывка']
 ];
-const moonSlots=['Оружие','Вторая рука','Шлем','Корпус','Перчатки','Сапоги','Амулет','Кольцо I','Кольцо II','Зелье'];
+const moonSlots=['Оружие','Вторая рука','Шлем','Корпус','Перчатки','Сапоги','Амулет','Кольцо','Кольцо','Зелье'];
 const moonWeapons=['Короткий лук','Огненный жезл','Меч','Парные кинжалы','Ледяной посох','Грозовой молот'];
 const moonSets=['Лёгкая кожа','Мантия ученицы','Кольчуга','Тёмная кожа','Тёплая мантия','Походная броня'];
 const moonOptions={};
@@ -146,6 +146,7 @@ function acceptRealm(s){
 function moonItem(i){
  if(!i.slot)return i.heavy?['Длинный лук','Посох пламени','Двуручный клинок','Глефа','Кристальный посох','Боевой молот'][i.hero]:moonWeapons[i.hero];
  if(i.slot===1)return i.hero===3?'Кинжал':'Щит';
+ if(i.slot===9)return ({0:'Малое',2:'Среднее',3:'Большое'})[i.rarity]+' зелье';
  return moonSlots[i.slot]+(i.slot<6?' · '+moonSets[i.hero]:'')
 }
 const moonPower=i=>i?i.level+i.bonus:0;
@@ -179,8 +180,7 @@ function moonCompare(item){
  const worn=Array.from({length:9},(_,i)=>moonEquip(i));
  const next=worn.slice();
  next[item.slot]=item.place===-1?null:item;
- if(item.heavy)next[1]=null;
- if(item.slot===1&&worn[0]?.heavy)next[0]=null;
+ if(item.bothHands)next[1]=null;
  const diff=i=>moonPower(next[i])-moonPower(worn[i]);
  after.hp+=4*diff(2)+9*diff(3)+6*diff(6);
  after.speed+=4*diff(5);
@@ -199,18 +199,18 @@ function moonCompare(item){
   const style=wrong||same?'neutral':gain?'positive':'negative';
   changes.push(`<div class="${style}">${statUnits[key]} <span class="${style}">${statValue(key,from[key])} → ${statValue(key,to[key])}</span></div>`)
  }
- if(item.heavy&&worn[1])changes.push('Снимется '+moonItem(worn[1]));
- if(item.slot===1&&worn[0]?.heavy)changes.push('Снимется '+moonItem(worn[0]));
+ if(item.bothHands&&worn[1])changes.push('Снимется '+moonItem(worn[1]));
  const lines=Object.entries(bonus).map(([k,v])=>statUnits[k]+' '+(v>0?'+':'')+statValue(k,v));
  if(item.heavy)lines.push('Урон ×1,25 · интервал ×1,18');
+ if(item.slot===1&&worn[0]?.bothHands)return lines.join(' · ')+'<hr>Сначала освободите вторую руку';
  return `<div class="${wrong?'neutral':''}">${lines.join(' · ')}<hr><strong>${equipped?'Надето':'Если надеть'}</strong>${changes.join('')}</div>`
 }
 function moonInfo(i){
  const wrong=i.hero>=0&&i.hero!==me.hero;
  return `<b style="color:${tintItem(i)}">${moonItem(i)}</b>
- <small>${tiers[i.rarity]} · ${i.hero<0?'Все классы':names[i.hero]} · Ур. ${i.level} · ${i.w}×${i.h}${i.heavy?' · Обе руки':''}</small>
+ <small>${tiers[i.rarity]} · ${i.hero<0?'Все классы':names[i.hero]} · Ур. ${i.level} · ${i.w}×${i.h}${i.bothHands?' · Обе руки':''}</small>
  ${wrong?'<em>Другой класс</em>':me.level<i.level?'<em>Нужен уровень '+i.level+'</em>':''}
- ${i.slot===9?'Восстанавливает 35 HP':moonCompare(i)}`
+ ${i.slot===9?'Восстанавливает '+i.heal+' HP · Откат 5 с':moonCompare(i)}`
 }
 function gridArea(cell,w=1,h=1){
  return `grid-area:${1+Math.floor(cell/8)} / ${1+cell%8} / span ${h} / span ${w}`
@@ -225,13 +225,14 @@ function itemGrid(vault){
  return `<div class="gridBag ${vault?'stored':'packGrid'}" aria-label="${vault?'Личный сундук':'Рюкзак'}">${cells}${items}</div>`
 }
 function gearButton(v,slot){
+ if(slot===1&&moonEquip(0)?.bothHands)return mb('inspect','🔒<small>Обе руки</small>',0,true);
  const grid=slot===undefined;
  const title=grid?moonItem(v):moonSlots[slot];
  const pos=grid?`style="${gridArea(v.place===-2?v.vaultCell:v.place,v.w,v.h)}"`:'';
  const tags=grid?'':'data-slot="'+slot+'"';
  const classes=[v?'tier'+v.rarity:'',v?.id===chosen?'chosen':'',v?'':'empty'].join(' ');
  const img=v?artTag(v):artTag({slot,hero:me.hero});
- const subtitle=grid?'':`<small>${slot===1&&moonEquip(0)?.heavy?'Две руки':title}</small>`;
+ const subtitle=grid?'':`<small>${title}</small>`;
  return mb('inspect',img+subtitle,v?.id||0,false,`class="${classes}" aria-label="${title}" draggable="${!!v}" ${tags} ${pos}`)
 }
 function itemActions(i){
@@ -242,7 +243,7 @@ function itemActions(i){
  else if(i.slot===9){
   list.push(mb('drink','Выпить',i.id,me.hp===me.max));
  }
- else list.push(mb('equip','Надеть',i.id,i.level>me.level||i.hero>=0&&i.hero!==me.hero));
+ else list.push(mb('equip','Надеть',i.id,i.level>me.level||i.hero>=0&&i.hero!==me.hero||i.slot===1&&moonEquip(0)?.bothHands));
  if(i.place<=-3)list.push(mb('unbelt','В рюкзак',i.id));
  if(i.place>=0&&i.slot>=6)for(let j=0;j<2;j++)list.push(mb('belt','На '+keyFor('item'+(j+1)),i.id,false,'data-index="'+j+'"'));
  if(base&&i.slot!==9)list.push(mb('forge','Перековать · 8 руды',i.id,me.combat||me.ore<8||me.forges>=3));

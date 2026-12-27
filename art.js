@@ -408,7 +408,26 @@ function moonStride(sprite,kind,phase){
  }
  return c
 }
-const moonSteps=Array.from({length:17},(_,id)=>[0,1,0,-1].map(phase=>moonStride(id<6?sprites[id]:moonMonsterArt[id-6],id-6,phase)));
+creature(11,`
+.......g.g.......
+.....ggyyggg.....
+.r..gttggttgg..r.
+rrr.gygygygyg.rrr
+rbr.rrrrrrrrr.rbr
+.rorobyoooyboror.
+...robbwwbbor....
+..r..rrrrrrr..r..
+.r..r.......r..r.`.replaceAll(' ',''),{...bones,y:'#cbe779',g:'#618347',o:'#ed9948',r:'#a6433d'});
+creature(12,`
+ww....g...g....ww
+wggg...g.g...gggw
+.gtyg..ggg..gytg.
+..gyygwbybwgyyg..
+..gggggwwwggggg..
+.gwwgg.rrr.ggwwg.
+.ggg...gyg...ggg.
+.w......g......w.`.replaceAll(' ',''),{...bones,g:'#6776cf',y:'#ffe076',w:'#84fff2'});
+const moonSteps=Array.from({length:19},(_,id)=>[0,1,0,-1].map(phase=>moonStride(id<6?sprites[id]:moonMonsterArt[id-6],id-6,phase)));
 
 // Profiles drawn facing east. Mirror the finished animation for west.
 const profiles=[

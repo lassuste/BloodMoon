@@ -5,7 +5,7 @@ using System.Web.Script.Serialization;
 
 static class MoonRules {
     public const int Edge=4100, Sight=380, Watch=780, DoorSight=365, Ring=144, ExitLevel=3;
-    public const int FarmX=1360, FarmY=930, FarmDoor=850, FarmCount=48, Nodes=20, Leash=575, LootPotion=45, LootNormal=75, LootRare=120, Combat=8;
+    public const int FarmX=1360, FarmY=930, FarmDoor=850, FarmCount=76, Nodes=20, Leash=575, LootPotion=45, LootNormal=75, LootRare=120, Combat=8;
     public const int ShelterHPPerSecond=4;
     public const int Refill=90, Stock=300, Curse=45, Respawn=8, EventGap=150;
     public static readonly int[] Capture={0,12,18,24}, Income={0,6,10,16}, Cost={0,6,12};
@@ -34,10 +34,17 @@ partial class Hunter:Pawn {
     public double attackAt=-10,attackAngle;
     public string worldFog="";
     readonly byte[] worldCells=new byte[1250]; // 100 × 100 cells, 82 units per cell
+    // Reveal a cell as soon as the sight circle touches it. An object near
+    // the front edge of the cell can be seen before its centre is in range.
+    static bool InSightCell(double dx,double dy,double halfSize,int radius){
+        dx=Math.Max(0,Math.Abs(dx)-halfSize);
+        dy=Math.Max(0,Math.Abs(dy)-halfSize);
+        return dx*dx+dy*dy<=radius*radius;
+    }
     double worldX=-9999,worldY;
     public void ExploreWorld(Body center,int radius){
         if(center==this){
-            if(Math.Abs(x-worldX)+Math.Abs(y-worldY)<12)return;
+            if(x==worldX&&y==worldY)return;
             worldX=x;worldY=y;
         }
         int cx=(int)((center.x+MoonRules.Edge)/82),cy=(int)((center.y+MoonRules.Edge)/82);
@@ -46,7 +53,7 @@ partial class Hunter:Pawn {
         for(int j=Math.Max(0,cy-span);j<=Math.Min(99,cy+span);j++){
             for(int i=Math.Max(0,cx-span);i<=Math.Min(99,cx+span);i++){
                 double dx=i*82+41-MoonRules.Edge-center.x,dy=j*82+41-MoonRules.Edge-center.y;
-                if(dx*dx+dy*dy>radius*radius)continue;
+                if(!InSightCell(dx,dy,41,radius))continue;
                 int index=j*100+i,mask=1<<(index%8);
                 if((worldCells[index/8]&mask)!=0)continue;
                 worldCells[index/8]|=(byte)mask;
@@ -62,18 +69,27 @@ partial class Hunter:Pawn {
     public int route;
     public bool returning,vault;
     public string explored="";
+    public int viewX=720,viewY=450;
+    public bool FarmCharted(Body b){
+        if(Math.Abs(b.x)>MoonRules.FarmX||Math.Abs(b.y)>MoonRules.FarmY)return false;
+        int col=Math.Min(67,(int)((b.x+MoonRules.FarmX)/40));
+        int index=col+68*(int)((b.y+MoonRules.FarmY)/40);
+        return (fog[index/8]&(1<<(index%8)))!=0;
+    }
     readonly byte[] fog=new byte[(68*47+7)/8];
     double lastX=-9999,lastY;
     public void Explore(){
-        if(Math.Abs(x-lastX)+Math.Abs(y-lastY)<10)return;
+        if(x==lastX&&y==lastY)return;
         lastX=x;lastY=y;
         bool changed=false;
+        int firstCol=Math.Max(0,(int)((x+MoonRules.FarmX-MoonRules.Sight)/40)-1);
+        int lastCol=Math.Min(67,(int)((x+MoonRules.FarmX+MoonRules.Sight)/40));
         for(int j=0;j<47;j++){
             double dy=j*40+20-MoonRules.FarmY-y;
-            if(Math.Abs(dy)>MoonRules.Sight)continue;
-            for(int i=0;i<68;i++){
+            if(Math.Abs(dy)>MoonRules.Sight+20)continue;
+            for(int i=firstCol;i<=lastCol;i++){
                 double dx=i*40+20-MoonRules.FarmX-x;
-                if(dx*dx+dy*dy>MoonRules.Sight*MoonRules.Sight)continue;
+                if(!InSightCell(dx,dy,20,MoonRules.Sight))continue;
                 int index=j*68+i,mask=1<<(index%8);
                 if((fog[index/8]&mask)!=0)continue;
                 fog[index/8]|=(byte)mask;changed=true;
@@ -111,6 +127,7 @@ partial class Dominion {
     readonly List<Body> rocks=new List<Body>();
     readonly List<SpawnZone> zones=new List<SpawnZone>();
     readonly Random rng;
+    readonly int scenerySeed;
     int serial=10000;
     public double clock;
     public int winner;
@@ -151,6 +168,7 @@ partial class Dominion {
                players.All(h=>h.home.Dist(b)>300))rocks.Add(b);
         }
         foreach(var zone in zones)Populate(zone);
+        scenerySeed=rng.Next();
     }
     void Tower(double x,double y,bool starter=false){
         var t=new Stronghold{x=x,y=y,id=++serial,starter=starter,stock=starter?MoonRules.Income[1]:0};
@@ -188,6 +206,24 @@ partial class Dominion {
     }
     bool Visible(Hunter h,int room,Body b){
         return room==0?Sees(h,b):room>0&&room==h.room&&Alive(h)&&h.Dist(b)<=MoonRules.Sight;
+    }
+    // Keep monsters in explored, on-screen cells live. This grants neither
+    // exploration nor targeting range and never extends PvP vision.
+    bool BeastVisible(Hunter h,Beast m){
+        if(Visible(h,m.room,m))return true;
+        if(!Alive(h)||m.room!=h.room||h.room<0||
+            Math.Abs(h.x-m.x)>h.viewX+90||Math.Abs(h.y-m.y)>h.viewY+90)return false;
+        return h.room>0?h.FarmCharted(m):h.Charted(m);
+    }
+    bool KnownLoot(Hunter h,Treasure drop){
+        if(h.outOfPlay||drop.until<=clock)return false;
+        if(drop.room<0)return h.room==drop.room;
+        int viewer=1<<h.flag;
+        if(Visible(h,drop.room,drop)){
+            drop.seenBy|=viewer;
+            return true;
+        }
+        return h.room==drop.room&&(drop.seenBy&viewer)!=0;
     }
     void Control(Stronghold t){
         if(clock+1e-7>=t.next){
@@ -234,10 +270,6 @@ partial class Dominion {
     }
     void ExploreOverworld(Hunter h){
         h.ExploreWorld(h,MoonRules.Sight);
-        // Tower centres can be visible even when the centre of their map cell is outside sight.
-        foreach(var tower in towers){
-            if(!h.Charted(tower)&&Sees(h,tower))h.ExploreWorld(tower,59);
-        }
     }
     void Travel(Hunter h,int room){
         foreach(var b in bolts)if(b.shooter==h)b.end=0;
@@ -266,6 +298,8 @@ partial class Dominion {
         if(c.op=="walk"){
             if(double.IsNaN(c.x)||double.IsNaN(c.y)||Math.Abs(c.x)>1||Math.Abs(c.y)>1)return;
             h.vx=c.x;h.vy=c.y;h.stale=0;
+            h.viewX=Math.Max(720,Math.Min(2048,c.viewX));
+            h.viewY=Math.Max(450,Math.Min(1440,c.viewY));
             if(c.x!=0||c.y!=0)h.dir=Math.Atan2(c.y,c.x);
             h.manual=c.rule==1;
             h.aimed=h.manual&&(c.slot!=0||c.level!=0);
@@ -359,7 +393,7 @@ partial class Dominion {
         if(seat==null)return new JavaScriptSerializer().Serialize(new {realm=true,phase,round,me=0,msg,url=Server.link});
         var h=players.First(p=>p.seat==seat);
         var data=new {
-            realm=true,developer=developer&&!seat.bot,solo=players.Any(p=>p.seat.bot),host,round,phase,me=h.id,session=seat.session,url=Server.link,msg,
+            realm=true,scenerySeed,developer=developer&&!seat.bot,solo=players.Any(p=>p.seat.bot),host,round,phase,me=h.id,session=seat.session,url=Server.link,msg,
             t=(int)(clock*1000),winner,result,edge=Edge,sight=MoonRules.Sight,farm=new[]{MoonRules.FarmX,MoonRules.FarmY,MoonRules.FarmDoor},count=towers.Count,alive=players.Count(p=>!p.outOfPlay),
             finalist=leader==null?"":leader.seat.name,hold=leader==null?0:Seconds(deadline-clock),
             prices=MoonRules.SkillPrices,
@@ -368,20 +402,23 @@ partial class Dominion {
                 h.vault,worldFog=h.room==0?h.worldFog:null,explored=h.room>0?h.explored:null,maxed=towers.Count(t=>t.owner==h&&t.Maxed),
                 h.hearts,h.level,h.xp,need=MoonRules.Need(h.level),h.points,h.active,h.ranks,h.revision,h.notice,h.note,h.manual,h.aimed,
                 h.coins,h.gold,h.ore,h.bank,h.storedOre,h.forges,h.enchanted,h.outOfPlay,h.cause,h.target,held=towers.Count(b=>b.owner==h),
+                potionWait=Seconds(h.potionReady-clock),potionCooldown=Gear.PotionCooldown,
                 curse=Seconds(h.curse),revive=Seconds(h.revive),cast=Seconds(h.cast),dash=Seconds(h.dash),combat=Seconds(h.combat),
-                stats=new {h.Attack,h.Speed,h.Interval,h.Reduction,h.Cooldown},
+                stats=new {h.Attack,h.Speed,h.Interval,h.Reduction,h.Cooldown,h.SkillBonus},
+                baseStats=new double[]{Balance.HP[h.Hero]+h.NodesAt(3)*4,Balance.Damage[h.Hero]+h.NodesAt(2),
+                    Balance.Speed[h.Hero]+h.NodesAt(4)*3,0,Balance.Interval[h.Hero],12-.11*h.ranks[h.active],0},
                 bag=h.bag.Where(i=>h.vault||i.place!=-2).Select(ItemView),shop=h.room<0?h.shop.Select(ItemView):null,stock=Seconds(h.refresh-clock)},
             landmarks=h.room!=0?null:towers.Where(h.Charted).Select(XY),
             entrances=h.room!=0?null:players.Where(p=>h.Charted(p.home)).Select(p=>XY(p.home)),
-            bases=players.Where(p=>Sees(h,p.home)).Select(p=>new {p.flag,at=XY(p.home)}),
+            bases=players.Where(p=>Sees(h,p.home)||h.room==0&&h.Charted(p.home)).Select(p=>new {p.flag,at=XY(p.home)}),
             towers=towers.Where(t=>Sees(h,t)).Select(t=>new {at=XY(t),number=towers.IndexOf(t)+1,opening=t.openUntil>clock,underAttack=t.claim!=null,owner=t.owner==null?-1:t.owner.flag,
                 name=t.owner==null?"Нейтральная":t.owner.seat.name,t.building,t.guardLevel,t.stock,
                 left=Seconds(t.next-clock),progress=(int)(100*t.progress/t.Required),t.contested,
                 guards=t.defenders.Count(m=>m.hp>0),need=t.Required}),
             units=players.Where(p=>Alive(p)&&(p==h||p.room==0&&p.hidden<=0&&Sees(h,p))).Cast<Pawn>()
-                .Concat(beasts.Where(m=>m.hp>0&&Visible(h,m.room,m))).Select(p=>UnitView(p,h)),
+                .Concat(beasts.Where(m=>m.hp>0&&BeastVisible(h,m))).Select(p=>UnitView(p,h)),
             rocks=rocks.Where(o=>Sees(h,o)||h.room==0&&h.Charted(o)).Select(XY),
-            loot=drops.Where(d=>Visible(h,d.room,d)).Select(d=>new {at=XY(d),d.room,d.id,d.xp,d.gold,d.ore,gear=ItemView(d.item),left=Seconds(d.until-clock)}),
+            loot=drops.Where(d=>KnownLoot(h,d)).Select(d=>new {at=XY(d),d.room,d.id,d.xp,d.gold,d.ore,gear=ItemView(d.item),left=Seconds(d.until-clock)}),
             fx=effects.Where(e=>Visible(h,e.room,e)).Select(e=>new {at=XY(e),e.room,e.type,e.size,left=Seconds(e.end-clock),e.id}),
             shots=bolts.Where(b=>Visible(h,b.room,b)).Select(b=>new {at=XY(b),b.room,b.color,angle=Math.Atan2(b.vy,b.vx)}),
             encounter=EventView(h)
@@ -395,15 +432,17 @@ partial class Dominion {
     Body site;
     double nextFind=25,nextEvent=MoonRules.EventGap,started;
     int eventType=-1;
+    int siteSeenBy;
     readonly List<Beast> wave=new List<Beast>();
     readonly List<Hunter> customers=new List<Hunter>();
     void UpdateEvent(){
         if(clock>=nextFind){
             nextFind+=35;
             var spot=At(rng.Next(-3800,3801),rng.Next(-3800,3801));
-            if(rocks.All(b=>b.Dist(spot)>60))ScatterGear(spot,0,Create(0,9,1));
+            if(rocks.All(b=>b.Dist(spot)>60))ScatterGear(spot,0,DropPotion());
         }
         if(clock>=nextEvent){
+            siteSeenBy=0;
             started=clock;nextEvent+=MoonRules.EventGap;
             eventType=eventType<0?rng.Next(Events.Length):(eventType+1+rng.Next(Events.Length-1))%Events.Length;
             site=At(rng.Next(-2600,2601),rng.Next(-2600,2601));
@@ -434,14 +473,18 @@ partial class Dominion {
             else if(eventType==0){
                 h.Say("Скидка 25% до обновления товаров");
                 foreach(var g in h.shop)if(!g.lunar)g.price=g.price*3/4;
-            }else ScatterGear(site,0,Create(h.Hero,rng.Next(9),h.level,true));
+            }else ScatterGear(site,0,DropEquipment(h.Hero,rng.Next(9),h.level));
             EndEvent();
         }
         h.events++;DropExperience(h,0,6);
     }
     object EventView(Hunter h){
         if(site==null)return null;
+        bool visible=Sees(h,site);
+        int viewer=1<<h.flag;
+        if(visible&&(eventType!=0||clock-started>=60))siteSeenBy|=viewer;
+        bool known=visible||(h.room==0&&!h.outOfPlay&&(siteSeenBy&viewer)!=0);
         return new {name=Events[eventType],district=Region(site),kind=eventType,left=Seconds(started+120-clock),
-            at=Sees(h,site)?XY(site):null,used=customers.Contains(h)};
+            at=known?XY(site):null,used=customers.Contains(h)};
     }
 }

@@ -4,21 +4,26 @@ const GOLD = Color("#ffda98")
 const PAPER = Color("#f6e1ca")
 const MUTED = Color("#baa7b6")
 const MINT = Color("#83ead0")
+const GAIN = Color("#76e677")
+const INACTIVE = Color("#a7a5af")
 const RED = Color("#ff796b")
 const INK = Color("#100c19f9")
 const BORDER = Color("#725046")
 const PANEL = Rect2(752, 36, 658, 770)
 const MID = Vector2(720,450)
 const TITLE_FONT = preload("res://assets/DejaVuSerif-Bold.ttf")
-const UNITS = preload("res://assets/units.png")
-const ITEMS = preload("res://assets/gear.png")
+const CREATURES = preload("res://assets/creatures.png")
+const ITEMS = preload("res://assets/equipment.png")
+const OUTFITS = preload("res://assets/outfits.png")
+var kits=JSON.parse_string(FileAccess.get_file_as_string("res://assets/kits.json"))
 const TITLE = preload("res://assets/title.png")
 const CAVE = preload("res://assets/cave.png")
 const FARM = preload("res://assets/farm.png")
 const PROPS = preload("res://assets/props.png")
 const GATE = preload("res://assets/gate.png")
 const CHESTS = preload("res://assets/chests.png")
-const LAND = [preload("res://assets/land0.png"),preload("res://assets/land1.png"),preload("res://assets/land2.png"),preload("res://assets/land3.png")]
+const LAND = preload("res://assets/wild_ground.png")
+const WILDS = preload("res://assets/wilds.png")
 var db = JSON.parse_string(FileAccess.get_file_as_string("res://assets/catalog.json"))
 var state := {}
 var player := {}
@@ -101,27 +106,51 @@ func bar(area,amount,color):
 	draw_rect(Rect2(area.position,Vector2(area.size.x*clampf(amount,0,1),area.size.y)),color)
 
 func actor(sprite_id, facing, frame, pos, scale_factor, tint=Color.WHITE):
-	var col = int(facing)*3+frame if sprite_id<6 else int(sprite_id)-6
-	var row = int(sprite_id) if sprite_id<6 else 6+frame
-	var src = Rect2(32*col,32*row,32,32)
-	var origin = pos-Vector2(16,30)*scale_factor
-	draw_texture_rect_region(UNITS,Rect2(origin,Vector2(32,32)*scale_factor),src,tint)
+	draw_costume(int(sprite_id),int(facing),frame,pos,scale_factor,tint,[0,0,0,0])
+
+func dressed_actor(u,face,frame,body,factor,tint):
+	draw_costume(int(u.sprite),face,frame,body,factor,tint,u.get("outfit",[0,0,0,0]))
+
+func draw_costume(hero,face,frame,body,factor,tint,pieces):
+	var scale_pose=factor/3.0
+	var dest=Rect2((body-Vector2(40,70)*scale_pose).round(),Vector2(80,80)*scale_pose)
+	for layer in 4:
+		var kit=int(pieces[[3,1,2,0][layer]])
+		var row=hero*6+(kit if kit>=0 else 5)
+		var col=layer*12+face*3+frame
+		draw_texture_rect_region(OUTFITS,dest,Rect2(col*80,row*80,80,80),tint)
 
 func icon(item,center,extent=42,tint=Color.WHITE):
-	var row = int(item.hero) if item.hero>=0 else 6
-	var col = 10 if item.heavy else int(item.slot)
+	var row = int(item.hero)*5+int(item.get("kit",0)) if item.hero>=0 else 0
+	if item.slot==9: row=int(item.get("rarity",0))
+	var col = 10 if item.heavy else int(item.get("design",item.slot))
 	var side = Vector2.ONE*extent
-	draw_texture_rect_region(ITEMS,Rect2(center-side/2,side),Rect2(col*24,row*24,24,24),tint)
+	draw_texture_rect_region(ITEMS,Rect2((center-side/2).round(),side),Rect2(col*64,row*64,64,64),tint)
+
+func potion_timer(item,area):
+	if item.slot!=9 or not player.get("potionWait",0): return
+	var wait=int(player.potionWait)
+	var center=area.get_center()
+	draw_rect(area.grow(-2),Color("#0c0819a8"))
+	draw_arc(center,14,-PI/2,-PI/2+TAU*wait/player.potionCooldown,32,GOLD,2)
+	caption(str(wait),center+Vector2(0,5),GOLD,16)
+
+func quantity(item,corner):
+	if item.slot!=9: return
+	var count=int(item.get("count",1))
+	var width=22 if count>9 else 15
+	paint_box(Rect2(corner-Vector2(width,17),Vector2(width,17)),INK,Color.TRANSPARENT)
+	text_at(count,corner.x-width,corner.y-4,13,GOLD if count==16 else PAPER,width,1)
 
 func item_name(item):
 	var slot = int(item.slot)
+	if slot==9:
+		return {0:"Малое зелье",2:"Среднее зелье",3:"Большое зелье"}.get(int(item.get("rarity",0)),"Зелье")
 	if slot==0:
 		if item.heavy:
 			return ["Длинный лук","Посох пламени","Двуручный клинок","Глефа","Кристальный посох","Боевой молот"][item.hero]
 		return db.moonWeapons[item.hero]
-	if slot==1:
-		return "Кинжал" if item.hero==3 else "Щит"
-	if slot<6 and item.hero>=0: return db.moonSlots[slot]+" · "+db.moonSets[item.hero]
+	if slot==1: return ["Колчан","Гримуар","Щит","Кинжал","Фолиант","Баклер"][item.hero]
 	return db.moonSlots[slot]
 
 func flag_color(index):
@@ -141,7 +170,7 @@ func world_center():
 
 func camera_zoom():
 	if player.room<0:
-		return 1.62 if sheet else 1.72
+		return minf(1.62,(PANEL.position.x+2*position.x)/680.0) if sheet else 1.72
 	return 1.0
 
 func sidebar_width():
@@ -151,7 +180,10 @@ func view_offset():
 	if player.room<0:
 		var follow=Vector2(0.52 if sheet else 0.30,0.41)
 		var offset=world_center()-camera_position()*follow*camera_zoom()
-		if not sheet:
+		if sheet:
+			var margin=335*camera_zoom()
+			offset.x=clampf(offset.x,margin-position.x,PANEL.position.x+position.x-margin)
+		else:
 			# Keep both door captions clear of the HUD as the player walks across the room.
 			var sidebar=sidebar_width()+19
 			var left=-position.x+(sidebar if map_left else 0)
@@ -181,6 +213,48 @@ func wrapped(value,width,size=16):
 		rows.append(line)
 	return rows
 
+func draw_equipment_card():
+	var width=394
+	var heights={"title":36,"subtitle":31,"heading":35}
+	var height=20
+	for row in card:
+		height+=heights.get(row[3] if row.size()>3 else "",24)
+	var x=PANEL.position.x+panel_offset().x-width-14
+	var y=clampf(point.y-42,12-position.y,888+position.y-height)
+	var avatar=view_offset()+here()*camera_zoom()
+	if Rect2(x,y,width,height).grow(42).has_point(avatar-Vector2(0,20)):
+		var away=avatar.x-width-60
+		if away>=12-position.x: x=minf(x,away)
+	var rect=Rect2(Vector2(x,y).round(),Vector2(width,height))
+	draw_rect(rect.grow(5),Color("#08051088"))
+	paint_box(rect,Color("#15111efc"),Color("#62505b"))
+	x=rect.position.x
+	y=rect.position.y
+	draw_rect(Rect2(x+1,y+1,width-2,3),card[0][2])
+	paint_box(Rect2(x+15,y+11,49,49),Color("#2b2030"),card[0][2])
+	icon(card[0][4],Vector2(x+39,y+35),45)
+	y+=4
+	for row in card:
+		var style=row[3] if row.size()>3 else ""
+		if style=="title":
+			text_at(row[0],x+78,y+28,20,row[2],width-90,0,true)
+		elif style=="subtitle":
+			text_at(row[0],x+78,y+15,14,row[2],width-90)
+		elif style=="heading":
+			draw_rect(Rect2(x+1,y+4,width-2,28),Color("#2b2030"))
+			text_at(row[0],x+16,y+24,16,GOLD)
+			text_at(row[1],x+16,y+24,14,PAPER,width-32,2)
+		elif style=="" and " → " in row[1]:
+			var values=row[1].split(" → ")
+			text_at(row[0],x+17,y+18,15,PAPER if row[2]!=INACTIVE else INACTIVE)
+			text_at(values[0],x+166,y+18,15,INACTIVE,86,2)
+			text_at("→",x+253,y+18,15,row[2],32,1)
+			text_at(values[1],x+285,y+18,15,row[2],width-302,2)
+		else:
+			text_at(row[0],x+17,y+18,15,row[2],width-34)
+			if row[1]: text_at(row[1],x+17,y+18,15,row[2],width-34,2)
+		y+=heights.get(style,24)
+
 func draw_notice():
 	if Time.get_ticks_msec()<message_end:
 		var width=clampf(ThemeDB.fallback_font.get_string_size(message,0,-1,16).x+42,250,890)
@@ -190,11 +264,15 @@ func draw_notice():
 		caption(message,Vector2(center,top+26),GOLD)
 	if not drag.is_empty():
 		icon(drag,point,50)
+		quantity(drag,point+Vector2(24,24))
 		return
 	if not card and tip:
 		for line in wrapped(tip,338):
 			card.append([line,"",GOLD if not card else PAPER])
 	if not card: return
+	if card[0].size()>3 and card[0][3]=="title":
+		draw_equipment_card()
+		return
 	var h=30+card.size()*25
 	for row in card:
 		if row[0]=="": h-=12

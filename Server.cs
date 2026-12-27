@@ -70,6 +70,8 @@ class Peer {
     }
 }
 class Command {
+    public int kit{get;set;} public int amount{get;set;}
+    public int viewX{get;set;} public int viewY{get;set;}
     public Command(){choice=-1;rule=-1;}
     public string op{get;set;} public string name{get;set;} public int hero{get;set;}
     public double x{get;set;} public double y{get;set;} public int choice{get;set;}

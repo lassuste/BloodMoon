@@ -7,11 +7,15 @@ var walk_time := 0.0
 var last_motion = Vector2.ZERO
 var press_origin := Vector2.ZERO
 var clicked := []
-var speakers := []
+var battle_audio = preload("res://BattleAudio.gd").new()
 var sounds := {}
 var voice = AudioStreamPlayer.new()
 var active_round := -1
-var voice_left := 0.0
+const VOICES="res://assets/lines/"
+var lines_by_name={}
+var last_line={}
+var next_hurt=0.0
+var next_alert=0.0
 var result_index := 0
 var music = AudioStreamPlayer.new()
 var ambience = AudioStreamPlayer.new()
@@ -24,25 +28,27 @@ func volume(group):
 
 func mix_audio():
 	music.volume_db=volume("music")-7
-	ambience.volume_db=volume("ambient")-10
-	voice.volume_db=volume("fight")-2
-	for source in speakers:
-		if source.playing: source.volume_db=volume(source.get_meta("group"))
+	ambience.volume_db=volume("ambient")-(19 if ambience.stream==CAVE_SOUND else 10)
+	voice.volume_db=volume("fight")-4
+	battle_audio.set_levels(preferences)
 
 func set_ambience():
 	var stream=CAVE_SOUND if player.room<0 else FOREST_SOUND
 	if stream!=ambience.stream or not ambience.playing:
 		ambience.stream=stream
+		mix_audio()
 		ambience.play()
 	if not music.playing: music.play()
 
 
 func _ready():
 	add_child(lava)
+	add_child(battle_audio)
 	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	Engine.max_fps = 120
 	get_window().min_size = Vector2i(960,600)
 	settings.load("user://settings.cfg")
+	hero_lines=settings.get_value("audio","hero_lines",true)
 	for k in bindings:
 		bindings[k]=settings.get_value("keys",k,bindings[k])
 	for k in preferences:
@@ -56,16 +62,14 @@ func _ready():
 	setup_edit(endpoint,Vector2(83,656),Vector2(300,45),"IPv4 сервера и порт","",32)
 	net.snapshot.connect(receive)
 	net.failed.connect(disconnected)
-	voice.stream=preload("res://assets/voices.mp3")
+	for file in ResourceLoader.list_directory(VOICES):
+		if file.ends_with(".wav"):
+			lines_by_name[file.get_basename()]=load(VOICES+file)
 	add_child(music)
 	add_child(ambience)
 	music.stream=TRACK
 	mix_audio()
 	add_child(voice)
-	for i in 12:
-		var sound=AudioStreamPlayer.new()
-		add_child(sound)
-		speakers.append(sound)
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--connect="):
 			endpoint.text=arg.trim_prefix("--connect=")
@@ -89,6 +93,7 @@ func setup_edit(edit,pos,extent,placeholder,initial,limit):
 	edit.add_theme_stylebox_override("normal",style)
 
 func save_settings():
+	settings.set_value("audio","hero_lines",hero_lines)
 	for k in preferences: settings.set_value("audio",k,preferences[k])
 	for k in bindings: settings.set_value("keys",k,bindings[k])
 	settings.set_value("play","hero",hero)
@@ -107,10 +112,11 @@ func begin(solo,local,developer:=false):
 	net.begin(nickname.text,hero,"" if local else endpoint.text.strip_edges(),solo,developer)
 
 func stop_audio():
+	split={}
 	music.stop()
 	ambience.stop()
 	voice.stop()
-	for source in speakers: source.stop()
+	battle_audio.reset()
 
 func disconnected(reason):
 	stop_audio()
@@ -144,29 +150,20 @@ func tone(freq,end,length=0.16,group="fight"):
 			samples.encode_s16(j*2,int(3800*(1-u)*(sin(phase)+sin(phase*2.01)*0.27)))
 		wave.data=samples
 		sounds[key]=wave
-	for source in speakers:
-		if not source.playing:
-			source.set_meta("group",group)
-			source.volume_db=volume(group)
-			source.stream=sounds[key]
-			source.play()
-			break
+	battle_audio.play_stream(sounds[key],group)
 
-func say(index):
-	voice.play(index*1.5)
-	voice_left=1.46
-
-const CALLS=[[246,100,430,0.12],[1650,2750,1320,0.09],[360,110,210,0.17],
-	[520,830,360,0.56],[885,185,76,0.18],[98,45,126,0.36],[165,418,89,0.19],
-	[72,245,162,0.15],[52,106,38,0.51],[380,710,956,0.31],[1203,530,1550,0.10]]
-
-func mob_sound(sprite,attack):
-	var c=CALLS[int(sprite)-6]
-	if attack:
-		tone(c[0],c[1],c[3])
-		tone(c[1],c[2],c[3]*1.3)
-	else:
-		tone(c[0],c[2],c[3]*0.55,"ambient")
+func say(event):
+	if not hero_lines or AudioServer.is_bus_mute(0) or not preferences.fight: return
+	if voice.playing and event in ["dash","hurt","alert"]: return
+	var key=event
+	if event in ["cast","dash","hurt"]:
+		key="%d_%s"%[player.hero,event]
+		if event!="hurt":
+			last_line[key]=1-last_line[key] if last_line.has(key) else randi_range(0,1)
+			key+=str(last_line[key])
+	if not lines_by_name.has(key): return
+	voice.stream=lines_by_name[key]
+	voice.play()
 
 func receive(data):
 	var old=player
@@ -189,12 +186,20 @@ func receive(data):
 	if data.get("hold",0)>0 and previous.get("hold",0)==0:
 		tone(660,155,1.2)
 	if reset:
+		battle_audio.reset()
+		voice.stop()
+		if active_round==int(data.round) and player.hp and old.get("hp",0):
+			battle_audio.cue("door",-8.0,"ambient")
 		if active_round!=int(data.round):
+			next_alert=0.
+			next_hurt=0.
 			map_zoom=1
 			dev_class=int(player.hero)
 			dev_slot=0
 			dev_tier=0
 			dev_level=0
+			dev_kit=0
+			dev_count=1
 		result_index=0
 		tower_lids.clear()
 		kick_time=0
@@ -214,6 +219,10 @@ func receive(data):
 	if not player.vault and old.get("vault",false):
 		drag={}
 		selected=0
+	if split:
+		var source=item_by_id(split.id)
+		if sheet!="bag" or not source or source.place!=split.source or source.count!=split.total or old.vault!=player.vault:
+			split={}
 	if player.note!="" and player.notice!=old.get("notice",0): toast(player.note)
 	previous_positions.clear()
 	received_at=clock
@@ -224,29 +233,21 @@ func receive(data):
 		for t in state.towers:
 			if t.underAttack and t.owner==player.flag and not t.number in attacked:
 				tone(590,180,0.65)
+				if clock>=next_alert:
+					next_alert=clock+12.
+					say("alert")
 		if state.encounter and not previous.encounter: tone(450,900,0.5)
-		var hits={}
-		var winds={}
+		var prior_units={}
 		for u in previous.units:
 			previous_positions[u.id]=xy(u.at)
-			winds[u.id]=u.wind!=null
-			hits[u.id]=u.hit
-		var arrivals=0
-		for u in state.units:
-			if u.room!=player.room: continue
-			if u.hit and not hits.get(u.id,false): tone(160,60,0.1)
-			if u.sprite>=6:
-				if u.wind and not winds.get(u.id,false): mob_sound(u.sprite,true)
-				elif not winds.has(u.id) and arrivals<2:
-					mob_sound(u.sprite,false)
-					arrivals+=1
-		var seen={}
-		for fx in previous.fx: seen[fx.id]=true
-		for fx in state.fx:
-			if fx.room==player.room and not seen.has(fx.id) and fx.type>=10:
-				tone(270+fx.type*14,760+(fx.type-10)*105,0.32)
-		if player.cast>old.cast: say(int(player.hero)*2)
-		elif player.dash>old.dash: say(int(player.hero)*2+1)
+			prior_units[u.id]=u
+		if data.phase==2 and player.hp:
+			battle_audio.snapshot(data,previous,prior_units)
+			if player.cast>old.cast: say("cast")
+			elif player.dash>old.dash: say("dash")
+			elif player.max==old.max and player.hp<old.hp and player.hp<=player.max*.35 and clock>=next_hurt:
+				next_hurt=clock+9.
+				say("hurt")
 		if player.level>old.level:
 			upgraded_at=clock
 			tone(523,1046,0.64)
@@ -254,17 +255,14 @@ func receive(data):
 		elif player.xp>old.xp: tone(714,980,0.10)
 		if player.hp<old.hp:
 			kick_time=0.17
-			tone(140,46)
-		if player.vault and not old.vault: tone(265,690,0.3)
 		if player.held!=old.held: tone(350,800,0.5)
+	if data.phase==5 and previous.get("phase")==2 and data.winner:
+		say("won" if data.winner==player.id else "lost")
 	update_fog()
 
 func _process(delta):
 	position=(get_viewport_rect().size-MID*2)*0.5
 	clock+=delta
-	if voice_left>0:
-		voice_left-=delta
-		if voice_left<=0: voice.stop()
 	net.poll()
 	point=get_local_mouse_position()
 	nickname.visible=state.is_empty() and not net.status and not sheet
@@ -294,31 +292,36 @@ func walk():
 	last_motion=movement()
 	walk_time=0.05
 	var aim=ground_aim() if manual() else Vector2.ZERO
-	net.send("walk",{"x":last_motion.x,"y":last_motion.y,"rule":int(manual()),"slot":int(aim.x),"level":int(aim.y)})
+	var half=get_viewport_rect().size*.5
+	net.send("walk",{"x":last_motion.x,"y":last_motion.y,"rule":int(manual()),"slot":int(aim.x),"level":int(aim.y),
+		"viewX":ceili(half.x+absf(world_center().x-MID.x)),"viewY":ceili(half.y)})
 
 func nearby():
+	var best=95.0
+	var result=[]
+	for d in state.loot:
+		if d.room!=player.room or d.xp: continue
+		var distance=near(d.at)
+		if distance>best or (result and distance==best): continue
+		best=distance
+		result=["take",item_name(d.gear) if d.gear else "Ресурсы",d.id,d.at]
+	if result: return result
 	if player.room<0:
 		if near([-255,0])<105: return ["door","На полигон"]
 		if near([255,0])<105: return ["door","В общий мир"]
-		if near([16,150])<95: return ["closeVault","Закрыть сундук"] if player.vault else ["vault","Личный сундук"]
+		if near([16,150])<=95: return ["closeVault","Закрыть сундук"] if player.vault else ["vault","Личный сундук"]
 		if near([0,-118])<95: return ["shop","Торговец"]
 		return []
-	if near([0,850] if player.room>0 else player.home)<105: return ["door","На базу"]
+	if near([0,state.farm[2]] if player.room>0 else player.home)<105: return ["door","На базу"]
 	var t = own_tower()
 	if t and t.stock and near(t.at)<=62: return ["chest","Забрать монеты"]
 	if not player.room and state.encounter and state.encounter.at and not state.encounter.used and near(state.encounter.at)<=100:
 		return ["event",["Защитить","Закрыть","Забрать","Реликвия","Амулет · 30 зол."][state.encounter.kind]]
-	var best=95.01
-	var result=[]
-	for d in state.loot:
-		if d.room==player.room and not d.xp and near(d.at)<best:
-			best=near(d.at)
-			result=["take",item_name(d.gear) if d.gear else "Ресурсы",d.id]
-	if result: return result
 	if t: return ["tower","Улучшения"]
 	return []
 
 func open_sheet(id):
+	split={}
 	if player and player.vault and sheet=="bag": net.action("closeVault")
 	sheet="" if sheet==id else id
 	waiting_key=""
@@ -392,12 +395,16 @@ func handle(action):
 			map_left=not map_left
 			save_settings()
 		"dev_class": dev_class=posmod(dev_class+arg,db.names.size())
-		"dev_slot": dev_slot=arg
+		"dev_slot":
+			dev_slot=arg
+			if arg==9 and dev_tier not in [0,2,3]: dev_tier=0
+		"dev_kit": dev_kit=posmod(dev_kit+arg,5)
+		"dev_count": dev_count=arg
 		"dev_tier": dev_tier=arg
 		"dev_level": dev_level=0 if arg==0 else clampi(item_level()+arg,1,100)
 		"dev_give":
 			if state.get("developer",false):
-				net.action("devItem",dev_slot,dev_tier,{"hero":dev_class,"level":item_level()})
+				net.action("devItem",dev_slot,dev_tier,{"hero":dev_class,"level":item_level(),"kit":dev_kit,"amount":dev_count if dev_slot==9 else 1})
 		"join":
 			if endpoint.text.strip_edges()=="": toast("Введите адрес сервера")
 			else: begin(false,false)
@@ -434,6 +441,10 @@ func handle(action):
 			if arg=="retrieve": category=0
 			net.action(arg,action[2] if action.size()>2 else 0,action[3] if action.size()>3 else 0)
 		"bind": waiting_key=arg
+		"hero_lines":
+			hero_lines=not hero_lines
+			if not hero_lines: voice.stop()
+			save_settings()
 		"sound":
 			AudioServer.set_bus_mute(0,not AudioServer.is_bus_mute(0))
 			save_settings()
@@ -442,7 +453,31 @@ func handle(action):
 			save_settings()
 		"fullscreen": fullscreen()
 
-func place_item(item):
+var drag_shift=false
+var split={}
+const SPLIT_BAR=Rect2(590,448,260,8)
+
+func transfer(item,op,cell,shift):
+	if shift and item.slot==9 and item.count>1:
+		var vault=op=="storeAt"
+		var quick=op=="belt"
+		var location="Быстрый слот" if quick else ("Сундук" if vault else "Рюкзак")
+		if quick and at_slot(-3-cell):
+			toast("Выберите пустой быстрый слот")
+			return
+		if not quick:
+			for other in player.bag:
+				if vault and other.place!=-2 or not vault and other.place<0: continue
+				var offset=int(other.vaultCell if vault else other.place)
+				if Rect2i(offset%8,offset/8,other.w,other.h).has_point(Vector2i(cell%8,cell/8)):
+					toast("Выберите пустую ячейку")
+					return
+		split={"id":item.id,"op":op,"cell":cell,"source":item.place,"total":int(item.count),
+			"amount":floori(item.count*.5),"sliding":false,"digits":"","location":location}
+		return
+	net.action(op,item.id,cell)
+
+func place_item(item,shift):
 	for box in targets:
 		if not box[0].has_point(point): continue
 		var dest=box[1]
@@ -451,23 +486,114 @@ func place_item(item):
 		match dest[0]:
 			"cell":
 				if dest[1]:
-					if player.vault: net.action("storeAt",item.id,dest[2])
+					if player.vault: transfer(item,"storeAt",dest[2],shift)
 				else:
 					var op={-1:"removeAt",-2:"retrieveAt"}.get(int(item.place),"move")
-					if item.place==-2: category=0
-					net.action(op,item.id,dest[2])
+					if item.place==-2 or item.slot==9: category=0
+					transfer(item,op,dest[2],shift)
 				return
 			"deposit_item":
 				if item.place==-1: toast("Сначала снимите предмет")
 				else: net.action("store",item.id)
+				return
 			"wear":
-				if item.slot!=dest[1]: toast("Предмет не подходит для этой ячейки")
+				if item.slot!=dest[1] and not (ring(item.slot) and ring(dest[1])): toast("Предмет не подходит для этой ячейки")
 				elif wear_block(item): toast(wear_block(item))
-				else: net.action("equip",item.id)
+				else: net.action("equip",item.id,dest[1])
+				return
 			"belt":
-				if item.place in [-1,-2]: toast("Сначала переместите предмет в рюкзак")
+				if item.place==-1 or item.place==-2 and item.slot!=9: toast("Сначала переместите предмет в рюкзак")
 				elif item.slot<6: toast("В быстрый слот можно поместить зелье или аксессуар")
-				else: net.action("belt",item.id,dest[1])
+				else: transfer(item,"belt",dest[1],shift)
+				return
+		return
+	if can_drop_here(item): net.action("drop",item.id)
+
+func can_drop_here(item):
+	return sheet=="bag" and item.place!=-2 and point.x<PANEL.position.x+panel_offset().x-12 and not hit_at(point) and not Rect2(-position,Vector2(350,196)).has_point(point)
+
+func draw_split():
+	targets.clear()
+	card=[]
+	tip=""
+	draw_rect(Rect2(-position,get_viewport_rect().size),Color("#080612aa"))
+	var area=Rect2(500,296,440,290)
+	draw_rect(area.grow(6),Color("#0906128c"))
+	paint_box(area,Color("#1a1424"),Color("#bd8c57"))
+	text_at("Разделить стопку",524,339,23,GOLD,-1,0,true)
+	button(Rect2(881,310,40,36),"×",["cancel_split"])
+	var item=item_by_id(split.id)
+	if not item: return
+	paint_box(Rect2(524,359,57,57),Color("#302031"))
+	icon(item,Vector2(552,387),48)
+	text_at(item_name(item_by_id(split.id))+"  ×  %d"%split.total,597,380,17,PAPER)
+	text_at("Останется  %d"%(split.total-split.amount),597,405,15,MUTED)
+	text_at(str(split.amount),799,397,31,MINT,110,1,true)
+	button(Rect2(525,432,42,40),"−",["adjust",-1],false,split.amount>1)
+	button(Rect2(873,432,42,40),"+",["adjust",1],false,split.amount<split.total-1)
+	var ratio=float(split.amount-1)/(split.total-2) if split.total>2 else .5
+	var thumb=SPLIT_BAR.position+Vector2(SPLIT_BAR.size.x*ratio,4)
+	paint_box(SPLIT_BAR,Color("#413146"))
+	draw_rect(Rect2(SPLIT_BAR.position,Vector2(thumb.x-SPLIT_BAR.position.x,8)),MINT)
+	draw_circle(thumb,11,INK)
+	draw_circle(thumb,9,GOLD)
+	draw_circle(thumb,4,Color("#76442f"))
+	targets.append([SPLIT_BAR.grow(12),["slide"]])
+	text_at("1",583,484,14,MUTED)
+	text_at(str(split.total-1),827,484,14,MUTED,32,2)
+	text_at(split.location,612,493,15,PAPER,216,1)
+	button(Rect2(525,518,165,44),"Отмена · Esc",["cancel_split"])
+	button(Rect2(700,518,215,44),"Разделить · Enter",["confirm_split"],true)
+
+func slide_to(x):
+	var ratio=clampf((x-SPLIT_BAR.position.x)/SPLIT_BAR.size.x,0,1)
+	split.amount=1+roundi((split.total-2)*ratio)
+	split.digits=""
+
+func split_input(event):
+	var change=0
+	var confirm=false
+	if event is InputEventKey and event.pressed:
+		match event.keycode:
+			KEY_ESCAPE: split={}; return
+			KEY_ENTER,KEY_KP_ENTER: confirm=true
+			KEY_LEFT,KEY_DOWN: change=-1
+			KEY_RIGHT,KEY_UP: change=1
+			KEY_BACKSPACE:
+				split.digits=split.digits.left(-1)
+				split.amount=maxi(1,int(split.digits))
+			_:
+				if event.unicode>=48 and event.unicode<=57:
+					var digit=String.chr(event.unicode)
+					var number=split.digits+digit
+					split.digits=digit if number.length()>2 or int(number)>=split.total else number
+					split.amount=clampi(int(split.digits),1,split.total-1)
+	if event is InputEventMouseMotion and split.sliding: slide_to(to_local(event.position).x)
+	if event is InputEventMouseButton:
+		var cursor=to_local(event.position)
+		if event.button_index==MOUSE_BUTTON_LEFT:
+			if not event.pressed:
+				if split.sliding: slide_to(cursor.x)
+				split.sliding=false
+				return
+			var hit=hit_at(cursor)
+			if not hit: return
+			match hit[1][0]:
+				"cancel_split": split={}; return
+				"slide": split.sliding=true; slide_to(cursor.x)
+				"adjust": change=hit[1][1]
+				"confirm_split": confirm=true
+		elif event.button_index==MOUSE_BUTTON_RIGHT: split={}; return
+		elif event.pressed and event.button_index==MOUSE_BUTTON_WHEEL_UP: change=1
+		elif event.pressed and event.button_index==MOUSE_BUTTON_WHEEL_DOWN: change=-1
+	if change:
+		split.amount=clampi(split.amount+change,1,split.total-1)
+		split.digits=""
+	if confirm:
+		net.action(split.op,split.id,split.cell,{"amount":split.amount})
+		split={}
+		selected=0
+
 
 func bind_key(code):
 	if code in [KEY_LEFT,KEY_RIGHT,KEY_UP,KEY_DOWN,KEY_F8,KEY_F11]:
@@ -480,6 +606,9 @@ func bind_key(code):
 	save_settings()
 
 func _input(event):
+	if split:
+		split_input(event)
+		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		if event.keycode==KEY_F8 and state.get("developer",false) and state.phase==2 and player.hp and not waiting_key:
 			open_sheet("dev")
@@ -516,6 +645,7 @@ func _input(event):
 	if event.button_index!=MOUSE_BUTTON_LEFT: return
 	var hit=hit_at(point)
 	if event.pressed:
+		drag_shift=event.shift_pressed
 		press_origin=point
 		clicked=hit
 		if hit.size()>2 and hit[2]: drag=hit[2]
@@ -523,7 +653,7 @@ func _input(event):
 			choose_target(false)
 	else:
 		if drag and press_origin.distance_to(point)>6 and player:
-			place_item(drag)
+			place_item(drag,drag_shift or event.shift_pressed)
 		elif hit and clicked and hit[1]==clicked[1]:
 			if drag: selected=0 if selected==drag.id else drag.id
 			else: handle(hit[1])
@@ -552,13 +682,20 @@ func _draw():
 	elif state.phase==5:
 		draw_results()
 	else:
+		var obj=nearby() if player.hp and sheet in ["","bag"] and not split else []
+		key_anchor=interaction_anchor(obj) if obj else Vector2.INF
 		draw_world()
-		draw_hud()
+		draw_hud(obj)
 	if sheet:
 		if not player: targets.clear()
 		draw_anchored(panel_offset(),panel)
 	if net.status and player: caption(net.status,MID,GOLD,22)
-	draw_notice()
+	if split:
+		draw_split()
+	else:
+		if drag and press_origin.distance_to(point)>6 and can_drop_here(drag):
+			caption("Отпустите на землю",point+Vector2.UP*37,GOLD)
+		draw_notice()
 
 func draw_menu():
 	text_at("BloodMoon II",81,135,58,GOLD,-1,0,true)
@@ -604,10 +741,10 @@ func draw_health():
 	bar(Rect2(33,84,304,6),player.xp/player.need,MINT)
 	draw_belt()
 
-func draw_hud():
+func draw_hud(obj):
 	draw_anchored(-position,draw_health)
 	var warning_y=830+position.y
-	if player.curse: caption("Проклятие · −10% урона · %d с"%player.curse,Vector2(world_center().x,warning_y+35),RED)
+	if player.curse: caption("Проклятие · −10%% урона · %d с"%player.curse,Vector2(world_center().x,warning_y+35),RED)
 	for t in state.towers:
 		if t.owner==player.flag and t.underAttack:
 			var center_x=world_center().x
@@ -619,7 +756,8 @@ func draw_hud():
 		var width=sidebar_width()
 		var x=19-position.x if map_left else 1440+position.x-width-19
 		var y=(199 if map_left else 18)-position.y
-		draw_anchored(Vector2(x,y),draw_sidebar.bind(width))
+		draw_anchored(Vector2(x,y),draw_sidebar.bind(width,obj))
+	if obj: draw_interaction()
 	if not player.hp:
 		targets.clear()
 		draw_rect(Rect2(-position,get_viewport_rect().size),Color("#0c0819b9"))
@@ -642,7 +780,31 @@ func draw_match_status():
 		paint_box(Rect2(center-177,153,354,40),Color("#702136"),GOLD)
 		caption(message_text,Vector2(center,179),GOLD,16)
 
-func draw_sidebar(width):
+func interaction_anchor(obj):
+	match obj[0]:
+		"shop": return Vector2(0,-224)
+		"take": return xy(obj[3])+Vector2.UP*(22+17/camera_zoom())
+		"vault","closeVault": return Vector2(16,72)
+		"door":
+			if player.room<0: return Vector2(-255 if player.x<0 else 255,-99)
+			if player.room>0: return Vector2(-55,state.farm[2]-85)
+			return xy(player.home)+Vector2.UP*172
+		"event": return xy(state.encounter.at)+Vector2.UP*81
+		"chest": return xy(own_tower().at)+Vector2.UP*71
+		"tower": return xy(own_tower().at)+Vector2.UP*198
+	return Vector2.ZERO
+
+func draw_interaction():
+	var key=key_name("interact")
+	var center=(view_offset()+key_anchor*camera_zoom()).round()
+	var width=maxf(22,ThemeDB.fallback_font.get_string_size(key,0,-1,14).x+10)
+	var box=Rect2(center-Vector2(width/2,11),Vector2(width,22))
+	paint_box(box.grow(2),Color("#0c0817cd"),Color.TRANSPARENT)
+	paint_box(box,Color("#241925"),GOLD)
+	text_at(key,box.position.x,center.y+5,14,GOLD,width,1)
+	draw_colored_polygon(PackedVector2Array([center+Vector2(-4,13),center+Vector2(4,13),center+Vector2(0,17)]),GOLD)
+
+func draw_sidebar(width,obj):
 	var map_box=Rect2(Vector2.ZERO,map_size(width))
 	map_view(map_box,true)
 	targets.append([map_box,["key","map"]])
@@ -650,7 +812,7 @@ func draw_sidebar(width):
 	button(Rect2(0,y,width*.46,33),key_name("map")+" · Карта",["key","map"])
 	button(Rect2(width*.46+4,y,width*.54-44,33),"Меню",["panel","options"],false,true,"Esc · Настройки")
 	button(Rect2(width-36,y,36,33),"?",["panel","help"],false,true,"Правила и управление")
-	if player.hp: draw_actions(width,y+40)
+	if player.hp: draw_actions(width,y+40,obj)
 
 func draw_belt():
 	for i in 2:
@@ -663,16 +825,17 @@ func draw_belt():
 		draw_rect(box.grow(-4),Color(edge,0.38),false,1)
 		if item:
 			icon(item,center+Vector2.DOWN*4,48)
+			potion_timer(item,box)
+			quantity(item,box.end-Vector2(4,4))
 		else:
 			draw_arc(center+Vector2.DOWN*4,11,0,TAU,5,Color(BORDER,0.8),2)
 		paint_box(Rect2(center.x-18,108,36,21),INK,edge)
 		text_at(key_name(id),center.x-18,124,14,GOLD,36,1)
 		if box.has_point(point):
 			tip=item_name(item) if item else "Быстрый слот · зелье или аксессуар"
-		targets.append([box,["key",id]])
+		targets.append([box,["key",id],item if sheet=="bag" else {}])
 
-func draw_actions(width,top):
-	var obj=nearby()
+func draw_actions(width,top,obj):
 	var rows=[]
 	if obj:
 		rows.append(["interact",obj[1]])
