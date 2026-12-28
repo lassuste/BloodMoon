@@ -1,6 +1,11 @@
 extends "res://BeastArt.gd"
 
-const EVENTS=preload("res://assets/events.png")
+const Regions=preload("res://SpriteRegions.gd")
+const FOLIAGE=preload("res://assets/foliage.png")
+const CAMP=preload("res://assets/camp.png")
+const RELICS=preload("res://assets/relics.png")
+const FORTS=preload("res://assets/forts.png")
+const LOOT_ART=preload("res://assets/loot.png")
 const FX_COLORS=["ffd982","ff793f","b9f272","ff6257","72cbff","bb89ff","63d6ff","fff5bc","b4fa52","ff5146"]
 const HERO_COLORS=["6ef1d4","ff8349","ffe798","c480fa","7edafa","b0a8ff"]
 const NIGHT=Color("#090612")
@@ -13,6 +18,9 @@ var key_anchor=Vector2.INF
 var fog_key := ""
 var kick_time := 0.0
 var fog_texture: ImageTexture
+var fog_cells: Image
+var fog_origin: Vector2
+var fog_cell_size: float
 var previous_positions := {}
 var received_at = 0.0
 var aim_mouse := false
@@ -20,14 +28,14 @@ var panel_mouse := false
 var tower_lids = {}
 var lava=preload("res://Lava.gd").new()
 var map_zoom := 1
-const PROP_NAMES=["fir","willow","ore","ruin","rock","dummy"]
+
 
 func bounds():
 	return Vector2(state.farm[0],state.farm[1]) if player.room>0 else Vector2.ONE*state.edge
 
 func update_lava():
 	if player and state.phase==2 and player.room>=0:
-		lava.follow(view_offset(),Rect2(-position,get_viewport_rect().size),bounds())
+		lava.follow(view_offset(),Rect2(-position,get_viewport_rect().size),fog_texture)
 	else:
 		lava.hide()
 
@@ -42,9 +50,9 @@ func torch(pos):
 	draw_rect(Rect2(pos-Vector2(3,5+pulse*2),Vector2(6,13+pulse*2)),Color("#fff6a6"))
 
 func animate_lids(delta):
-	chest_frame=move_toward(chest_frame,4 if player.vault else 0,delta*14)
+	chest_frame=move_toward(chest_frame,3 if player.vault else 0,delta*11)
 	for t in state.towers:
-		tower_lids[t.number]=move_toward(tower_lids.get(t.number,0),4 if t.opening else 0,delta*14)
+		tower_lids[t.number]=move_toward(tower_lids.get(t.number,0),3 if t.opening else 0,delta*11)
 
 func camera_position():
 	if previous_positions.has(player.id):
@@ -66,6 +74,7 @@ func charted(pos):
 func update_fog():
 	if player.room<0: return
 	var farm=player.room>0
+	lava.configure(bounds(),state.get("rim",""))
 	var key=player.explored if farm else player.get("worldFog","")
 	var current=[state.get("scenerySeed",0),player.room]
 	if layout_key!=current:
@@ -76,23 +85,38 @@ func update_fog():
 	chart_bits=Marshalls.base64_to_raw(key)
 	var width=68 if farm else 100
 	var height=47 if farm else 100
-	var mask=Image.create(width,height,false,Image.FORMAT_RGBA8)
-	mask.fill(NIGHT)
-	for n in mini(width*height,chart_bits.size()*8):
-		if chart_bits[n/8] & (1<<(n%8)):
-			mask.set_pixel(n%width,n/width,Color(NIGHT,0))
-	mask.resize(width*4,height*4,Image.INTERPOLATE_BILINEAR)
+	# The server appends the outside cells in scan order. Keep a closed
+	# one-cell frame so clamping on wide monitors never repeats lit pixels.
+	fog_cell_size=40. if farm else 82.
+	var pad=ceili(state.sight/fog_cell_size)
+	var frame=pad+1
+	fog_origin=-bounds()-Vector2.ONE*frame*fog_cell_size
+	fog_cells=Image.create(width+2*frame,height+2*frame,false,Image.FORMAT_RGBA8)
+	fog_cells.fill(NIGHT)
+	var extra=width*height
+	for y in range(-pad,height+pad):
+		for x in range(-pad,width+pad):
+			var n=y*width+x
+			if x<0 or y<0 or x>=width or y>=height:
+				n=extra
+				extra+=1
+			if n/8<chart_bits.size() and (chart_bits[n/8] & (1<<(n%8))):
+				fog_cells.set_pixel(x+frame,y+frame,Color(NIGHT,0))
+	var mask=fog_cells.duplicate()
+	mask.resize(mask.get_width()*4,mask.get_height()*4,Image.INTERPOLATE_BILINEAR)
 	if fog_texture and fog_texture.get_size()==Vector2(mask.get_size()):
 		fog_texture.update(mask)
 	else:
 		fog_texture=ImageTexture.create_from_image(mask)
+		lava.material.set_shader_parameter("fog_origin",fog_origin)
+		lava.material.set_shader_parameter("fog_size",Vector2(fog_cells.get_size())*fog_cell_size)
 	map_props.clear()
 	var obstacles=[]
 	if not farm:
 		for at in state.landmarks: obstacles.append(xy(at))
 		for at in state.entrances: obstacles.append(xy(at))
 	for prop in scenery:
-		if not charted(prop[0]): continue
+		if not charted(prop[0]) or lava.clearance(prop[0])<35: continue
 		# Reserve the full arch, stairs and a prop's crown on the field and map.
 		if farm and absf(prop[0].x)<155 and absf(prop[0].y-state.farm[2])<158: continue
 		var clear=true
@@ -102,9 +126,14 @@ func update_fog():
 				break
 		if clear: map_props.append(prop)
 
-func fog(area):
+func fog(area,focus=Vector2.ZERO,window=bounds()):
 	if fog_texture:
-		draw_texture_rect(fog_texture,area,false)
+		var ratio=4./fog_cell_size
+		draw_texture_rect_region(fog_texture,area,Rect2((focus-window-fog_origin)*ratio,window*2*ratio))
+
+func rim_charted(pos:Vector2):
+	var cell=Vector2i(((pos-fog_origin)/fog_cell_size).floor())
+	return Rect2i(Vector2i.ZERO,fog_cells.get_size()).has_point(cell) and fog_cells.get_pixelv(cell).a<.5
 
 func region(pos):
 	return int(pos.x>0)+2*int(pos.y>0)
@@ -122,8 +151,21 @@ func draw_flag(pos,owner):
 		draw_rect(Rect2(strip.position,Vector2(3.2,2)),Color(PAPER,0.45))
 	caption(SIGNS[int(owner)] if owner>=0 else "◇",pos+Vector2(17,-40+sin(clock*4.2-2)*1.2),PAPER,14)
 
+func atlas_prop(sheet,src:Rect2,foot:Vector2,width:float,tint=Color.WHITE,mirror=false):
+	var size=Vector2(width,roundf(width*src.size.y/src.size.x))
+	var dest=Rect2((foot-size*Vector2(.5,1.)).round(),size)
+	if mirror: dest.size.x*=-1
+	draw_texture_rect_region(sheet,dest,src,tint)
+
 func chest(pos,frame):
-	draw_texture_rect_region(CHESTS,Rect2(pos-Vector2(36,60),Vector2(72,96)),Rect2(96*int(frame),0,96,96))
+	glow(pos+Vector2(3,10),38,Color("#120b19"),.66)
+	atlas_prop(LOOT_ART,Regions.LOOT[clampi(roundi(frame),0,3)],pos+Vector2(0,13),48)
+
+func archway(pos):
+	glow(pos+Vector2(0,20),102,Color("#0c0815"),.74)
+	atlas_prop(FORTS,Regions.FORTS[0],pos+Vector2(0,40),174)
+	for side in [-1,1]:
+		glow(pos+Vector2(side*34,-15),34,Color("#ff812a"),.43+.13*sin(clock*8+side))
 
 # Both maps sample the same continuous terrain as the camera.
 func draw_land(area: Rect2, origin: Vector2, factor: float):
@@ -132,15 +174,41 @@ func draw_land(area: Rect2, origin: Vector2, factor: float):
 	var src=Rect2(((area.position-origin)/factor+extent)*ratio,area.size*ratio/factor)
 	draw_texture_rect_region(LAND,area,src)
 
+# Atlas, index and nominal width. Place by roots instead of the centre of
+# the rectangle so different trees share the same contact point.
+const SCENERY={
+	"rack":[1,0,72],"barrels":[1,1,62],"cart":[1,2,86],"tent":[1,3,95],
+	"anvil":[1,4,58],"hay":[1,5,74],"shield":[1,6,56],"dummy":[1,7,59],
+	"caps":[1,8,47],"log":[1,9,71],"hive":[1,10,57],"briar":[1,11,65],
+	"shrine":[1,12,72],"ruin":[1,13,75],"arch":[1,15,93],
+	"reed":[2,0,54],"glowcap":[2,1,53],"pond":[2,2,84],"snag":[2,3,84],
+	"hut":[2,4,94],"lamp":[2,5,43],"cart_ore":[2,6,79],"mine":[2,7,101],
+	"crane":[2,8,83],"amber":[2,9,63],"kiln":[2,10,87],"grave":[2,11,70],
+	"fountain":[2,12,78],"column":[2,13,65],"altar":[2,14,76],"library":[2,15,71],
+	"oak":[0,4,116],"willow":[0,6,108],"fir":[0,0,91],"rock":[0,8,81],
+	"ore":[0,15,75],"amethyst":[0,14,72]
+}
+const SHEETS=[FOLIAGE,CAMP,RELICS]
+const CLIPS=[Regions.FOLIAGE,Regions.CAMP,Regions.RELICS]
+
 func draw_scenery(pos,name,variant):
-	var col=Scenery.NAMES.find(name)
-	if col<0: return
-	var scale_prop=(2.18 if player.room>0 else 2.0)+.10*variant
-	var dest=Rect2(pos-Vector2(22,37)*scale_prop,Vector2(44,44)*scale_prop)
-	var tint=Color.WHITE.lerp(Color("#ddc6cc"),variant*.08)
-	if variant%2: dest.size.x*=-1
-	glow(pos+Vector2(7,-2),29*scale_prop,Color("#100c1e"),.54)
-	draw_texture_rect_region(WILDS,dest,Rect2(col%8*88,col/8*88,88,88),tint)
+	var spec=SCENERY[name]
+	var index=spec[1]
+	var tree=name in ["fir","oak","willow"]
+	if name in ["fir","rock"]: index+=variant%4
+	if name in ["oak","willow"]: index+=variant%2
+	var width=spec[2]*(.87+variant*.045)
+	var scale_prop=width/37.
+	var tint=Color.WHITE.lerp(Color("#ebdbef"),variant*.033)
+	if player.room==0 and name in ["rock","ore","briar","log"]:
+		tint*=[Color.WHITE,Color("#a3d8e6"),Color("#e4ac8e"),Color("#d6bfed")][region(pos)]
+	glow(pos+Vector2(7,-2),width*.69,Color("#0e091b"),.64)
+	atlas_prop(SHEETS[spec[0]],CLIPS[spec[0]][index],pos+Vector2(0,6),width,tint,variant%2==1)
+	if tree and variant%2==0:
+		var mote=pos+Vector2(29*cos(clock*.7+pos.x),-35+14*sin(clock*.85+pos.y))
+		var pulse=.55+.4*sin(clock*2.+pos.x)
+		glow(mote,14,GOLD,pulse*.43)
+		draw_rect(Rect2(mote,Vector2(2,2)),Color(GOLD,pulse))
 	if name in ["lamp","glowcap","altar","shrine","kiln","amethyst","fountain","amber"]:
 		var light_color=Color("#ffa661") if name in ["altar","kiln","amber"] else (Color("#da98ff") if name=="amethyst" else MINT)
 		var pulse=.28+.09*sin(clock*2.7+pos.x)
@@ -150,51 +218,48 @@ func draw_scenery(pos,name,variant):
 			var offset=Vector2(sin(j*2.4+age*3)*21,-23-age*38)
 			draw_rect(Rect2(pos+offset,Vector2(2,2)),Color(light_color,sin(age*PI)))
 
-func draw_props(area: Rect2):
-	for prop in map_props:
-		var pos=prop[0]
-		if not area.has_point(pos): continue
-		var col=PROP_NAMES.find(prop[1])
-		var variant=posmod(hash(Vector2i(pos)),6)
-		if col<0:
-			draw_scenery(pos,prop[1],variant)
-			continue
-		var scale_prop=0.85 if player.room>0 else 0.68
-		var tint=Color.WHITE
-		if col<2:
-			scale_prop*=0.96+variant*0.07
-			tint=Color(1.0,1.12,1.06).lerp(Color(1.28,1.19,0.93),variant/5.0)
-			glow(pos+Vector2(12,4),51*scale_prop,Color("#080913"),.56)
-			var phase=clock*1.6+pos.x
-			if variant%2==0:
-				var mote=pos+Vector2(33*cos(phase*.4),-25+13*sin(phase*.73))
-				var pulse=.55+.4*sin(phase)
-				glow(mote,17,GOLD,pulse*.48)
-				draw_rect(Rect2(mote,Vector2(2,2)),Color(GOLD,pulse))
-		var dest=Rect2(pos-Vector2(64,104)*scale_prop,Vector2(128,128)*scale_prop)
-		draw_texture_rect_region(PROPS,dest,Rect2(col*128,variant*128,128,128),tint)
+const RIM=preload("res://assets/rim.png")
 
-const MERCHANT=preload("res://assets/merchant.png")
+func draw_props(area: Rect2):
+	if lava.visible:
+		for piece in lava.rim_props:
+			var center=piece[0]
+			if not area.has_point(center) or not rim_charted(center): continue
+			var size=Vector2.ONE*piece[2]
+			var col=int(piece[1].position.x/80)
+			var row=int(piece[1].position.y/80)
+			if col<4 or (col<8 and row<2):
+				var color=[Color.WHITE,Color("#c5ebe1"),Color("#98bfd9"),Color("#ed9966"),Color("#d1a7ec")][row]
+				var width=piece[2]*(.54 if col<4 else .29)
+				atlas_prop(FOLIAGE,Regions.FOLIAGE[8+col if col<4 else 12],center+Vector2(0,width*.34),width,color,col%2==1)
+			else:
+				draw_texture_rect_region(RIM,Rect2((center-size*.5).round(),size),piece[1])
+	for prop in map_props:
+		if area.has_point(prop[0]):
+			draw_scenery(prop[0],prop[1],posmod(hash(Vector2i(prop[0])),6))
 
 func shopkeeper(pos,ratio):
-	var pose=2 if fmod(clock,4.7)<.14 else int(clock*1.6)%2
-	draw_texture_rect_region(MERCHANT,Rect2(pos-Vector2(40,68)*ratio,Vector2(80,68)*ratio),Rect2(pose*80,0,80,68))
+	var wave=fmod(clock,8.)>7. and near([0,-125])<140
+	var pose=2 if fmod(clock,4.7)<.14 else (3 if wave else int(clock*1.1)%2)
+	var src=Regions.LOOT[4+pose]
+	src.size.y=229
+	var draw_pos=pos-Vector2(2.4*ratio if pose==3 else 0.,0.)
+	atlas_prop(LOOT_ART,src,draw_pos,src.size.x*.28*ratio)
 
 func terrain():
 	if player.room<0:
-		# Extend the surrounding cave walls into the visible margins on wide displays.
-		var bounds=Rect2((-position-view_offset())/camera_zoom(),get_viewport_rect().size/camera_zoom())
-		draw_rect(bounds,Color("#241d2c"))
-		for y in range(floori(bounds.position.y/52),ceili(bounds.end.y/52)+1):
-			for x in range(floori(bounds.position.x/70)-1,ceili(bounds.end.x/70)+1):
-				var rock=Vector2(x*70+posmod(y,2)*35,y*52)
-				if abs(rock.x)<390 and abs(rock.y)<252: continue
-				var variation=posmod(hash(Vector2i(x,y)),6)
-				draw_texture_rect_region(PROPS,Rect2(rock-Vector2(64,78),Vector2(128,128)),Rect2(512,variation*128,128,128),Color("#887386"))
-		draw_texture(CAVE,Vector2(-450,-350))
+		var visible_room=Rect2((-position-view_offset())/camera_zoom(),get_viewport_rect().size/camera_zoom())
+		draw_rect(visible_room,Color("#100b1b"))
+		# Extend only the outer rock shelves on extra-wide monitors.
+		for row in range(floori(visible_room.position.y/54),ceili(visible_room.end.y/54)):
+			for col in range(floori(visible_room.position.x/444),ceili(visible_room.end.x/444)):
+				var tile=Rect2(col*444,row*54,444,54)
+				if Rect2(-444,-300,888,620).encloses(tile): continue
+				draw_texture_rect_region(CAVE,tile,Rect2(posmod(col+row,2)*710,0,710,90))
+		draw_texture_rect(CAVE,Rect2(-444,-300,888,620),false)
 		shopkeeper(Vector2(0,-125),1.0)
 		for side in [-1,1]:
-			for y in [-169,145]: torch(Vector2(side*132,y))
+			for y in [-167,131]: torch(Vector2(side*135,y))
 			var open=side<0 or player.level>=3
 			var door=Vector2(side*255,0)
 			var color=MINT if open else GOLD
@@ -216,27 +281,25 @@ func terrain():
 	var visible_area=Rect2(-position-view_offset(),get_viewport_rect().size)
 	var field=Rect2(-bounds(),bounds()*2)
 	if player.room>0:
-		draw_texture_rect_region(FARM,field,Rect2(field.position+Vector2(1440,1040),field.size))
-		# The final exploration row extends 20 units past the south boundary.
-		if fog_texture:
-			var size=fog_texture.get_size()
-			draw_texture_rect_region(fog_texture,field,Rect2(Vector2.ZERO,size*Vector2(1,1860.0/1880)))
-		draw_props(visible_area.grow(110))
+		if not lava.visible: draw_texture_rect_region(FARM,field,Rect2((field.position+Vector2(1440,1040))*.5,field.size*.5))
+		if not lava.visible: fog(field)
+		draw_props(visible_area.grow(165))
+		if charted(Vector2(0,state.farm[2])): archway(Vector2(0,state.farm[2]))
 		caption("На базу",Vector2(0,910),GOLD)
 		return
 	var ground=visible_area.intersection(field)
-	draw_land(ground,Vector2.ZERO,1.0)
+	if not lava.visible: draw_land(ground,Vector2.ZERO,1.0)
 	var danger=clampf(1.0-here().length()/2600,0,1)
 	draw_rect(ground,Color(0.65,0.06,0.10,danger*0.22))
-	fog(field)
-	draw_props(visible_area.grow(110))
+	if not lava.visible: fog(field)
+	draw_props(visible_area.grow(165))
 	for rock in state.rocks:
 		var pos = xy(rock)
-		var col = [0,4,2,3][region(pos)]
-		draw_texture_rect_region(PROPS,Rect2(pos-Vector2(64,104),Vector2(128,128)),Rect2(col*128,(abs(int(pos.x))%6)*128,128,128))
+		if charted(pos) and visible_area.grow(180).has_point(pos):
+			draw_scenery(pos,["fir","rock","ore","ruin"][region(pos)],abs(int(pos.x))%6)
 	for base in state.bases:
 		var pos = xy(base.at)
-		draw_texture(GATE,pos-Vector2(120,120))
+		archway(pos)
 		draw_flag(pos+Vector2(0,-65),base.flag)
 		var label_y=-132 if abs(here().x-pos.x)<115 and here().y-pos.y>50 and here().y-pos.y<170 else 68
 		caption("Убежище" if base.flag==player.flag else "Чужая база",pos+Vector2(0,label_y))
@@ -252,20 +315,9 @@ func terrain():
 		draw_circle(pos,70,Color("#ce7cff33"))
 		draw_circle(pos,70,Color("#edbbff"),false,2)
 		glow(pos,100+sin(clock*3)*8,Color("#ce7cff"),0.32)
-		draw_texture_rect_region(EVENTS,Rect2(pos-Vector2(64,64),Vector2(128,128)),Rect2(state.encounter.kind*128,0,128,128))
+		var event=state.encounter.kind
+		atlas_prop(LOOT_ART,Regions.LOOT[8+int(event)%4],pos+Vector2(0,31),66,Color("#c1a8ff") if event==4 else Color.WHITE)
 		caption(state.encounter.name,pos+Vector2(0,48),GOLD)
-
-func tower_stone(at,size,tone):
-	draw_rect(Rect2(at,size),tone)
-	draw_rect(Rect2(at,Vector2(size.x,3)),tone.lightened(.23))
-	draw_rect(Rect2(at+Vector2(0,size.y-4),Vector2(size.x,4)),tone.darkened(.32))
-	draw_rect(Rect2(at+Vector2(size.x-4,3),Vector2(4,size.y-7)),tone.darkened(.2))
-	draw_rect(Rect2(at+Vector2(1,2),Vector2(2,size.y-5)),tone.lightened(.13))
-	if size.y>12:
-		var chip=at+Vector2(5+posmod(hash(at),int(size.x)-12),3)
-		draw_line(chip,chip+Vector2(2,4),tone.darkened(.41),1)
-		draw_line(chip+Vector2(2,4),chip+Vector2(0,6),tone.darkened(.32),1)
-		draw_rect(Rect2(at+Vector2(4,size.y-7),Vector2(4,2)),tone.darkened(.16))
 
 func draw_tower(t,visible_now=true):
 	var pos = xy(t.at)
@@ -273,30 +325,15 @@ func draw_tower(t,visible_now=true):
 	draw_circle(pos,144,Color(color,0.12))
 	draw_circle(pos,144,color,false,2)
 	glow(pos+Vector2(0,28),111,Color("#080611"),.86)
-	draw_rect(Rect2(pos-Vector2(69,89),Vector2(138,134)),INK)
-	for step in 3:
-		tower_stone(pos+Vector2(-45-step*5,24+step*8),Vector2(90+step*10,8),Color("#604d5c").darkened(step*.12))
-	for y in range(6):
-		for x in range(5):
-			if y<2 or x==0 or x==4:
-				var stone=Color("#584359").lightened(posmod(x*3+y*7,5)*.032)
-				tower_stone(pos+Vector2(26*x-64,21*y-86),Vector2(24,19),stone)
-	tower_stone(pos-Vector2(71,86),Vector2(142,12),Color("#816574"))
-	for x in range(-2,3):
-		var corner=pos+Vector2(x*28-10,-102)
-		tower_stone(corner,Vector2(20,19),Color("#785969"))
-		draw_rect(Rect2(corner-Vector2(2,0),Vector2(24,4)),color)
-		if x%2:
-			draw_rect(Rect2(corner+Vector2(5,30),Vector2(10,16)),INK)
-			draw_rect(Rect2(corner+Vector2(8,32),Vector2(4,12)),GOLD)
-			glow(corner+Vector2(10,38),29,GOLD,.42+.14*sin(clock*4+x))
+	var tier=clampi(int(t.building),1,3) if visible_now else 1
+	atlas_prop(FORTS,Regions.FORTS[tier],pos+Vector2(0,47),159+tier*5)
 	for side in [-1,1]:
 		var anchor=pos+Vector2(side*51,-12)
 		draw_colored_polygon(PackedVector2Array([anchor+Vector2(-9,-25),anchor+Vector2(9,-25),anchor+Vector2(9,19),anchor+Vector2(0,28),anchor+Vector2(-9,19)]),color.darkened(.18))
 		draw_rect(Rect2(anchor-Vector2(12,28),Vector2(24,4)),GOLD)
 		draw_line(anchor-Vector2(0,17),anchor+Vector2(0,14),PAPER,4)
 		draw_line(anchor-Vector2(6,8),anchor+Vector2(6,-8),PAPER,4)
-		tower_stone(pos+Vector2(side*52-18,33),Vector2(36,12),Color("#665265"))
+		glow(anchor+Vector2(-side*13,18),26,GOLD,.22+.07*sin(clock*6+side))
 	if visible_now:
 		draw_flag(pos+Vector2(0,-98),t.owner)
 		if t.stock: glow(pos,60,GOLD,.38+.1*sin(clock*3))
@@ -361,50 +398,114 @@ func paired_daggers(origin,face,aim,progress,attacking,accent,kit):
 		hand_sprite(3,kit,false)
 		draw_set_transform(view_offset(),0,Vector2.ONE*camera_zoom())
 
-# Hold the open book by the spine in the free hand. The casting hand
-# follows the staff independently, including while walking sideways.
-func draw_grimoire(hero,kit,body,face,age,frame,tint):
-	var pulse=sin(PI*age/.30) if age>=0 and age<.30 else 0.
-	var side_view=face==1 or face==3
-	var forward=1 if face==1 else -1
-	var hand_x=forward*(6+3*pulse) if side_view else (19 if face==0 else -18)
-	var grip=(body+Vector2(hand_x,-18+[0,-2,2][frame]-pulse*4)).round()
-	var spine=grip+Vector2(0,-4)
+# A single continuous pose for the near arm, book and staff. After a burst
+# the book stays aloft for two seconds, then follows the same path home.
+func book_pose(u,age):
+	if age<0 or age>=2.26: return 0.
+	var since=age
+	if u.has("open_since"):
+		since=maxf(age,(state.t-u.open_since)*.001+clock-received_at)
+	return minf(smoothstep(0.,.18,since),1.-smoothstep(2.,2.26,age))
+
+func book_jewel(center,accent):
+	for i in 5:
+		var w=3-absi(i-2)
+		draw_rect(Rect2(center+Vector2(-w,i-2),Vector2(w*2,1)),GOLD)
+	draw_rect(Rect2(center-Vector2.ONE,Vector2(2,2)),accent)
+
+func book_runes(center,light,power):
+	if power<=0.: return
+	var gold=Color("#ffe07a").lerp(light,.18)
+	glow(center,24,gold,.34*power)
+	for j in 3:
+		var c=(center+Vector2((j-1)*7,-10-3*(j%2)+sin(clock*4.+j)*1.5)).round()
+		var glyph=PackedVector2Array([c+Vector2(1,-2),c+Vector2(-2,0),c+Vector2(1,1),c+Vector2(1,3)])
+		if j==1:
+			glyph=PackedVector2Array([c+Vector2(0,3),c+Vector2(0,1),c+Vector2(-2,-1),c+Vector2(0,-3),c+Vector2(2,-1),c+Vector2(0,1)])
+		elif j==2:
+			for i in glyph.size(): glyph[i].x=2*c.x-glyph[i].x
+		draw_polyline(glyph,Color(gold,power),1.25)
+		var t=fposmod(clock*1.35+j*.36,1.)
+		var p=(center+Vector2(11 if j==1 else -11,6-19*t)).round()
+		draw_rect(Rect2(p,Vector2(2,2)),Color(gold,power*sin(t*PI)))
+
+func closed_tome(c,cover,accent,tint):
+	var q=c-Vector2(6,7)
+	draw_rect(Rect2(q-Vector2.ONE,Vector2(14,16)),INK)
+	draw_rect(Rect2(q,Vector2(12,14)),cover.darkened(.42))
+	draw_rect(Rect2(q+Vector2(9,1),Vector2(3,12)),Color("#ffd798")*tint)
+	draw_rect(Rect2(q+Vector2(1,1),Vector2(7,11)),cover.darkened(.18))
+	for y in [0,12]:
+		draw_rect(Rect2(q+Vector2(0,y),Vector2(4,2)),GOLD)
+		draw_rect(Rect2(q+Vector2(8,y),Vector2(4,2)),GOLD)
+	draw_rect(Rect2(c+Vector2(-1,6),Vector2(4,6)),INK)
+	draw_rect(Rect2(c+Vector2(0,6),Vector2(2,5)),Color("#d12643")*tint)
+	book_jewel(c-Vector2.RIGHT,accent.lerp(cover,.66))
+
+# Side-on reading angle. The far page hinges up while the gilded spine
+# turns away from the caster; only the outer cover faces the camera.
+func book_profile(c,pose,cover,accent,tint):
+	var turn=smoothstep(.35,.91,pose)
+	var rise=smoothstep(.46,1.,pose)
+	var page=Color("#fff0bc")*tint
+	for i in range(-9,10):
+		var fold=absf(i)*.42
+		var top=roundi(lerpf(-3.-fold,-2.-i*.39,turn))
+		var depth=roundi(lerpf(13.,10.,turn))
+		var p=c+Vector2(i,top)
+		draw_rect(Rect2(p-Vector2.DOWN,Vector2(1,depth+2)),INK)
+		if abs(i)==9: continue
+		draw_rect(Rect2(p,Vector2(1,depth)),cover.darkened(.25))
+		draw_rect(Rect2(p+Vector2(0,depth-1),Vector2.ONE),cover.darkened(.55))
+		draw_rect(Rect2(p,Vector2(1,3)),GOLD)
+		draw_rect(Rect2(p,Vector2(1,2)),page)
+		draw_rect(Rect2(p+Vector2(0,3),Vector2(1,1)),INK)
+		if abs(i)>=7: draw_rect(Rect2(p+Vector2(0,3),Vector2(1,3)),GOLD)
+	var ribbon=c+Vector2(-7,lerpf(5.,6.,turn)).round()
+	draw_rect(Rect2(ribbon-Vector2.ONE,Vector2(4,6)),INK)
+	draw_rect(Rect2(ribbon,Vector2(2,5)),Color("#cd293d")*tint)
+	book_jewel(c+Vector2(0,5),accent.lerp(cover,.77))
+	book_runes(c-Vector2.DOWN*2,accent,rise)
+
+func draw_grimoire(u,kit,body,face,age,frame,tint):
+	var hero=int(u.sprite)
+	var pose=book_pose(u,age)
+	var lift=smoothstep(.42,1.,pose)
+	var step=[0,-1,1][frame]
 	var accent=Color(kits[hero][kit][2])*tint
 	var cover=Color(kits[hero][kit][1])*tint
-	glow(spine,18,accent,.13+pulse*.45)
-	if side_view:
-		book_profile(spine,forward,cover,accent,tint)
+	var forward=-1 if face==3 else 1
+	var side=face in [1,3]
+	var bob=roundf(sin(clock*4.+u.id)*1.3)*lift
+	var sleeve=int(u.get("outfit",[0,0,0,0])[2])
+	var cloth=Color(kits[hero][sleeve][1])*tint if sleeve>=0 else Color("#675465")*tint
+	var skin=Color("#ffcd96")*tint
+	draw_set_transform((view_offset()+body*camera_zoom()).round(),0,Vector2(forward,1)*camera_zoom())
+	if side:
+		var hand=Vector2(-8+14*smoothstep(0.,.46,pose)+15*lift,-19+step-2*sin(PI*pose)+3*lift).round()
+		var elbow=Vector2(-7+15*pose,-20+step).round()
+		var wrist=hand+Vector2(2-6*pose,-2).round()
+		var arm=PackedVector2Array([Vector2(-4,-30),elbow,wrist])
+		draw_polyline(arm,INK,10)
+		draw_polyline(arm,cloth.darkened(.45),7)
+		draw_polyline(arm,cloth,4)
+		draw_rect(Rect2(wrist-Vector2(2,3),Vector2(4,7)),GOLD)
+		if pose<.32:
+			closed_tome(hand+Vector2(5,-3),cover,accent,tint)
+		else:
+			var c=hand+Vector2(1+13*lift,-9-5*lift+bob).round()
+			book_profile(c,pose,cover,accent,tint)
+		draw_rect(Rect2(hand-Vector2(4,2),Vector2(9,6)),INK)
+		draw_rect(Rect2(hand-Vector2(3,1),Vector2(7,4)),Color("#ac6252")*tint)
+		draw_rect(Rect2(hand-Vector2(3,1),Vector2(7,3)),skin)
+		draw_rect(Rect2(hand+Vector2(2,-2),Vector2(2,2)),skin)
 	else:
-		book_spread(spine,cover,accent,tint)
-	draw_rect(Rect2(grip-Vector2(4,1),Vector2(9,6)),INK)
-	draw_rect(Rect2(grip+Vector2(-3,0),Vector2(7,4)),Color("#a96243")*tint)
-	draw_rect(Rect2(grip+Vector2(-3,0),Vector2(6,2)),Color("#ffd6a4")*tint)
-
-# The bindings and the near page form a single mirrored silhouette.
-# Work in local book coordinates, with the fore edge pointing at the staff.
-func book_profile(spine,forward,cover,accent,tint):
-	var parchment=Color("#fff0bf")*tint
-	var page_edge=Color("#bd8866")*tint
-	for i in range(-10,10):
-		var fold=abs(i+4)
-		var rise=mini(4,ceili(fold*.32))
-		var p=spine+Vector2(forward*i,-5-rise)
-		var depth=9 if i< -4 else 11
-		draw_rect(Rect2(p-Vector2.DOWN,Vector2(1,depth+4)),INK)
-		if i==-10 or i==9 or i==-4: continue
-		draw_rect(Rect2(p,Vector2(1,depth-3)),page_edge if fold<=2 else parchment)
-		if i in [-8,-7,-2,-1,0,1,2,3,4,5,6]:
-			for row in [2,4,6]:
-				if row<depth-3 and (row<6 or i<4):
-					draw_rect(Rect2(p+Vector2(0,row),Vector2.ONE),cover)
-		draw_rect(Rect2(p+Vector2(0,depth-3),Vector2(1,1)),page_edge)
-		draw_rect(Rect2(p+Vector2(0,depth-2),Vector2(1,3)),cover)
-		draw_rect(Rect2(p+Vector2(0,depth),Vector2.ONE),GOLD)
-	var clasp=spine+Vector2(6*forward,-1)
-	draw_rect(Rect2(clasp-Vector2(1,1),Vector2(3,5)),INK)
-	draw_rect(Rect2(clasp,Vector2(1,3)),accent)
-	draw_rect(Rect2(spine+Vector2(-4*forward,1),Vector2(1,6)),accent)
+		var c=Vector2(18 if face==0 else -18,-21+step-12*pose+bob).round()
+		if pose<.32: closed_tome(c,cover,accent,tint)
+		else:
+			book_spread(c,cover,accent,tint)
+			book_runes(c-Vector2.DOWN*5,accent,lift)
+	draw_set_transform(view_offset(),0,Vector2.ONE*camera_zoom())
 
 func book_spread(spine,cover,accent,tint):
 	draw_rect(Rect2(spine+Vector2(-12,-7),Vector2(25,15)),INK)
@@ -430,7 +531,7 @@ func offhand_at(u,body,face,age,frame,behind,tint):
 	if kit<0 or u.get("weapon",0)==2: return
 	var hero=int(u.sprite)
 	if hero in [1,4]:
-		if behind==(face==2): draw_grimoire(hero,kit,body,face,age,frame,tint)
+		if behind==(face==2): draw_grimoire(u,kit,body,face,age,frame,tint)
 		return
 	var quiver=hero==0
 	var far=face in [1,2]
@@ -499,6 +600,15 @@ func weapon_at(u,body,face,age):
 		if kind==0: angle=0 if side>0 else PI
 	elif not attacking:
 		palm=origin+Vector2(19*side,3)
+	if kind in [1,4] and face in [1,3] and not heavy and u.get("offhandKit",-1)>=0:
+		var pose=book_pose(u,age)
+		# Keep the crystal ahead of the face and above the levitating book.
+		palm=(body+Vector2(side*(21+sin(pose*PI)*2),-25-12*pose-2*pulse)).round()
+		angle=-PI*.5+side*(.31-.11*pose+.05*pulse)
+		var shoulder=body+Vector2(side*7,-26)
+		draw_line(shoulder,palm,INK,9)
+		draw_line(shoulder,palm,Color(palette[1]).darkened(.35),6)
+		draw_line(shoulder,palm,Color(palette[1]),3)
 	draw_set_transform(view_offset()+palm*camera_zoom(),angle,Vector2.ONE*camera_zoom())
 	if kind==0:
 		var half=19 if heavy else 15
@@ -558,14 +668,16 @@ func draw_unit(u):
 		var direction=Vector2.from_angle(u.angle)
 		face=(1 if direction.x>0 else 3) if abs(direction.x)>abs(direction.y) else (0 if direction.y>0 else 2)
 		body+=direction*sin(age*PI/.30)*4
+	var staff_behind=kind in [1,4] and face in [1,3] and u.get("offhandKit",-1)>=0 and u.get("weapon",0)==1
 	if kind<6: offhand_at(u,body,face,age,frame,true,tint)
 	if kind<6 and face==2: weapon_at(u,body,face,age)
 	if kind>=6:
 		draw_beast(u,body,frame,age,tint)
 	else:
 		dressed_actor(u,face,frame,body,factor,tint)
+		if staff_behind: weapon_at(u,body,face,age)
 		offhand_at(u,body,face,age,frame,false,tint)
-	if kind<6 and face!=2: weapon_at(u,body,face,age)
+	if kind<6 and face!=2 and not staff_behind: weapon_at(u,body,face,age)
 	var hovered = (pos+Vector2.UP*17).distance_to((point-view_offset())/camera_zoom())<27
 	var tag=pos+Vector2.UP*(6 if kind<6 else 0)
 	if u.id==player.id and absf(pos.x-key_anchor.x)<86:
@@ -663,7 +775,7 @@ func sight_on_map(bounds: Rect2, pos: Vector2, radius: float, color: Color):
 func cave_map(area,inset):
 	var center=area.get_center()
 	var scale_map=(area.size.x-4)/772.0
-	draw_texture_rect_region(CAVE,area.grow(-2),Rect2(64,104,772,492))
+	draw_texture_rect_region(CAVE,area.grow(-2),Rect2(80,100,1262,860))
 	shopkeeper(center+Vector2(0,-125)*scale_map,scale_map)
 	for mark in [[Vector2(0,-118),"Торговец",GOLD],[Vector2(16,150),"Сундук",GOLD],
 			[Vector2(-255,0),"Полигон",MINT],[Vector2(255,0),"Общий мир",RED if player.level<3 else MINT]]:
@@ -673,7 +785,7 @@ func cave_map(area,inset):
 		else:
 			caption(mark[1],pos+Vector2.DOWN*32,mark[2],16)
 	var size=Vector2(20,26) if inset else Vector2(58,77)
-	draw_texture_rect_region(CHESTS,Rect2(center+Vector2(16,150)*scale_map-size*Vector2(.5,.625),size),Rect2(96*int(chest_frame),0,96,96))
+	atlas_prop(LOOT_ART,Regions.LOOT[clampi(roundi(chest_frame),0,3)],center+Vector2(16,163)*scale_map,size.x)
 	draw_rect(Rect2(center+Vector2(-45,118)*scale_map,Vector2(28,14)*scale_map),flag_color(player.flag))
 	var me=center+here()*scale_map
 	draw_circle(me,7,INK)
@@ -682,7 +794,7 @@ func cave_map(area,inset):
 func map_size(width):
 	var height=width
 	if player.room<0: height=4+round((width-4)*492.0/772.0)
-	elif player.room>0: height=4+round((width-4)*1880.0/2720.0)
+	elif player.room>0: height=4+round((width-4)*1860.0/2720.0)
 	return Vector2(width,height)
 
 func map_view(area: Rect2,inset=false):
@@ -692,15 +804,15 @@ func map_view(area: Rect2,inset=false):
 		return
 	var farm=player.room>0
 	var center=area.get_center()
-	var extent=Vector2(1360,940) if farm else Vector2.ONE*state.edge
+	var extent=bounds()
 	var window=extent/map_zoom if inset and not farm else extent
-	var focus=Vector2(0,10) if farm else here().clamp(window-extent,extent-window)
+	var focus=Vector2.ZERO if farm else here().clamp(window-extent,extent-window)
 	var scale_map=(area.size.x-4)/(2*window.x)
 	var zero=center-focus*scale_map
 	var location=Rect2(center-window*scale_map,window*2*scale_map)
 	var inner=location.grow(-4)
 	if farm:
-		draw_texture_rect_region(FARM,location,Rect2(80,110,2720,1880))
+		draw_texture_rect_region(FARM,location,Rect2(40,55,1360,930))
 	else:
 		draw_land(location,zero,scale_map)
 		draw_rect(location,Color("#120e1d3d"))
@@ -709,11 +821,11 @@ func map_view(area: Rect2,inset=false):
 			if t.owner==player.flag and location.grow(780*scale_map).has_point(tower_pos):
 				sight_on_map(location,tower_pos,780*scale_map,Color("#326460"))
 	sight_on_map(location,zero+here()*scale_map,state.sight*scale_map,Color("#8fd3b966"))
-	if farm or not inset:
-		fog(location)
-	elif fog_texture:
-		var ratio=fog_texture.get_size()/(extent*2)
-		draw_texture_rect_region(fog_texture,location,Rect2((focus-window+extent)*ratio,window*2*ratio))
+	if lava.outline:
+		var ratio=Vector2(lava.outline.get_size())/(bounds()*2.)
+		var crop=Rect2((focus-window+bounds())*ratio,window*2*ratio)
+		draw_texture_rect_region(lava.outline,location,crop)
+	fog(location,focus,window)
 	var size=(0.8 if not farm and map_zoom==1 else 1.4) if inset else 3.2
 	for prop in map_props:
 		var pos=zero+prop[0]*scale_map

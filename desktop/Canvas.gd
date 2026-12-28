@@ -8,7 +8,7 @@ const GAIN = Color("#76e677")
 const INACTIVE = Color("#a7a5af")
 const RED = Color("#ff796b")
 const INK = Color("#100c19f9")
-const BORDER = Color("#725046")
+const BORDER = Color("#876548")
 const PANEL = Rect2(752, 36, 658, 770)
 const MID = Vector2(720,450)
 const TITLE_FONT = preload("res://assets/DejaVuSerif-Bold.ttf")
@@ -19,11 +19,7 @@ var kits=JSON.parse_string(FileAccess.get_file_as_string("res://assets/kits.json
 const TITLE = preload("res://assets/title.png")
 const CAVE = preload("res://assets/cave.png")
 const FARM = preload("res://assets/farm.png")
-const PROPS = preload("res://assets/props.png")
-const GATE = preload("res://assets/gate.png")
-const CHESTS = preload("res://assets/chests.png")
 const LAND = preload("res://assets/wild_ground.png")
-const WILDS = preload("res://assets/wilds.png")
 var db = JSON.parse_string(FileAccess.get_file_as_string("res://assets/catalog.json"))
 var state := {}
 var player := {}
@@ -69,6 +65,16 @@ func paint_box(area: Rect2, bg=INK, edge=BORDER):
 	draw_rect(area,bg)
 	draw_rect(area,edge,false,1.0)
 
+# Small brass corner fittings used only on the large framed surfaces.
+func trim(area:Rect2):
+	draw_rect(area.grow(-3),Color("#bd895a45"),false,1)
+	for side in [Vector2(-1,-1),Vector2(1,-1),Vector2(-1,1),Vector2(1,1)]:
+		var outer=area.get_center()+side*(area.size*.5-Vector2.ONE*2)
+		draw_line(outer,outer-Vector2(side.x*20,0),Color("#c99153"),2)
+		draw_line(outer,outer-Vector2(0,side.y*16),Color("#c99153"),2)
+		draw_line(outer-Vector2(side.x*9,0),outer-Vector2(0,side.y*9),Color("#a97349"),1)
+		draw_rect(Rect2(outer-Vector2.ONE*2,Vector2.ONE*4),GOLD)
+
 func text_at(value, x, y, size=17, color=PAPER, width=-1, align=HORIZONTAL_ALIGNMENT_LEFT, serif=false):
 	var font = TITLE_FONT if serif else ThemeDB.fallback_font
 	draw_string(font, Vector2(x,y), str(value), align, width, size, color)
@@ -86,6 +92,14 @@ func button(area: Rect2, title, action, active=false, enabled=true, help=""):
 		bg = bg.lightened(0.13)
 	if not enabled: bg = Color("#211b29")
 	paint_box(area,bg,GOLD if enabled and (active or over) else (BORDER if enabled else Color("#493944")))
+	if enabled and area.size.y>=30:
+		var inset=area.grow(-2)
+		draw_rect(Rect2(inset.position,Vector2(inset.size.x,2)),Color("#ffe3a526"))
+		draw_rect(Rect2(inset.end-Vector2(inset.size.x,3),Vector2(inset.size.x,3)),Color("#130d2266"))
+		if active and area.size.x>155:
+			for side in [-1,1]:
+				var pin=area.get_center()+Vector2(side*(area.size.x*.5-16),0)
+				draw_colored_polygon(PackedVector2Array([pin+Vector2.UP*5,pin+Vector2.RIGHT*3,pin+Vector2.DOWN*5,pin+Vector2.LEFT*3]),GOLD)
 	var size=16
 	while size>12 and ThemeDB.fallback_font.get_string_size(title,0,-1,size).x>area.size.x-6:
 		size-=1
@@ -103,18 +117,24 @@ func hit_at(pos):
 
 func bar(area,amount,color):
 	draw_rect(area,Color("#110b17"))
-	draw_rect(Rect2(area.position,Vector2(area.size.x*clampf(amount,0,1),area.size.y)),color)
+	var filled=Rect2(area.position,Vector2(area.size.x*clampf(amount,0,1),area.size.y))
+	draw_rect(filled,color)
+	if area.size.y>=10 and filled.size.x>1.:
+		draw_rect(Rect2(filled.position,Vector2(filled.size.x,2)),Color("#fff2db47"))
+		draw_rect(Rect2(filled.position+Vector2(0,filled.size.y*.61),Vector2(filled.size.x,filled.size.y*.39)),Color("#280e2d38"))
 
 func actor(sprite_id, facing, frame, pos, scale_factor, tint=Color.WHITE):
 	draw_costume(int(sprite_id),int(facing),frame,pos,scale_factor,tint,[0,0,0,0])
 
 func dressed_actor(u,face,frame,body,factor,tint):
-	draw_costume(int(u.sprite),face,frame,body,factor,tint,u.get("outfit",[0,0,0,0]))
+	var animated_arm=face in [1,3] and u.sprite in [1,4] and u.get("offhandKit",-1)>=0 and u.get("weapon",0)!=2
+	draw_costume(int(u.sprite),face,frame,body,factor,tint,u.get("outfit",[0,0,0,0]),animated_arm)
 
-func draw_costume(hero,face,frame,body,factor,tint,pieces):
+func draw_costume(hero,face,frame,body,factor,tint,pieces,animated_arm=false):
 	var scale_pose=factor/3.0
 	var dest=Rect2((body-Vector2(40,70)*scale_pose).round(),Vector2(80,80)*scale_pose)
 	for layer in 4:
+		if animated_arm and layer==2: continue
 		var kit=int(pieces[[3,1,2,0][layer]])
 		var row=hero*6+(kit if kit>=0 else 5)
 		var col=layer*12+face*3+frame

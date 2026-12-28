@@ -2,9 +2,11 @@ extends SceneTree
 
 class Driver extends "res://Main.gd":
 	var book_direction=0
-	func book_profile(spine,forward,cover,accent,tint):
-		book_direction=forward
-		super.book_profile(spine,forward,cover,accent,tint)
+	var opening=0.
+	func draw_grimoire(u,kit,body,face,age,frame,tint):
+		book_direction=1 if face==1 else (-1 if face==3 else 0)
+		opening=book_pose(u,age)
+		super.draw_grimoire(u,kit,body,face,age,frame,tint)
 	var remembered=0
 	var curse_text=""
 	func caption(value,pos: Vector2,color=PAPER,size=16):
@@ -245,28 +247,70 @@ func check_pixels(label,corner):
 	check(bright>55,"Visible hero at "+label)
 	var hot=0
 	var changes=0
-	var dark=0
-	var still_rock=0
+	var clouds=0
+	var drift=0
 	var samples=0
 	await create_timer(.24).timeout
 	await RenderingServer.frame_post_draw
 	var next=root.get_texture().get_image()
-	# Cover multiple terraces. Only flowing pixels count as animation, and
-	# most of the view must remain dark rock, including during a splash.
+	# At all eight corners, the drop must show a cool cloud layer with
+	# independent motion and warm streams in the valley far below.
 	for x in range(64,490,4):
 		for y in range(70,344,4):
 			var pos=center+Vector2i(x*signi(int(corner.x)),y*signi(int(corner.y)))
 			var col=image.get_pixelv(pos)
 			var delta=absf(col.r-next.get_pixelv(pos).r)
 			samples+=1
-			if col.r>0.56 and col.r>col.b*2:
+			if col.r>.68 and col.r>col.b+.18:
 				hot+=1
-				if delta>.08: changes+=1
-			elif col.r<.37 and col.b<.4:
-				dark+=1
-				if delta<.025: still_rock+=1
-	check(hot>samples*.035 and changes>50,"Animated streams at "+label)
-	check(dark>samples*.45 and still_rock>dark*.9,"Stable basalt at "+label)
+				if delta>.035: changes+=1
+			elif col.b>.39 and col.b>col.g+.07:
+				clouds+=1
+				if delta>.012: drift+=1
+	check(hot>15 and changes>6,"Animated distant lava at "+label)
+	check(clouds>samples*.43 and drift>12,"Drifting cloud banks at "+label)
+
+# Reveal a short westbound track, initially with the cliff already on screen
+# but outside sight. Sample a strip beyond the rectangular map, away from UI.
+func check_rim_fog(h,actor):
+	var farm=h.room>0
+	var w=68 if farm else 100
+	var rows=47 if farm else 100
+	var pad=10 if farm else 5
+	var cell=40 if farm else 82
+	var edge=game.bounds()
+	var bits=PackedByteArray()
+	bits.resize(((w+2*pad)*(rows+2*pad)+7)/8)
+	var label="training" if farm else "world"
+	for stage in ["hidden","close","remembered"]:
+		h.x=-edge.x+(145 if stage=="close" else 580)
+		h.y=0
+		actor.at=[h.x,h.y]
+		var extra=w*rows
+		for y in range(-pad,rows+pad):
+			for x in range(-pad,w+pad):
+				var i=y*w+x
+				if x<0 or y<0 or x>=w or y>=rows:
+					i=extra
+					extra+=1
+				var p=Vector2(x+.5,y+.5)*cell-edge
+				var nearest=Vector2(clampf(p.x,h.x,0),0)
+				if p.distance_to(nearest)<game.state.sight:
+					bits[i/8]|=1<<(i%8)
+		if farm: h.explored=Marshalls.raw_to_base64(bits)
+		else: h.worldFog=Marshalls.raw_to_base64(bits)
+		await render_world(label+"_"+stage)
+		var known=stage!="hidden"
+		check(game.rim_charted(Vector2(-edge.x-70,0))==known and not game.rim_charted(Vector2(-edge.x-70,660)),label+" slope coverage "+stage)
+		if DisplayServer.get_name()=="headless": continue
+		var shot=root.get_texture().get_image()
+		var origin=shot.get_size()/2-Vector2i(roundi(h.x+edge.x),0)
+		var lit=0
+		for dx in range(10,110,3):
+			for dy in range(-110,110,3):
+				var col=shot.get_pixelv(origin+Vector2i(-dx,dy))
+				if col.r>.09 or col.b>.135: lit+=1
+		check((lit>600 if known else lit==0),label+" cliff pixels "+stage)
 
 func check_world():
 	game.set_process(false)
@@ -301,7 +345,7 @@ func check_world():
 		actor.moving=true
 		await render_world("book_walk_%d"%direction)
 		if DisplayServer.get_name()!="headless":
-			check(game.book_direction==expected,"Moving grimoire points "+str(expected))
+			check(game.book_direction==expected and game.opening==0.,"Closed walking grimoire points "+str(expected))
 		game.book_direction=0
 		actor.facing=4-direction
 		actor.angle=0.0 if direction==1 else PI
@@ -309,9 +353,14 @@ func check_world():
 		game.received_at=game.clock
 		await render_world("book_cast_%d"%direction)
 		if DisplayServer.get_name()!="headless":
-			check(game.book_direction==expected,"Casting grimoire follows aim "+str(expected))
+			check(game.book_direction==expected and game.opening>.9,"Open casting grimoire follows aim "+str(expected))
 		actor.swing=-1000
 	actor.moving=false
+	check(game.book_pose(actor,.09)>.3 and game.book_pose(actor,.09)<.7,"Book midway through opening")
+	check(game.book_pose(actor,1.99)==1. and game.book_pose(actor,2.27)==0.,"Two second hold and close")
+	actor.open_since=data.t-700
+	check(game.book_pose(actor,.01)==1.,"Rapid fire keeps pages open")
+	actor.erase("open_since")
 	check(game.at_slot(-3).heal==60 and game.player.potionCooldown==5,"Shared potion countdown on the belt")
 	h.potionWait=0
 	actor.merge(original,true)
@@ -359,11 +408,19 @@ func check_world():
 	check(game.nearby().is_empty(),"No pickup prompt beyond reach")
 	data.loot=[]
 	var bits=PackedByteArray()
-	bits.resize(1250)
+	bits.resize((110*110+7)/8)
 	bits.fill(255)
 	h.worldFog=Marshalls.raw_to_base64(bits)
-	bits.resize(400)
+	bits.resize((88*67+7)/8)
 	h.explored=Marshalls.raw_to_base64(bits)
+	var art_ok=true
+	for name in game.Scenery.NAMES+["fir","willow","ore","ruin","rock","dummy"]:
+		if not game.SCENERY.has(name): art_ok=false
+	check(art_ok,"All environment objects have a summit sprite")
+	for i in 3:
+		var frame=Rect2(Vector2.ZERO,game.SHEETS[i].get_size())
+		check(game.CLIPS[i].size()==16 and game.CLIPS[i].all(func(r): return frame.encloses(r) and r.size.x>100 and r.size.y>100),"Complete sprite regions "+str(i))
+	check(game.Regions.FORTS.size()==4 and game.Regions.LOOT.size()==12,"Tower tiers, merchant, chest and event frames")
 	check(game.db.moonSpecies.size()==13 and game.battle_audio.BEASTS.size()==13,"All creature names and sounds")
 	for sound in ["crab","moth"]:
 		check(game.battle_audio.bank.get(sound,[]).size()==2,"Sound variants for "+sound)
@@ -376,14 +433,33 @@ func check_world():
 		h.room=room
 		actor.room=room
 		var edge=game.bounds()
+		var saved=h.explored if room>0 else h.worldFog
+		await check_rim_fog(h,actor)
+		if room>0: h.explored=saved
+		else: h.worldFog=saved
+		game.update_fog()
+		check(game.lava.samples.size()==260,"Server coastline for room "+str(room))
+		var rows={}
+		var gate_clear=true
+		for piece in game.lava.rim_props:
+			rows[int(piece[1].position.y/80)]=true
+			if absf(piece[0].x)<155 and piece[0].y>675: gate_clear=false
+		check(rows==({0:true} if room>0 else {1:true,2:true,3:true,4:true}),"Cliff scenery follows biomes in room "+str(room))
+		if room>0: check(gate_clear,"Rim scenery leaves the training exit clear")
 		h.x=144
-		h.y=edge.y-9
+		h.y=floor(edge.y-game.lava.inset(3,.5+.5*h.x/edge.x)-18)
 		actor.at=[h.x,h.y]
 		await render_world("volcano_%d"%room)
 		for sign_pair in [Vector2(-1,-1),Vector2(1,1),Vector2(1,-1),Vector2(-1,1)]:
 			var corner=edge*sign_pair
-			h.x=corner.x
-			h.y=corner.y
+			# Find the actual walkable corner. The old rectangular corner is in lava.
+			var p=corner
+			for i in 400:
+				if game.lava.clearance(p)>=16: break
+				p-=sign_pair
+			h.x=round(p.x)
+			h.y=round(p.y)
+			check(game.lava.clearance(p)>=15 and game.lava.clearance(p)<19 and game.lava.clearance(corner)<-60,"Land ends inside rectangular corner "+str(corner))
 			actor.at=[h.x,h.y]
 			await render_world("border_%d_%d_%d"%[room,sign_pair.x,sign_pair.y])
 			await check_pixels(str(corner),corner)

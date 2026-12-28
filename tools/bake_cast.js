@@ -2,6 +2,7 @@
 // All coordinates relative to the pose centre. No resampling of the old units.
 'use strict';
 const fs=require('fs'),{PNG}=require('pngjs');
+const {summit}=require('./materials');
 const dir='desktop/assets/',kits=JSON.parse(fs.readFileSync(dir+'kits.json'));
 const ink=0x100e20, black=0x20172a, ivory=0xfff4dd, gold=0xeab665, bronze=0x996047,
  iron=0x536179, silver=0xabc4d8, ice=0xe4f6ff, hide=0x573238, leather=0xa85838, skin=0xf5b281, fire=0xff5331;
@@ -69,7 +70,7 @@ for(let h=0;h<6;h++)for(let k=0;k<6;k++)for(let f=0;f<4;f++)for(let step=0;step<
  const mage=h===1||h===4,heavy=h===2||h===5;
  let [,a,b]=kits[h][bare?0:k],base=bare?0x675465:parseInt(a,16),light=bare?0xb6957c:parseInt(b,16);
  const rim=bare?leather:[gold,0xffcf72,silver,0xe8a3d8,ice][k],dark=mix(base,ink,.55),shade=mix(base,ink,.27),hi=mix(base,light,.57),shine=mix(light,ivory,.56);
- const scarf=bare?hide:h===3?(k?light:0xc93348):h===2?(k?hi:0xc53349):shade;
+ const scarf=bare?hide:h===0?0xc62839:h===3?(k?light:0xc93348):h===2?(k?hi:0xc53349):shade;
  const width=side?8:heavy?12:10;
  // Feet and greaves.
  start(80,sg);
@@ -140,6 +141,12 @@ for(let h=0;h<6;h++)for(let k=0;k<6;k++)for(let f=0;f<4;f++)for(let step=0;step<
  // Helm, hood or hat. Eyes are recessed under the brow.
  start(80,sg,side?2:0,step?1:0);
  let face=side?6:0;
+ if(h===0&&!bare){
+  const flutter=walk*3;
+  poly(0x73162c,-7,-9,-18,-9,-29,-13+flutter,-35,-10+flutter,-29,-8+flutter,-34,-4+flutter,-23,-5,-9,-2);
+  poly(scarf,-7,-8,-19,-8,-29,-12+flutter,-33,-10+flutter,-28,-8+flutter,-31,-6+flutter,-18,-6,-10,-3);
+  line(-16,-8,-28,-12+flutter,0xfb6a54);
+ }
  if(h===3)poly(scarf,-8,-10,-21,-8,-27,-12+walk*3,-23,-5+walk*3,-27,-1+walk*3,-10,-4);
  const hair=[0x944f2d,0xc96b36,0x71433b,0x544052,0xb7e6ff,0xd58432][h];
  oval(0,-16,13,13,dark);
@@ -176,7 +183,16 @@ for(let h=0;h<6;h++)for(let k=0;k<6;k++)for(let f=0;f<4;f++)for(let step=0;step<
    for(let s of sign){line(face,-21,s*12,-15,rim,2);line(face,-19,s*10,-14,ink)}
    gem(face,-22,2,light)
   }
-  if(h===0){poly(light,-12,-20,-20,-33,-14,-30,-12,-28,-10,-24);line(-17,-30,-12,-20,rim)}
+  if(h===0){
+   // Folded hood and a brass pin. The scarf sits above the cape.
+   line(-12,-19,-6,-27,hi,2);line(-6,-27,0,-31,light);
+   line(-8,-20,-2,-27,shade);line(9,-20,5,-25,dark);
+   if(side||back){
+    poly(base,-14,-17,-9,-25,-7,-16,-6,-10,-11,-8);
+    line(-13,-12,-9,-10,hi);line(-11,-9,-8,-8,dark);
+   }
+   if(!back)gem(-10,-12,2,gold);
+  }
   else if(!back){rect(face-8,-10,17,4,shade);line(face-8,-10,face+7,-10,hi)}
  }else if(h===1){
   poly(shade,-13,-19,-9,-27,4,-35,13,-34,5,-30,10,-20);
@@ -227,11 +243,16 @@ for(let h=0;h<6;h++)for(let k=0;k<6;k++)for(let f=0;f<4;f++)for(let step=0;step<
   if(k===3)gem(-11,-16,2,light);
   if(k===4)for(let s of sign)line(11*s,-17,15*s,-11,light,2);
  }
+ if(!bare&&h===0&&back){
+  poly(base,-12,-16,0,-23,10,-16,9,-10,1,-7,-10,-9);
+  line(-12,-15,-9,-10,hi,2);line(0,-20,3,-12,shade,2);
+  line(-7,-12,-2,-10,hi);line(6,-11,10,-14,dark,2);
+ }
  poly(scarf,-11,-7,0,-5,11,-7,9,-3,0,-1,-10,-3);
  line(-8,-6,0,-4,mix(scarf,ivory,.28));
  blit(heroes,col+36,row)
 }
-save('outfits',heroes);
+save('outfits',summit(heroes,80,80));
 
 // Separate merchant with a turban, jewellery, ledger and an idle blink.
 const merchant=atlas(240,80);
@@ -419,4 +440,4 @@ for(let id=0;id<13;id++)for(let f=0;f<8;f++){
  }
  blit(monsters,f,id)
 }
-save('creatures',monsters);
+save('creatures',summit(monsters,64,64));

@@ -29,7 +29,7 @@ with sync_playwright() as pw:
  }
  // Keep animated objects out of the static backdrop.
  const flag=moonFlag,chest=moonChest,prop=moonProp,gate=moonGate;
- // The desktop gate is composed once in bake_realms, including on both maps.
+ // Godot draws the arches separately on both maps.
  moonGate=()=>{};
  moonFlag=moonChest=()=>{};
  bake("cave",900,700,()=>{
@@ -63,6 +63,8 @@ with sync_playwright() as pw:
  g=was;state=oldState;me=oldMe;label=oldLabel
  }""")
  for key in p.evaluate("Object.keys(tiles)"):
+  # The desktop client has its own splash art, shelter and training ground.
+  if key in {"title","cave","farm"}: continue
   (target/(key+".png")).write_bytes(base64.b64decode(p.evaluate("key=>tiles[key]",key)))
  data=p.evaluate("""() => ({names,moonSlots,moonWeapons,moonSets,moonSpecies,moonRegions,moonFlags,tiers,tierColors,moonBranches,
  nodes:Array.from({length:6},(_,hero)=>{const old=me;me={hero};const rows=[0,1,2].map(k=>Array.from({length:20},(_,n)=>moonNode(k,n+1)));me=old;return rows})})""")

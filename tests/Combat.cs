@@ -1667,7 +1667,27 @@ partial class Dominion {
         run.Inventory(h,new Command{name="take",choice=loot.id});
         Expect(b.count==16&&run.drops.Count==0,"pickup into partial stack when bag full");
     }
+    static void VerifyRimFog(){
+        foreach(bool farm in new[]{true,false}){
+            int w=farm?68:100,h=farm?47:100,size=farm?40:82,pad=farm?10:5;
+            int edge=farm?MoonRules.FarmX:MoonRules.Edge,top=farm?MoonRules.FarmY:MoonRules.Edge;
+            foreach(var pos in new[]{At(0,0),At(0,-top+93),At(0,top-125),At(-edge+92,0),At(edge-115,0),At(edge-219,-top+220)}){
+                var hero=new Hunter{x=pos.x,y=pos.y};
+                if(farm)hero.Explore();else hero.ExploreWorld(hero,MoonRules.Sight);
+                var bits=Convert.FromBase64String(farm?hero.explored:hero.worldFog);
+                int extra=w*h;
+                for(int y=-pad;y<h+pad;y++)for(int x=-pad;x<w+pad;x++){
+                    int n=(x>=0&&y>=0&&x<w&&y<h)?y*w+x:extra++;
+                    double dx=pos.x+edge-x*size,dy=pos.y+top-y*size;
+                    dx-=Math.Min(size,Math.Max(0,dx));dy-=Math.Min(size,Math.Max(0,dy));
+                    bool visible=dx*dx+dy*dy<=MoonRules.Sight*MoonRules.Sight;
+                    Expect(((bits[n/8]&(1<<(n%8)))!=0)==visible,"sight covers only visited ground and rim cells");
+                }
+            }
+        }
+    }
     static void VerifyChart(){
+        VerifyRimFog();
         var run=Session(2,81);
         var h=run.players[0];
         run.Travel(h,0);
@@ -1839,6 +1859,19 @@ partial class Dominion {
         }
         var game=Session(8,1);
         Expect(MoonRules.FarmX*MoonRules.FarmY==510*310*8,"farm area");
+        Expect(game.beasts.All(m=>Volcano.Contains(m,m.room,15)),"spawn on solid ground");
+        Expect(game.players.All(p=>Volcano.Contains(p.home,0,132)),"base clear of cliff");
+        foreach(int room in new[]{0,1})foreach(int sx in new[]{1,-1})foreach(int sy in new[]{1,-1}){
+            var walker=new Pawn{room=room};
+            for(int n=0;n<150;n++){
+                game.Walk(walker,sx*43,sy*42);
+                Expect(Volcano.Contains(walker,room,15),"diagonal dash stays on land");
+            }
+            double edge=room==0?MoonRules.Edge:MoonRules.FarmX;
+            Expect(Math.Abs(walker.x)<edge-50,"corner cut follows rim");
+            for(int n=0;n<80;n++)game.Walk(walker,0,-sy*10);
+            Expect(Volcano.Contains(walker,room,15),"walk away from cliff");
+        }
         Expect(game.beasts.Count(m=>m.room==1)==76,"farm population");
         Expect(game.beasts.Where(m=>m.room==1).Select(m=>m.kind).Distinct().Count()==4,"four training species");
         var wild=game.beasts.Where(m=>m.room==0&&m.zone!=null).ToList();

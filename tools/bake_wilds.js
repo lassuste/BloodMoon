@@ -4,7 +4,6 @@ const fs = require('fs');
 const {PNG} = require('pngjs');
 const dir = 'desktop/assets/';
 const save = (name, image) => fs.writeFileSync(dir+name+'.png', PNG.sync.write(image));
-const load = name => PNG.sync.read(fs.readFileSync(dir+name+'.png'));
 let seed = 9841;
 const random = () => ((seed = (Math.imul(seed,1664525)+1013904223)>>>0)/4294967296);
 const rand = n => Math.floor(random()*n);
@@ -302,47 +301,4 @@ function creatures(){
 }
 creatures();
 
-// A continuous three-unit pixel field. Bend the transition masks themselves
-// and feather the colours, without distorting grass blades in the source art.
-function ground(){
- const tiles=[0,1,2,3].map(i=>load('land'+i).data);
- const cells=Float32Array.from({length:65536},()=>random()-.5);
- const mix=(a,b,t)=>a+(b-a)*t;
- function curve(t){return t<0?0:t>1?1:t*t*(3-2*t)}
- function noise(x,y){
-  let a=Math.floor(x),b=Math.floor(y),t=curve(x-a),s=curve(y-b);
-  let u=(a&255),v=(a+1)&255,j=(b&255)*256,k=((b+1)&255)*256;
-  return mix(mix(cells[j+u],cells[j+v],t),mix(cells[k+u],cells[k+v],t),s);
- }
- const n=2734,img=new PNG({width:n,height:n});
- for(let j=0;j<n;j++)for(let i=0;i<n;i++){
-  const x=(i-n/2)*3,y=(j-n/2)*3;
-  const broad=noise(x/390,y/390),fine=noise(x/97,y/97),grain=noise(x/26,y/26);
-  const a=curve(.5+(x+470*broad+124*fine+42*grain)/570);
-  const b=curve(.5+(y+495*noise(y/430+7,x/430)+117*fine-32*grain)/550);
-  const u=(i*3+Math.floor(j/320)*77)%960,v=(j*3+Math.floor(i/320)*89)%960;
-  const t=(u+960*v)*4,p=(i+n*j)*4;
-  const patch=Math.round((broad*.6+fine*.34+grain*.19)*11)*2;
-  const path=Math.abs(noise(x/780+16,y/780)+fine*.033+grain*.012);
-  const wear=(1-curve((path-.006)/.028))*(.36+grain*.26);
-  for(let c=0;c<3;c++){
-   const k=t+c;
-   const val=mix(mix(tiles[0][k],tiles[1][k],a),mix(tiles[2][k],tiles[3][k],a),b);
-   img.data[p+c]=Math.max(0,Math.round(mix(val,[105,79,66][c],wear)+patch));
-  }
-  img.data[p+3]=255;
- }
- // Small, low-contrast patches of gravel stay below the contrast of interactive objects.
- for(let i=0;i<3800;i++){
-  const u=rand(n-42),v=rand(n-32);
-  for(let j=0;j<14;j++){
-   const p=4*(u+rand(40)+n*(v+rand(30)));
-   for(let c=0;c<3;c++){
-    img.data[p+c]=Math.min(255,img.data[p+c]+(c===2?9:16));
-    img.data[p+n*4+c]=Math.floor(img.data[p+n*4+c]*.84);
-   }
-  }
- }
- save('wild_ground',img);
-}
-ground();
+require('./bake_summit.js');

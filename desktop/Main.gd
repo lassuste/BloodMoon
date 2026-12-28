@@ -44,7 +44,7 @@ func set_ambience():
 func _ready():
 	add_child(lava)
 	add_child(battle_audio)
-	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST_WITH_MIPMAPS
 	Engine.max_fps = 120
 	get_window().min_size = Vector2i(960,600)
 	settings.load("user://settings.cfg")
@@ -241,6 +241,13 @@ func receive(data):
 		for u in previous.units:
 			previous_positions[u.id]=xy(u.at)
 			prior_units[u.id]=u
+		# Preserve the opening phase across a volley. Swing itself resets on
+		# every shot, which would otherwise snap the book shut between hits.
+		for u in data.units:
+			if not u.sprite in [1,4] or u.get("offhandKit",-1)<0: continue
+			var last=prior_units.get(u.id)
+			if last and last.get("offhandKit",-1)==u.offhandKit and last.swing>=0 and last.swing+(data.t-previous.t)-u.swing<2000:
+				u.open_since=last.get("open_since",previous.t-last.swing)
 		if data.phase==2 and player.hp:
 			battle_audio.snapshot(data,previous,prior_units)
 			if player.cast>old.cast: say("cast")
@@ -662,8 +669,18 @@ func _input(event):
 
 func title_background():
 	var view=get_viewport_rect().size
-	var size=MID*2*maxf(view.x/1440,view.y/900)
-	draw_texture_rect(TITLE,Rect2(Vector2(MID.x-size.x/2,-position.y),size),false)
+	var size=Vector2(maxf(view.x,view.y*TITLE.get_width()/TITLE.get_height()),view.y)
+	# Keep the summit and the moon in frame on wide displays.
+	var backdrop=Rect2(Vector2(MID.x-size.x/2,-position.y),size)
+	draw_texture_rect(TITLE,backdrop,false)
+	for i in 36:
+		var part=posmod(i*193,367)/367.
+		var age=fmod(clock*(.09+.04*part)+i*.381,1.)
+		var p=backdrop.position+Vector2(.44+.55*part,.96-.38*age)*size
+		p.x+=sin(clock*.81+i)*8.
+		var opacity=sin(age*PI)*.74
+		glow(p,8,GOLD,opacity*.49)
+		draw_rect(Rect2(p.round(),Vector2.ONE*2.),Color(GOLD,opacity))
 
 func _draw():
 	targets.clear()
@@ -671,7 +688,9 @@ func _draw():
 	card=[]
 	if not player:
 		title_background()
-		draw_rect(Rect2(54,52,538,796),Color("#100c19df"))
+		var menu_panel=Rect2(54,52,538,796)
+		paint_box(menu_panel,Color("#100c19e7"))
+		trim(menu_panel)
 		if net.status:
 			text_at(net.status,83,400,23,GOLD)
 			button(Rect2(83,445,480,53),"Отмена",["exit_match"])
@@ -734,6 +753,7 @@ func draw_lobby():
 
 func draw_health():
 	paint_box(Rect2(19,18,332,83))
+	trim(Rect2(19,18,332,83))
 	text_at("%s  ·  Ур. %d"%[db.names[player.hero],player.level],32,48,17,flag_color(player.flag))
 	text_at("♥ ".repeat(int(player.hearts)) if player.hearts else "Последняя жизнь",196,48,15,RED,143,2)
 	bar(Rect2(33,58,304,20),player.hp/player.max,Color("#b43448"))
@@ -807,6 +827,7 @@ func draw_interaction():
 func draw_sidebar(width,obj):
 	var map_box=Rect2(Vector2.ZERO,map_size(width))
 	map_view(map_box,true)
+	trim(map_box)
 	targets.append([map_box,["key","map"]])
 	var y=map_box.end.y+7
 	button(Rect2(0,y,width*.46,33),key_name("map")+" · Карта",["key","map"])

@@ -147,7 +147,7 @@ func run():
 		await view(id)
 		check(game.sheet==id,id)
 	check_controls()
-	check(game.ITEMS.get_size()==Vector2(11*64,30*64) and game.WILDS.get_size()==Vector2(8*88,4*88),"High resolution gear and scenery atlases")
+	check(game.ITEMS.get_size()==Vector2(11*64,30*64) and game.SHEETS.size()==3 and game.SHEETS.all(func(sheet): return sheet.get_width()>=1200 and sheet.get_height()>=1200),"High resolution gear and scenery atlases")
 	var saved_lines=game.hero_lines
 	game.hero_lines=true
 	check(game.lines_by_name.size()==33 and game.lines_by_name.values().all(func(v): return v.get_length()>.1),"All spoken cues present in export")
@@ -205,6 +205,7 @@ func run():
 	await create_timer(0.35).timeout
 	check(game.player.room>0 and game.fog_texture!=null,"Private farm")
 	await view("farm_entry")
+	check(game.rim_charted(Vector2(0,1030)) and not game.rim_charted(Vector2(720,1030)),"Only the nearby southern slope is revealed on entry")
 	check(game.key_anchor.is_finite() and absf(game.key_anchor.x-game.player.x)>32,"Farm door key clears the spawning hero")
 	check(not game.map_props.any(func(p): return absf(p[0].x)<155 and absf(p[0].y-game.state.farm[2])<158),"Farm arch clear of scenery")
 	var explored=game.player.explored
@@ -212,6 +213,7 @@ func run():
 	await walk_to(Vector2(0,400))
 	check(game.player.explored!=explored and game.sheet=="map","Explore with map open")
 	await view("farm_map")
+	check(game.rim_charted(Vector2(0,1030)),"Visited slope persists after leaving the gate")
 	game.open_sheet("")
 	game.use_key("aim")
 	await create_timer(0.25).timeout

@@ -4,7 +4,7 @@
 const fs=require('fs'), {PNG}=require('pngjs');
 const dir='desktop/assets/';
 const kits=[
- [['Зелёный дозор','247366','8ff3b9'],['Соколиный глаз','b75a32','fff398'],['Шквал','456db4','7beaff'],['След Луны','735899','feb4fa'],['Дубовая стража','69652a','c8f481']],
+ [['Зелёный дозор','506b31','c3df68'],['Соколиный глаз','b75a32','fff398'],['Шквал','456db4','7beaff'],['След Луны','735899','feb4fa'],['Дубовая стража','69652a','c8f481']],
  [['Искра','9250b5','ffd177'],['Час затмения','493999','91f8e9'],['Огнецвет','be3547','ffca52'],['Пепельная роза','894057','ff94cc'],['Солнечный вихрь','c67a38','fff6c4']],
  [['Караул','a06e3a','ffdd91'],['Львиное сердце','ab2945','ffc358'],['Чёрный клинок','49415f','ff667d'],['Клятва','425799','99e1ff'],['Всадник зари','548176','edffbb']],
  [['Ночной шип','4b773b','bcff70'],['Алая тень','982b51','ff807b'],['Шёпот ветра','1d727a','83fff3'],['Печать яда','7543aa','d4ff6c'],['Мираж','394e89','ccaaff']],
@@ -14,7 +14,7 @@ const kits=[
 fs.writeFileSync(dir+'kits.json',JSON.stringify(kits,null,1)+'\n');
 const atlas=new PNG({width:704,height:1920});
 const ink=0x100e20,white=0xfff8de,iron=0x66708a,steel=0xc6d8e6,wood=0x814639;
-const {blend,finish}=require('./materials.js');
+const {blend,finish,summit}=require('./materials.js');
 function icon(hero,k,slot){
  const [,color,light]=kits[hero][k],mid=parseInt(color,16),gem=parseInt(light,16);
  const deep=blend(mid,ink,.53),bright=blend(mid,white,.49),metal=[0xe9b057,0xf5c267,0xa3bdd8,0xc189dd,0xe2e4af][k];
@@ -300,7 +300,7 @@ function icon(hero,k,slot){
  PNG.bitblt(finish(image,64),atlas,0,0,64,64,slot*64,(hero*5+k)*64);
 }
 for(let h=0;h<6;h++)for(let k=0;k<5;k++)for(let slot=0;slot<=10;slot++)icon(h,k,slot);
-fs.writeFileSync(dir+'equipment.png',PNG.sync.write(atlas));
+fs.writeFileSync(dir+'equipment.png',PNG.sync.write(summit(atlas,64,64,true)));
 
 // Layered heroes, NPCs and animated enemies share these palettes.
 require('./bake_cast.js');
@@ -375,4 +375,4 @@ for(let hero=0;hero<6;hero++)for(let k=0;k<5;k++)for(let h=0;h<=1;h++){
   hands.data.writeUIntBE(d?ink:c,i,3);hands.data[i+3]=255;
  }
 }
-fs.writeFileSync(dir+'hands.png',PNG.sync.write(finish(hands,56,48,.65)));
+fs.writeFileSync(dir+'hands.png',PNG.sync.write(summit(finish(hands,56,48,.65),56,48,true)));

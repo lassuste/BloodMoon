@@ -27,4 +27,34 @@ function finish(img,size,height=size,amount=1){
  }
  return img;
 }
-module.exports={blend,finish};
+// A warm high-altitude key light and cool shadow, shared across every
+// animation. Evaluate inside a single pose so frames never affect each other.
+function summit(page,w,h,metal=false){
+ const data=page.data,source=Buffer.from(data);
+ const stride=page.width;
+ for(let y=0;y<page.height;y++)for(let x=0;x<stride;x++){
+  const p=(x+y*stride)*4;
+  if(!source[p+3])continue;
+  const u=x%w,v=y%h,c=source.readUIntBE(p,3);
+  const mean=(source[p]*3+source[p+1]*5+source[p+2]*2)*.1;
+  if(mean<27)continue;
+  const lum=(dx,dy)=>{
+   if(u+dx<0||u+dx>=w||v+dy<0||v+dy>=h)return 0;
+   const i=p+4*(dx+dy*stride);
+   return (source[i]*3+source[i+1]*5+source[i+2]*2)*.1;
+  };
+  const raised=(dx,dy)=>Math.max(0,Math.min(1,(mean-lum(dx,dy))/68));
+  const top=raised(0,-1),left=raised(-1,0),bottom=raised(0,1),right=raised(1,0);
+  const facet=(top+left-bottom-right)*.116+(raised(-2,-2)-raised(2,2))*.08;
+  const volume=.22*(.9-u/w-v/h)+.053*Math.floor(Math.sin((u+v*.45)*.49)*1.8);
+  const shine=metal&&mean>95&&((u+Math.floor(v*.65))%19)<3?.17:0;
+  let amount=facet+volume+shine;
+  if(mean<64)amount*=.53;
+  let color=blend(c,0x231635,.072);
+  color=blend(color,amount>0?0xffe6a3:0x1e1837,Math.min(.48,Math.abs(amount)));
+  if(mean>192&&top>.55)color=blend(color,0xfff6d5,.31);
+  data.writeUIntBE(color,p,3);
+ }
+ return page;
+}
+module.exports={blend,finish,summit};

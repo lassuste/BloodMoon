@@ -85,6 +85,7 @@ partial class Dominion {
                 if(rocks.Any(b=>point.Dist(b)<95)||players.Any(h=>h.home.Dist(point)<330)||
                    towers.Any(t=>point.Dist(t)<305))continue;
             }
+            if(!Volcano.Contains(point,zone.room,32))continue;
             if(clock>0&&players.Any(h=>Alive(h)&&h.room==zone.room&&h.Dist(point)<(farm?360:485)))continue;
             double danger=farm?0:Danger(point);
             int kind=farm?FarmKinds[rng.Next(FarmKinds.Length)]:WildKinds[rng.Next(WildKinds.Length)];
@@ -132,6 +133,7 @@ partial class Dominion {
             double a=o.Angle(p);
             p.x=o.x+60*Math.Cos(a);p.y=o.y+60*Math.Sin(a);
         }
+        Volcano.Constrain(p,p.room,16);
         dx=p.x-x;dy=p.y-y;
         p.moving=dx*dx+dy*dy>.001;
         if(p.moving)p.facing=Math.Abs(dx)>Math.Abs(dy)+.001?(dx>0?1:3):(dy>0?0:2);

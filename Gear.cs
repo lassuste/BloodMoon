@@ -472,7 +472,7 @@ partial class Dominion {
             for(int i=0;i<8;i++){
                 double a=(i+1)*Math.PI/4;
                 var pos=At(h.x+65*Math.Cos(a),h.y+65*Math.Sin(a));
-                if(Math.Abs(pos.x)>xLimit||Math.Abs(pos.y)>yLimit||!Clear(h,pos,h.room))continue;
+                if(Math.Abs(pos.x)>xLimit||Math.Abs(pos.y)>yLimit||!Volcano.Contains(pos,h.room,20)||!Clear(h,pos,h.room))continue;
                 landing=pos;
                 if(!drops.Any(d=>d.room==h.room&&d.item!=null&&pos.Dist(d)<42))break;
             }

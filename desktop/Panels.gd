@@ -178,7 +178,9 @@ func equipment_cell(area,item,title,action):
 	paint_box(area,Color("#372338") if hovered else Color("#211928"),GOLD if hovered or (item and item.id==selected) else edge)
 	targets.append([area,action,item])
 	if item:
-		icon(item,area.get_center()-Vector2(0,8 if title else 0),minf(57,minf(area.size.x,area.size.y)-4))
+		var icon_center=area.get_center()-Vector2(0,8 if title else 0)
+		glow(icon_center,minf(area.size.x,area.size.y)*.49,edge,.19)
+		icon(item,icon_center,minf(57,minf(area.size.x,area.size.y)-4))
 		if action[0]=="belt": potion_timer(item,area)
 		quantity(item,area.end-Vector2(2,2))
 		if hovered: card=item_tip(item)
@@ -416,7 +418,7 @@ func panel():
 	var box=Rect2(PANEL.position,Vector2(PANEL.size.x,height))
 	draw_rect(box.grow(5),Color("#08051088"))
 	paint_box(box)
-	draw_line(box.position,box.position+Vector2(box.size.x,0),Color("#cc935a"),2)
+	trim(box)
 	var titles={"dev":"Режим разработчика","bag":"Снаряжение","map":"Убежище" if player.get("room",0)<0 else ("Полигон" if player.get("room",0)>0 else "Земли Луны"),"tree":"Древо навыков","tower":"Улучшения","shop":"Торговец","options":"Настройки","help":"Охота под Луной"}
 	text_at(titles[sheet],775,76,25,GOLD,-1,0,true)
 	button(Rect2(1350,49,42,38),"×",["panel",""])

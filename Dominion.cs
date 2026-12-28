@@ -13,6 +13,55 @@ static class MoonRules {
     public static int SkillCost(int node){return node%5==0?SkillPrices[node/5-1]:0;}
     public static int Need(int level){return level==1?54:level==2?76:48+level*12;}
 }
+// One compact profile for server collision, the two maps and the terrain shader.
+// Rows are west/east (north to south), then north/south (west to east).
+static class Volcano {
+    const int Steps=64;
+    static readonly byte[] rim=Build();
+    public static readonly string Profile=Convert.ToBase64String(rim);
+    static byte[] Build(){
+        var samples=new byte[4*(Steps+1)];
+        for(int side=0;side<4;side++){
+            int start=side*(Steps+1);
+            for(int i=0;i<=Steps;i++){
+                double t=i+side*17;
+                double coast=57+27*Math.Sin(.39*t)+15*Math.Cos(.83*t)+8*Math.Sin(1.63*t);
+                double corner=190-20*Math.Min(i,Steps-i);
+                // Keep the entire training arch and stairs on the plateau.
+                if(side==3)coast=Math.Min(coast,10+12*Math.Max(0,Math.Abs(i-32)-3));
+                samples[start+i]=(byte)Math.Round(Math.Max(corner,coast));
+            }
+            // A slope below one on both axes keeps corners traversable.
+            for(int i=1;i<=Steps;i++)samples[start+i]=(byte)Math.Min(samples[start+i],samples[start+i-1]+21);
+            for(int i=Steps-1;i>=0;i--)samples[start+i]=(byte)Math.Min(samples[start+i],samples[start+i+1]+21);
+        }
+        return samples;
+    }
+    static double Inset(int side,double t,bool farm){
+        double u=Math.Max(0,Math.Min(Steps,(1+t)*Steps*.5));
+        int i=Math.Min(Steps-1,(int)u),k=side*(Steps+1)+i;
+        return (rim[k]+(u-i)*(rim[k+1]-rim[k]))*(farm?1:1.8);
+    }
+    public static bool Contains(Body p,int room,double pad){
+        if(room<0)return true;
+        bool farm=room>0;
+        double w=farm?MoonRules.FarmX:MoonRules.Edge,h=farm?MoonRules.FarmY:MoonRules.Edge;
+        return Math.Abs(p.x)+pad<=w-Inset(p.x<0?0:1,p.y/h,farm)
+            && Math.Abs(p.y)+pad<=h-Inset(p.y<0?2:3,p.x/w,farm);
+    }
+    public static void Constrain(Body p,int room,double pad){
+        if(room<0)return;
+        bool farm=room>0;
+        double w=farm?MoonRules.FarmX:MoonRules.Edge,h=farm?MoonRules.FarmY:MoonRules.Edge;
+        if(Math.Abs(p.x)+pad<w-342&&Math.Abs(p.y)+pad<h-342)return;
+        for(int i=0;i<12;i++){
+            double x=p.x,y=p.y;
+            p.x=Math.Sign(x)*Math.Min(Math.Abs(x),w-Inset(x<0?0:1,y/h,farm)-pad);
+            p.y=Math.Sign(y)*Math.Min(Math.Abs(y),h-Inset(y<0?2:3,p.x/w,farm)-pad);
+            if(x==p.x&&y==p.y)break;
+        }
+    }
+}
 class Pawn:Body {
     // Negative room = personal cave, positive = personal farm, zero = overworld.
     public int room,kind;
@@ -33,7 +82,17 @@ partial class Hunter:Pawn {
     public HashSet<Stronghold> discovered=new HashSet<Stronghold>();
     public double attackAt=-10,attackAngle;
     public string worldFog="";
-    readonly byte[] worldCells=new byte[1250]; // 100 × 100 cells, 82 units per cell
+    // Add a sight radius of scenery outside the playfield. Keep the original
+    // rectangle first for targeting, the browser client and both maps.
+    const int WorldPad=(MoonRules.Sight+81)/82,FarmPad=(MoonRules.Sight+39)/40;
+    readonly byte[] worldCells=new byte[((100+2*WorldPad)*(100+2*WorldPad)+7)/8];
+    static int FogIndex(int x,int y,int width,int height,int pad){
+        if(x>=0&&x<width&&y>=0&&y<height)return y*width+x;
+        // The extra cells follow in scan order, skipping the inner rectangle.
+        int skipped=Math.Min(height,Math.Max(0,y))*width;
+        if(y>=0&&y<height&&x>=width)skipped+=width;
+        return width*height+(y+pad)*(width+2*pad)+x+pad-skipped;
+    }
     // Reveal a cell as soon as the sight circle touches it. An object near
     // the front edge of the cell can be seen before its centre is in range.
     static bool InSightCell(double dx,double dy,double halfSize,int radius){
@@ -47,20 +106,24 @@ partial class Hunter:Pawn {
             if(x==worldX&&y==worldY)return;
             worldX=x;worldY=y;
         }
-        int cx=(int)((center.x+MoonRules.Edge)/82),cy=(int)((center.y+MoonRules.Edge)/82);
-        int span=radius/82+1;
+        if(Reveal(worldCells,center,radius,100,100,82,MoonRules.Edge,MoonRules.Edge,WorldPad))
+            worldFog=Convert.ToBase64String(worldCells);
+    }
+    static bool Reveal(byte[] cells,Body center,int radius,int width,int height,int cell,int offsetX,int offsetY,int pad){
+        int cx=(int)((center.x+offsetX)/cell),cy=(int)((center.y+offsetY)/cell);
+        int span=radius/cell+1,half=cell/2;
         bool changed=false;
-        for(int j=Math.Max(0,cy-span);j<=Math.Min(99,cy+span);j++){
-            for(int i=Math.Max(0,cx-span);i<=Math.Min(99,cx+span);i++){
-                double dx=i*82+41-MoonRules.Edge-center.x,dy=j*82+41-MoonRules.Edge-center.y;
-                if(!InSightCell(dx,dy,41,radius))continue;
-                int index=j*100+i,mask=1<<(index%8);
-                if((worldCells[index/8]&mask)!=0)continue;
-                worldCells[index/8]|=(byte)mask;
+        for(int j=Math.Max(-pad,cy-span);j<=Math.Min(height+pad-1,cy+span);j++){
+            for(int i=Math.Max(-pad,cx-span);i<=Math.Min(width+pad-1,cx+span);i++){
+                double dx=i*cell+half-offsetX-center.x,dy=j*cell+half-offsetY-center.y;
+                if(!InSightCell(dx,dy,half,radius))continue;
+                int index=FogIndex(i,j,width,height,pad),mask=1<<(index%8);
+                if((cells[index/8]&mask)!=0)continue;
+                cells[index/8]|=(byte)mask;
                 changed=true;
             }
         }
-        if(changed)worldFog=Convert.ToBase64String(worldCells);
+        return changed;
     }
     public bool Charted(Body b){
         int index=Math.Min(99,(int)((b.y+MoonRules.Edge)/82))*100+Math.Min(99,(int)((b.x+MoonRules.Edge)/82));
@@ -76,26 +139,13 @@ partial class Hunter:Pawn {
         int index=col+68*(int)((b.y+MoonRules.FarmY)/40);
         return (fog[index/8]&(1<<(index%8)))!=0;
     }
-    readonly byte[] fog=new byte[(68*47+7)/8];
+    readonly byte[] fog=new byte[((68+2*FarmPad)*(47+2*FarmPad)+7)/8];
     double lastX=-9999,lastY;
     public void Explore(){
         if(x==lastX&&y==lastY)return;
         lastX=x;lastY=y;
-        bool changed=false;
-        int firstCol=Math.Max(0,(int)((x+MoonRules.FarmX-MoonRules.Sight)/40)-1);
-        int lastCol=Math.Min(67,(int)((x+MoonRules.FarmX+MoonRules.Sight)/40));
-        for(int j=0;j<47;j++){
-            double dy=j*40+20-MoonRules.FarmY-y;
-            if(Math.Abs(dy)>MoonRules.Sight+20)continue;
-            for(int i=firstCol;i<=lastCol;i++){
-                double dx=i*40+20-MoonRules.FarmX-x;
-                if(!InSightCell(dx,dy,20,MoonRules.Sight))continue;
-                int index=j*68+i,mask=1<<(index%8);
-                if((fog[index/8]&mask)!=0)continue;
-                fog[index/8]|=(byte)mask;changed=true;
-            }
-        }
-        if(changed)explored=Convert.ToBase64String(fog);
+        if(Reveal(fog,this,MoonRules.Sight,68,47,40,MoonRules.FarmX,MoonRules.FarmY,FarmPad))
+            explored=Convert.ToBase64String(fog);
     }
     public List<int> spending=new List<int>(),claims=new List<int>();
     public string cause="",note="";
@@ -150,6 +200,7 @@ partial class Dominion {
             double radius=(Edge-130)/Math.Max(Math.Abs(Math.Cos(a)),Math.Abs(Math.Sin(a)));
             Fighter seat=party[i];
             var h=new Hunter{seat=seat,flag=i,id=seat.id,room=-seat.id,home=At(radius*Math.Cos(a),radius*Math.Sin(a))};
+            Volcano.Constrain(h.home,0,133);
             players.Add(h);Outfit(h);h.hp=h.max;
             zones.Add(new SpawnZone{room=h.id,halfX=MoonRules.FarmX-40,halfY=MoonRules.FarmY-40});
         }
@@ -164,7 +215,7 @@ partial class Dominion {
         // Isolated outcrops cannot form walls or seal an entrance.
         for(int i=0;i<260;i++){
             var b=At(rng.Next(-3850,3851),rng.Next(-3850,3851));
-            if(rocks.All(o=>o.Dist(b)>225)&&towers.All(t=>t.Dist(b)>450)&&
+            if(Volcano.Contains(b,0,115)&&rocks.All(o=>o.Dist(b)>225)&&towers.All(t=>t.Dist(b)>450)&&
                players.All(h=>h.home.Dist(b)>300))rocks.Add(b);
         }
         foreach(var zone in zones)Populate(zone);
@@ -393,7 +444,7 @@ partial class Dominion {
         if(seat==null)return new JavaScriptSerializer().Serialize(new {realm=true,phase,round,me=0,msg,url=Server.link});
         var h=players.First(p=>p.seat==seat);
         var data=new {
-            realm=true,scenerySeed,developer=developer&&!seat.bot,solo=players.Any(p=>p.seat.bot),host,round,phase,me=h.id,session=seat.session,url=Server.link,msg,
+            realm=true,scenerySeed,rim=Volcano.Profile,developer=developer&&!seat.bot,solo=players.Any(p=>p.seat.bot),host,round,phase,me=h.id,session=seat.session,url=Server.link,msg,
             t=(int)(clock*1000),winner,result,edge=Edge,sight=MoonRules.Sight,farm=new[]{MoonRules.FarmX,MoonRules.FarmY,MoonRules.FarmDoor},count=towers.Count,alive=players.Count(p=>!p.outOfPlay),
             finalist=leader==null?"":leader.seat.name,hold=leader==null?0:Seconds(deadline-clock),
             prices=MoonRules.SkillPrices,
